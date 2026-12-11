@@ -111,6 +111,7 @@ Json SessionRecord::toJson() const {
     j["score"] = score; j["pass_mark"] = passMark; j["passed"] = passed; j["finished"] = finished;
     j["critical_errors"] = criticalErrors; j["penalty_events"] = penaltyEvents; j["finish_reason"] = finishReason;
     j["events"] = events; j["metrics"] = metrics; j["notes"] = notes; j["remarks"] = remarks;
+    if (debrief.isArray() && debrief.size()) j["debrief"] = debrief;
     j["replay_file"] = replayFile; j["state_hash"] = stateHash; j["verified"] = verified;
     j["instructor_id"] = instructorId;
     Json so = Json::object();
@@ -133,6 +134,7 @@ SessionRecord SessionRecord::fromJson(const Json& j) {
     if (j["events"].isArray()) r.events = j["events"];
     if (j["metrics"].isObject()) r.metrics = j["metrics"];
     if (j["notes"].isArray()) r.notes = j["notes"];
+    if (j["debrief"].isArray()) r.debrief = j["debrief"];
     r.remarks = j.get("remarks", ""); r.replayFile = j.get("replay_file", ""); r.stateHash = j.get("state_hash", "");
     r.verified = static_cast<int>(j.get("verified", -1.0));
     r.instructorId = j.get("instructor_id", "");
@@ -597,6 +599,7 @@ bool RecordsDb::updateSession(const SessionRecord& rec, std::string* error) {
         n.signoff = s.signoff; n.signoffBy = s.signoffBy; n.signoffName = s.signoffName; n.signoffAt = s.signoffAt; n.signoffComment = s.signoffComment;
         n.instructorId = s.instructorId; n.replayFile = s.replayFile; n.stateHash = s.stateHash; n.savedAt = s.savedAt;
         n.testAttempt = s.testAttempt;
+        n.debrief = s.debrief;   // debrief notes have their own calls
         SessionRecord onlyVerified = s; onlyVerified.verified = n.verified;
         bool verifyOnly = onlyVerified.toJson().dump() == n.toJson().dump();
         if (!verifyOnly) {

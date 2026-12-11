@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include "ids/crypto.h"
+#include "ids/debrief.h"
 #include "ids/net.h"
 #include "ids/records.h"
 
@@ -298,6 +299,21 @@ Json RecordsServer::handle(Client& c, const Json& req) {
         return r;
     }
     if (op == "update_session") { if (!db_.updateSession(SessionRecord::fromJson(req["session"]), &err)) return fail(err); return r; }
+    if (op == "add_debrief_note") {
+        std::string wav;
+        if (!req.get("audio", "").empty() && !base64Decode(req.get("audio", ""), &wav)) return fail("bad voice note data");
+        std::string id = db_.addDebriefNote(req.get("session", ""), req.get("t", 0.0), req.get("text", ""), wav, &err);
+        if (id.empty()) return fail(err);
+        r["id"] = id;
+        return r;
+    }
+    if (op == "remove_debrief_note") { if (!db_.removeDebriefNote(req.get("session", ""), req.get("id", ""), &err)) return fail(err); return r; }
+    if (op == "debrief_audio") {
+        std::string wav = db_.loadDebriefAudio(req.get("session", ""), req.get("id", ""));
+        if (wav.empty()) return fail("no such voice note");
+        r["audio"] = base64Encode(wav);
+        return r;
+    }
     if (op == "signoff_session") { if (!db_.signOffSession(req.get("id", ""), req.getBool("approve", false), req.get("comment", ""), &err)) return fail(err); return r; }
     if (op == "signoff_level") { if (!db_.signOffLevel(req.get("trainee", ""), req.get("level", ""), req.get("comment", ""), &err)) return fail(err); return r; }
     if (op == "override_lesson") { if (!db_.overrideLesson(req.get("trainee", ""), req.get("lesson", ""), req.get("reason", ""), &err)) return fail(err); return r; }
