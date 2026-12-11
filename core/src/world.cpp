@@ -13,6 +13,12 @@ int World::addVehicle(const VehicleProfile& p, double x, double y, double headin
 }
 
 void World::tick(const std::vector<DriverInputs>& inputs) {
+    if (external) {
+        external->step(*this, inputs, kControlDt);
+        time_ += kControlDt;
+        ++ticks_;
+        return;
+    }
     for (std::size_t i = 0; i < vehicles.size(); ++i) {
         DriverInputs in = i < inputs.size() ? inputs[i] : DriverInputs{};
         Vehicle& v = *vehicles[i];

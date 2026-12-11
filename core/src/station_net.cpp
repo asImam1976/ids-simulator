@@ -47,7 +47,8 @@ std::string encodeWorldSnapshot(const Session& s, int receiverSlot, std::uint32_
     std::memcpy(h.magic, "IDSW", 4);
     h.sequence = seq; h.generation = static_cast<std::uint32_t>(s.generation());
     h.tick = static_cast<std::uint32_t>(s.world.tickCount()); h.time = static_cast<float>(s.world.time());
-    h.status = (s.paused ? 1u : 0u) | (s.emergencyStop ? 2u : 0u) | (s.finished() ? 4u : 0u);
+    h.status = (s.paused ? 1u : 0u) | (s.emergencyStop ? 2u : 0u) | (s.finished() ? 4u : 0u) |
+               (static_cast<std::uint32_t>(s.world.terrain.controls().mode()) << 3);   // bits 3-4: signal mode
     h.slot = static_cast<std::uint8_t>(receiverSlot); h.slots = static_cast<std::uint8_t>(s.slots());
     std::vector<SnapshotVehicle> cars; std::vector<SnapshotPedestrian> peds;
     for (auto& c : s.traffic.vehicles()) {
@@ -189,6 +190,7 @@ bool StationClient::poll(Session& mirror) {
             mirror.traffic.setRemote(cars, peds);
             mirror.paused = h.status & 3u;
             mirror.emergencyStop = h.status & 2u;
+            mirror.world.terrain.controls().setMode(static_cast<SignalMode>(std::min<std::uint32_t>((h.status >> 3) & 3u, 2u)));
             any = true;
             continue;
         }

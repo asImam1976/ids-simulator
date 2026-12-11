@@ -8,6 +8,7 @@
 #include <vector>
 #include <memory>
 #include "ids/assessment.h"
+#include "ids/controls.h"
 #include "ids/interaction.h"
 #include "ids/net.h"
 #include "ids/traffic.h"
@@ -95,6 +96,11 @@ public:
     // station is connected; the host app then uses these inputs for that slot.
     bool stationInput(int slot, DriverInputs& out) const;
     int stationCount() const;
+    // Speed cap [m/s] for a reference driver (AutoDriver) in `slot` following `path` from index
+    // `from`: AI traffic, pedestrians and give way (when traffic runs) plus traffic signals and
+    // STOP signs. Returns a large value when the way is clear.
+    double advisorySpeed(int slot, const std::vector<Vec3>& path, std::size_t from, bool* urgent = nullptr) const;
+    const ControlMonitor& controlMonitor(int slot) const { return controlMon_[static_cast<std::size_t>(slot)]; }
 
     // Feeds a recording into a session tick by tick (Session::replay and ReplayPlayer).
     class ReplayFeed {
@@ -128,6 +134,8 @@ private:
     std::vector<std::string> slotLabels_;
     std::vector<InteractionAssessor> interact_;            // every slot
     InteractionRules interactionRules_;
+    std::vector<ControlMonitor> controlMon_;               // every slot: signals and signs
+    ControlRules controlRules_;
     TrafficConfig trafficCfg_;
     std::vector<std::vector<std::pair<long long, Json>>> recInputs_;   // per slot
     std::vector<std::string> lastRecorded_;

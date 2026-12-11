@@ -331,6 +331,8 @@ bool TrafficSystem::init(const TrafficConfig& cfg, const World& world) {
     if (!cfg.enabled) return false;
     buildGraph(world.terrain);
     if (lanes_.empty()) return false;
+    bindControls(world.terrain);
+    ctl_ = &world.terrain.controls(); now_ = world.time();
     buildWalkways();
     rng_.s = cfg.seed * 0x2545F4914F6CDD1DULL + 12345;
     enabled_ = true;
@@ -481,7 +483,7 @@ bool TrafficSystem::spawnVehicle(TrafficVehicle& c, const std::vector<Trainee>& 
         c.lane = li; c.s = s; c.inConnector = false;
         c.speedFactor = rng_.range(cfg_.speedFactorMin, cfg_.speedFactorMax);
         c.speed = std::min(l.limit * c.speedFactor, kindMaxKph(kind)) / 3.6 * 0.7;
-        c.accel = 0; c.crashed = false; c.wait = 0; c.yielding = false; c.leaderTrainee = -1; c.leaderSince = 0; c.hardBrakeTimer = 0;
+        c.accel = 0; c.crashed = false; c.wait = 0; c.yielding = false; c.stopDone = -1; c.goThrough = -1; c.leaderTrainee = -1; c.leaderSince = 0; c.hardBrakeTimer = 0;
         c.colour = rng_.below(8);
         c.next = chooseNext(li);
         c.next2 = c.next >= 0 ? chooseNext(c.next) : -1;
@@ -499,13 +501,17 @@ int TrafficSystem::chooseNext(int lane) {
     // prefer going straight on, but turn often enough to spread traffic over the network
     std::vector<double> w;
     double total = 0;
+    bool anyOpen = false;
+    for (int sc : l.succ) anyOpen |= !lanes_[static_cast<std::size_t>(sc)].noEntry;
     for (std::size_t k = 0; k < l.succ.size(); ++k) {
         double turn = std::fabs(conns_[static_cast<std::size_t>(l.conn[k])].turn);
         double wk = turn < 0.35 ? 3.0 : 1.0;
+        if (anyOpen && lanes_[static_cast<std::size_t>(l.succ[k])].noEntry) wk = 0;   // NO ENTRY
         w.push_back(wk); total += wk;
     }
     double r = rng_.uniform() * total;
-    for (std::size_t k = 0; k < w.size(); ++k) { if (r < w[k]) return l.succ[k]; r -= w[k]; }
+    for (std::size_t k = 0; k < w.size(); ++k) { if (w[k] > 0 && r < w[k]) return l.succ[k]; r -= w[k]; }
+    for (std::size_t k = w.size(); k-- > 0;) if (w[k] > 0) return l.succ[k];
     return l.succ.back();
 }
 
@@ -616,6 +622,8 @@ double TrafficSystem::timeToLaneEnd(int lane, double s, double speed) const {
 bool TrafficSystem::hasPriority(int b, int a) const {
     const Connector& A = conns_[static_cast<std::size_t>(a)];
     const Connector& B = conns_[static_cast<std::size_t>(b)];
+    bool ma = lanes_[static_cast<std::size_t>(A.from)].minor, mb = lanes_[static_cast<std::size_t>(B.from)].minor;
+    if (ma != mb) return ma;            // STOP / GIVE WAY sign: the signed approach gives way
     double la = lanes_[static_cast<std::size_t>(A.from)].limit, lb = lanes_[static_cast<std::size_t>(B.from)].limit;
     if (lb > la + 1) return true;       // major road
     if (la > lb + 1) return false;
@@ -625,7 +633,10 @@ bool TrafficSystem::hasPriority(int b, int a) const {
     // equal: give way to traffic from the right
     const GLane& LA = lanes_[static_cast<std::size_t>(A.from)];
     double h = headingOf(LA.pts[LA.pts.size() - 2], LA.pts.back());
-    Vec3 r = lanes_[static_cast<std::size_t>(B.from)].pts.back() - LA.pts.back();
+    const GLane& LB = lanes_[static_cast<std::size_t>(B.from)];
+    // opposite approaches (both turning): neither is "from the right", so break the tie
+    if (std::fabs(wrapAngle(headingOf(LB.pts[LB.pts.size() - 2], LB.pts.back()) - h)) > deg2rad(150)) return b < a;
+    Vec3 r = LB.pts.back() - LA.pts.back();
     double cross = std::cos(h) * r.y - std::sin(h) * r.x;
     if (std::fabs(cross) > 0.5) return cross < 0;
     return b < a;
@@ -658,15 +669,19 @@ bool TrafficSystem::mustYield(const TrafficVehicle& c, int ci, const std::vector
         }
         return 1e9;
     };
+    // at a signalised junction, traffic held by its own red light is no conflict for us on green
+    bool myGreen = myLane.endSignal >= 0 && !redAhead(me.from);
     for (int bi : me.conflicts) {
         const Connector& b = conns_[static_cast<std::size_t>(bi)];
         bool prio = hasPriority(bi, ci);
+        bool bHeld = myGreen && redAhead(b.from);
         for (auto& o : cars_) {
             if (!o.active || &o == &c || o.crashed) continue;
             if (o.inConnector && o.lane == b.from && o.next == b.to) {
                 if (o.s < b.length() + o.length * 0.5) return true;   // junction occupied
                 continue;
             }
+            if (bHeld && !o.inConnector && o.goThrough < 0) continue;
             double dist = distTo(o, b.from, b.to);
             if (dist > 1e8) continue;
             double tta = dist / std::max(o.speed, 0.1);
@@ -676,6 +691,8 @@ bool TrafficSystem::mustYield(const TrafficVehicle& c, int ci, const std::vector
         // trainee vehicles approaching on the conflicting lane (their indicators tell which way they go)
         for (auto& t : tr) {
             if (!t.onLane || t.lane != b.from || t.likelyConn != bi || t.speed <= 1.0) continue;
+            // a trainee facing red who can still stop comfortably is expected to stop
+            if (bHeld && t.speed * t.speed / (2 * std::max(0.5, lanes_[static_cast<std::size_t>(t.lane)].length() - lanes_[static_cast<std::size_t>(t.lane)].stopBack - t.s - t.length * 0.5)) < 3.5) continue;
             double tta = timeToLaneEnd(t.lane, t.s, t.speed);
             bool yield = prio ? tta < tClear + 1.5
                               : tta < 2.0 && c.speed * c.speed / (2 * std::max(toLine - c.length * 0.5, 0.5)) < cfg_.comfortDecel * 1.4;
@@ -744,6 +761,101 @@ bool TrafficSystem::mustYield(const TrafficVehicle& c, int ci, const std::vector
     return false;
 }
 
+// Controls from the map, attached to the lane graph (lanes are matched by id).
+void TrafficSystem::bindControls(const Terrain& t) {
+    const TrafficControls& tc = t.controls();
+    if (tc.empty()) return;
+    std::map<std::string, int> byId;
+    for (std::size_t i = 0; i < lanes_.size(); ++i) byId[lanes_[i].id] = static_cast<int>(i);
+    for (std::size_t ci = 0; ci < tc.controls().size(); ++ci) {
+        const TrafficControl& c = tc.controls()[ci];
+        for (auto& ln : c.lines) {
+            auto it = byId.find(ln.laneId);
+            if (it == byId.end()) continue;
+            GLane& l = lanes_[static_cast<std::size_t>(it->second)];
+            Vec3 m = (ln.a + ln.b) * 0.5;
+            double best = 1e300, s = 0;
+            for (std::size_t k = 1; k < l.pts.size(); ++k) {
+                Vec3 a = l.pts[k - 1], b = l.pts[k];
+                double dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy;
+                if (L2 < 1e-9) continue;
+                double u = clamp(((m.x - a.x) * dx + (m.y - a.y) * dy) / L2, 0.0, 1.0);
+                double d = std::hypot(a.x + u * dx - m.x, a.y + u * dy - m.y);
+                if (d < best) { best = d; s = l.acc[k - 1] + u * std::sqrt(L2); }
+            }
+            double toEnd = l.length() - s;
+            bool atJunction = l.endNode >= 0 && !l.succ.empty() && toEnd < 30.0;
+            // a line at a junction never sits beyond the give-way line (clear of crossing traffic)
+            if (atJunction && (c.kind == ControlKind::Signal || c.kind == ControlKind::Stop || c.kind == ControlKind::GiveWay))
+                s = std::min(s, l.length() - l.stopBack);
+            if (c.kind == ControlKind::Signal && atJunction) l.endSignal = static_cast<int>(ci);
+            if ((c.kind == ControlKind::Stop || c.kind == ControlKind::GiveWay) && atJunction) l.minor = true;
+            if (c.kind == ControlKind::NoEntry && s < 15.0) l.noEntry = true;
+            if (c.kind == ControlKind::SpeedLimit && c.value > 0) l.limit = clamp(c.value, 5.0, 200.0);
+            if (c.kind == ControlKind::Signal || c.kind == ControlKind::Stop) l.ctl.push_back({static_cast<int>(ci), s, static_cast<int>(c.kind)});
+        }
+    }
+    for (auto& l : lanes_) std::sort(l.ctl.begin(), l.ctl.end(), [](const GLane::Ctl& a, const GLane::Ctl& b) { return a.s < b.s; });
+}
+
+bool TrafficSystem::redAhead(int lane) const {
+    if (!ctl_ || lane < 0) return false;
+    int sig = lanes_[static_cast<std::size_t>(lane)].endSignal;
+    if (sig < 0) return false;
+    Aspect a = ctl_->aspect(sig, now_);
+    return a == Aspect::Red || a == Aspect::Amber;
+}
+
+// Distance (front bumper, with the IDM standstill gap folded in) to the next stop line the AI
+// vehicle must stop at: a red light, an amber it can stop for, or a STOP line not yet stopped at.
+double TrafficSystem::controlGap(TrafficVehicle& c) const {
+    if (!ctl_ || ctl_->empty() || c.crashed) return 1e9;
+    double best = 1e9;
+    double look = c.speed * c.speed / (2 * cfg_.comfortDecel) + 30.0;
+    auto consider = [&](int lane, double base) {
+        if (lane < 0) return false;
+        for (auto& lc : lanes_[static_cast<std::size_t>(lane)].ctl) {
+            double d = base + lc.s;                      // centre to line
+            double g = d - c.length * 0.5;               // front bumper to line
+            if (g < -0.5) continue;
+            if (g > look) return false;
+            bool stop = false;
+            if (lc.kind == static_cast<int>(ControlKind::Signal)) {
+                Aspect a = ctl_->aspect(lc.control, now_);
+                if (c.goThrough == lc.control && a != Aspect::Green) continue;
+                if (a == Aspect::Red) stop = g > -0.2;
+                else if (a == Aspect::Amber) {
+                    // stop if that is comfortable, or if the line cannot be reached before the red
+                    double need = c.speed * c.speed / (2 * std::max(g, 0.1));
+                    bool reach = c.speed > 0.5 && g / c.speed < ctl_->timeToChange(lc.control, now_);
+                    stop = g > 0.5 && (need < 3.5 || (!reach && need < 6.0));
+                    if (!stop) { c.goThrough = lc.control; continue; }
+                } else if (a == Aspect::Green) {
+                    c.goThrough = -1;
+                    stop = c.speed < 0.5 && g < 4.0 && ctl_->timeToChange(lc.control, now_) < 2.5;
+                }
+            } else if (lc.kind == static_cast<int>(ControlKind::Stop)) {
+                if (c.stopDone == lc.control) continue;
+                if (c.speed < 0.3 && g < cfg_.minGap + 2.5) { c.stopDone = lc.control; continue; }
+                stop = true;
+            }
+            if (stop) { best = std::min(best, std::max(0.0, g) + cfg_.minGap - 1.0); return true; }
+        }
+        return false;
+    };
+    if (!c.inConnector) {
+        const GLane& L = lanes_[static_cast<std::size_t>(c.lane)];
+        if (!consider(c.lane, -c.s) && c.next >= 0) {
+            int ci = connectorIndex(c.lane, c.next);
+            consider(c.next, L.length() - c.s + (ci >= 0 ? conns_[static_cast<std::size_t>(ci)].length() : 0));
+        }
+    } else if (c.next >= 0) {
+        int ci = connectorIndex(c.lane, c.next);
+        consider(c.next, (ci >= 0 ? conns_[static_cast<std::size_t>(ci)].length() : 0) - c.s);
+    }
+    return best;
+}
+
 void TrafficSystem::stepVehicle(TrafficVehicle& c, const std::vector<Trainee>& tr, double dt) {
     if (c.crashed) {
         c.speed = std::max(0.0, c.speed - 7.0 * dt);
@@ -773,6 +885,7 @@ void TrafficSystem::stepVehicle(TrafficVehicle& c, const std::vector<Trainee>& t
         // give way at junctions: a virtual stopped obstacle at the next give-way line (the end of
         // this lane, or of the next one while crossing a junction, so short lanes are seen in time)
         c.yielding = false;
+        bool heldByControl = false;
         int yieldT = -1;
         bool yieldTraineePrio = false;
         {
@@ -814,7 +927,16 @@ void TrafficSystem::stepVehicle(TrafficVehicle& c, const std::vector<Trainee>& t
                 }
             }
         }
-        if (c.speed < 0.5) c.wait += dt; else if (c.speed > 1.5) c.wait = 0;   // time stood still
+        {
+            // traffic signals and STOP signs: a virtual stopped obstacle at the stop line
+            double g = controlGap(c);
+            if (g < gap) { gap = g; leaderSpeed = 0; leaderT = -1; yieldT = -1; }
+            heldByControl = g < 1e8;
+        }
+        // time stood still (waiting at a red light or a STOP line does not count: the impatience
+        // rule at junctions must not make everyone who waited at a red light push in on green)
+        if (heldByControl) c.wait = 0;
+        else if (c.speed < 0.5) c.wait += dt; else if (c.speed > 1.5) c.wait = 0;
         // Intelligent Driver Model
         double a = cfg_.maxAccel * (1 - std::pow(c.speed / std::max(0.5, v0), 4));
         if (gap < 1e8) {
@@ -860,12 +982,13 @@ void TrafficSystem::stepVehicle(TrafficVehicle& c, const std::vector<Trainee>& t
             int ci = connectorIndex(c.lane, c.next);
             c.s -= len;
             if (ci >= 0 && conns_[static_cast<std::size_t>(ci)].length() > 0.5) c.inConnector = true;
-            else { c.lane = c.next; c.next = c.next2; c.next2 = c.next >= 0 ? chooseNext(c.next) : -1; }
+            else { c.lane = c.next; c.next = c.next2; c.next2 = c.next >= 0 ? chooseNext(c.next) : -1; c.stopDone = -1; c.goThrough = -1; }
         } else {
             int ci = connectorIndex(c.lane, c.next);
             double len = ci >= 0 ? conns_[static_cast<std::size_t>(ci)].length() : 0;
             if (c.s <= len) break;
             c.s -= len; c.inConnector = false; c.lane = c.next; c.next = c.next2; c.next2 = c.next >= 0 ? chooseNext(c.next) : -1;
+            c.stopDone = -1; c.goThrough = -1;
         }
     }
     placeVehicle(c);
@@ -1011,6 +1134,7 @@ void TrafficSystem::update(World& world) {
         if (isPed) { auto& p = peds_[static_cast<std::size_t>(idx)]; p.state = Pedestrian::State::Down; p.timer = 0; }
         else cars_[static_cast<std::size_t>(idx)].crashed = true;
     }
+    ctl_ = &world.terrain.controls(); now_ = world.time();
     auto tr = trainees(world);
     for (auto& c : cars_) {
         if (c.active) {
