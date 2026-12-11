@@ -250,6 +250,22 @@ TraineeDashboard buildTraineeDashboard(const RecordsDb& db, const std::string& t
         else if (f.inactiveDays > 0 && parseDay(asOf, &now) && parseDay(d.lastDate, &last) && now - last >= f.inactiveDays)
             d.flags.push_back("no session for " + std::to_string(now - last) + " days");
     }
+
+    // driving tests (attempts started in the date range)
+    std::map<std::string, std::string> lastDecided;   // test id -> status of the newest decided attempt
+    for (auto* a : db.testAttemptsFor(traineeId)) {   // newest first
+        std::string day = a->startedAt.substr(0, 10);
+        if ((!f.from.empty() && day < f.from) || (!f.to.empty() && day > f.to)) continue;
+        TestLine tl;
+        tl.attemptId = a->id; tl.testId = a->testId; tl.title = a->testTitle.empty() ? a->testId : a->testTitle;
+        tl.date = day; tl.status = a->status;
+        tl.summary = a->status == "abandoned" ? "abandoned: " + a->abandonReason : a->result.get("summary", a->status.c_str());
+        d.tests.push_back(tl);
+        if (a->decided() && !lastDecided.count(a->testId)) lastDecided[a->testId] = a->status;
+    }
+    for (auto& kv : lastDecided)
+        if (kv.second == "failed")
+            for (auto& tl : d.tests) if (tl.testId == kv.first) { d.flags.push_back("failed the " + tl.title + " (" + tl.date + ")"); break; }
     return d;
 }
 
@@ -356,6 +372,29 @@ CourseReport buildCourseReport(const RecordsDb& db, const ReportFilter& f) {
             r.weeks.push_back(w);
         }
     }
+    // driving tests: the trainees' attempts (newest first in each dashboard), counted per test
+    std::map<std::string, TestSummary> tests;
+    std::vector<std::string> testOrder;
+    for (auto& td : db.tests()) testOrder.push_back(td.id);
+    for (auto& p : r.people) {
+        std::map<std::string, bool> seen, firstDecidedPassed;
+        for (auto it = p.tests.rbegin(); it != p.tests.rend(); ++it) {   // oldest first
+            TestSummary& ts = tests[it->testId];
+            ts.testId = it->testId; if (ts.title.empty()) ts.title = it->title;
+            if (!seen[it->testId]) { seen[it->testId] = true; ++ts.candidates; }
+            ++ts.attempts;
+            if (it->status == "passed") ++ts.passes;
+            else if (it->status == "failed") ++ts.fails;
+            else if (it->status == "abandoned") ++ts.abandoned;
+            else ++ts.inProgress;
+            if ((it->status == "passed" || it->status == "failed") && !firstDecidedPassed.count(it->testId)) {
+                firstDecidedPassed[it->testId] = it->status == "passed";
+                if (it->status == "passed") ++ts.firstTimePasses;
+            }
+        }
+    }
+    for (auto& kv : tests) if (std::find(testOrder.begin(), testOrder.end(), kv.first) == testOrder.end()) testOrder.push_back(kv.first);
+    for (auto& id : testOrder) if (tests.count(id)) r.tests.push_back(tests[id]);
     return r;
 }
 
@@ -452,6 +491,7 @@ std::string dashboardText(const TraineeDashboard& d) {
         for (std::size_t i = s0; i < d.scores.size(); ++i) o << " " << fmt("%.0f", d.scores[i].score) << (d.scores[i].passed ? "" : "x");
         o << "   (x = fail)\n";
     }
+    for (auto& t : d.tests) o << "  driving test " << t.date << " " << t.title << ": " << t.summary << "\n";
     for (auto& f : d.flags) o << "  NEEDS ATTENTION: " << f << "\n";
     return o.str();
 }
@@ -487,6 +527,13 @@ std::string courseReportText(const CourseReport& r) {
             std::snprintf(b, sizeof b, "    %s %4d %6s %6s %6.2f\n", w.weekStart.c_str(), w.sessions,
                           w.sessions ? pct(static_cast<double>(w.passes) / w.sessions).c_str() : "-", w.sessions ? fmt("%.1f", w.averageScore).c_str() : "-",
                           w.sessions ? static_cast<double>(w.faults) / w.sessions : 0.0);
+            o << b;
+        }
+    }
+    if (!r.tests.empty()) {
+        o << "\n  Driving tests (candidates, attempts, passed, failed, abandoned, first-time passes):\n";
+        for (auto& t : r.tests) {
+            std::snprintf(b, sizeof b, "    %-32.32s %4d %4d %4d %4d %4d %4d\n", t.title.c_str(), t.candidates, t.attempts, t.passes, t.fails, t.abandoned, t.firstTimePasses);
             o << b;
         }
     }
@@ -662,6 +709,18 @@ bool exportCoursePdf(const CourseReport& r, const std::string& path) {
         for (auto& p : r.people) if (!p.flags.empty()) d.para(p.name + ": " + joinFlags(p.flags) + ".", 9);
     }
 
+    if (!r.tests.empty()) {
+        d.heading("Driving tests");
+        rows.clear();
+        for (auto& t : r.tests) {
+            int decided = t.passes + t.fails;
+            rows.push_back({t.title, std::to_string(t.candidates), std::to_string(t.attempts), std::to_string(t.passes), std::to_string(t.fails),
+                            std::to_string(t.abandoned), decided ? pct(static_cast<double>(t.passes) / decided) : std::string("-"), std::to_string(t.firstTimePasses)});
+        }
+        d.table({0.34, 0.1, 0.09, 0.08, 0.08, 0.1, 0.1, 0.11}, {"Test", "Candidates", "Attempts", "Passed", "Failed", "Abandoned", "Pass rate", "1st time"}, rows);
+        d.para("Pass rate counts decided attempts only (abandoned and unfinished attempts are left out).", 7.5, false, 0.4, 0.4, 0.4);
+    }
+
     d.heading("Lessons");
     rows.clear();
     for (auto& l : r.lessons)
@@ -727,6 +786,13 @@ bool exportDashboardPdf(const RecordsDb& db, const TraineeDashboard& td, const s
         rows.push_back({p.title.empty() ? p.lesson : p.title, p.level, std::to_string(p.attempts), std::to_string(p.passes), fmt("%.1f", p.bestScore),
                         fmt("%.1f", p.lastScore), p.passes ? "PASSED" : "NOT YET PASSED"});
     d.table({0.38, 0.11, 0.08, 0.07, 0.08, 0.1, 0.18}, {"Lesson", "Level", "Tries", "Passes", "Best", "Latest", "Status"}, rows, 6);
+    if (!td.tests.empty()) {
+        d.heading("Driving tests");
+        rows.clear();
+        for (auto& t : td.tests)
+            rows.push_back({t.date, t.title, t.status == "passed" ? "PASS" : t.status == "failed" ? "FAIL" : t.status == "abandoned" ? "abandoned" : "in progress", t.summary});
+        d.table({0.12, 0.3, 0.12, 0.46}, {"Date", "Test", "Result", "Detail"}, rows, 2);
+    }
     signatures(d, "Instructor signature / date", "Trainee signature / date", "Chief instructor");
     return d.w.save(path);
 }

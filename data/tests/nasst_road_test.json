@@ -1,0 +1,25 @@
+{
+  "format": "ids-test-1",
+  "id": "nasst_road_test",
+  "title": "Road driving test (Kaduna)",
+  "description": "Final test of the Intermediate level on the real Kaduna roads: the Ali Akilu Road route, then the Unguwar Sarki route with AI traffic and pedestrians. The trainee does not see the score during the test.",
+  "syllabus": "nasst_driver",
+  "level": "intermediate",
+  "required_for_signoff": false,
+  "criteria_status": "PLACEHOLDER: test pass criteria are not yet confirmed by the Nigerian Army. Replace the figures under criteria once the school confirms them.",
+  "criteria": {
+    "min_part_score": 75,
+    "min_average_score": -1,
+    "max_critical_errors": 0,
+    "max_serious_faults": 0,
+    "max_minor_faults": 15,
+    "serious_penalty": 15,
+    "stop_on_fail": true,
+    "retest_wait_days": 7,
+    "max_attempts": 0
+  },
+  "parts": [
+    { "lesson": "route_kaduna_ali_akilu" },
+    { "lesson": "traffic_kaduna_unguwar_sarki", "min_score": 70 }
+  ]
+}

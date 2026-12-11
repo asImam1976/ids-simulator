@@ -94,7 +94,16 @@ static void usage() {
         "  courses [--inactive]    course names with trainee counts\n"
         "  course-report [--course C] [--unit U] [--level L] [--from D] [--to D] [--inactive]\n"
         "                [--pdf FILE] [--csv PREFIX]     cohort summary (chief instructor, admin); --csv writes\n"
-        "                          PREFIX_trainees/lessons/faults/weekly/instructors.csv\n");
+        "                          PREFIX_trainees/lessons/faults/weekly/instructors.csv\n"
+        "\n"
+        "Driving tests (docs/DRIVING_TEST.md; definitions in DATA/tests, graded automatically):\n"
+        "  tests [ID]              list the tests; with a trainee ID, whether each may be taken and past attempts\n"
+        "  test-start ID TEST [--station S]              start an attempt; prints the attempt id and part 1\n"
+        "  test-part ATTEMPT SESSION_ID                  add the saved session of the next part and re-grade\n"
+        "                          (or: import REPORT.json --trainee ID --test ATTEMPT)\n"
+        "  test-abandon ATTEMPT --reason T               end an attempt without a result (station fault ...)\n"
+        "  test-result ATTEMPT [--pdf FILE]              result by part and fault totals; --pdf writes the result sheet\n"
+        "  export-tests FILE [--trainee ID]              one row per test attempt (CSV)\n");
 }
 
 int main(int argc, char** argv) {
@@ -119,6 +128,11 @@ int main(int argc, char** argv) {
     std::string err;
     if (!db.open(dbDir, &err)) { std::fprintf(stderr, "error: %s\n", err.c_str()); return 1; }
     db.loadSyllabi(dataDir);
+    {
+        std::vector<std::string> problems;
+        db.loadTests(dataDir, &problems);
+        for (auto& p : problems) std::fprintf(stderr, "test problem: %s\n", p.c_str());
+    }
     if (!user.empty() && !db.needsSetup()) {
         if (!db.login(user, readPassword(("Password for " + user + ": ").c_str()), &err)) { std::fprintf(stderr, "error: %s\n", err.c_str()); return 1; }
     }
@@ -241,6 +255,73 @@ int main(int argc, char** argv) {
             }
             return 0;
         }
+        auto printResult = [&](const TestAttempt& a) {
+            TestResult r = db.gradeAttempt(a);
+            const TestDefinition* td = db.findTest(a.testId);
+            std::printf("%s  %s  %s\n", a.id.c_str(), a.traineeId.c_str(), a.testTitle.c_str());
+            std::printf("  status %s%s  started %s%s\n", a.status.c_str(), a.status == "abandoned" ? (" (" + a.abandonReason + ")").c_str() : "",
+                        a.startedAt.c_str(), a.finishedAt.empty() ? "" : ("  finished " + a.finishedAt).c_str());
+            std::printf("  result: %s\n", a.open() ? r.summary().c_str() : a.result.get("summary", a.status.c_str()).c_str());
+            for (std::size_t i = 0; i < r.parts.size(); ++i) {
+                auto& p = r.parts[i];
+                if (!p.driven) { std::printf("  part %zu  %-44.44s not driven\n", i + 1, p.title.c_str()); continue; }
+                std::printf("  part %zu  %-44.44s score %5.1f/%-3.0f crit %d serious %d minor %d  %s\n", i + 1, p.title.c_str(), p.score, p.required,
+                            p.critical, p.serious, p.minor, p.passed ? "PASS" : "FAIL");
+                for (auto& w : p.reasons) std::printf("            %s\n", w.c_str());
+            }
+            std::printf("  totals: %d critical, %d serious, %d minor\n", r.critical, r.serious, r.minor);
+            if (a.open() && r.nextPart < static_cast<int>(r.parts.size())) std::printf("  next: part %d, lesson %s\n", r.nextPart + 1, r.parts[static_cast<std::size_t>(r.nextPart)].lesson.c_str());
+            if (td && td->placeholder()) std::printf("  note: %s\n", td->criteriaStatus.c_str());
+        };
+        if (cmd == "tests") {
+            const Trainee* t = args.size() >= 2 ? db.findTrainee(args[1]) : nullptr;
+            if (args.size() >= 2 && !t) return fail("no trainee " + args[1]);
+            if (db.tests().empty()) return fail("no tests found in " + dataDir + "/tests");
+            for (auto& td : db.tests()) {
+                std::printf("%-22s %s  (%zu parts%s%s)\n", td.id.c_str(), td.title.c_str(), td.parts.size(), td.level.empty() ? "" : (", after level " + td.level).c_str(),
+                            td.requiredForSignoff ? ", needed for level sign-off" : "");
+                if (t) {
+                    std::string why;
+                    bool ok = db.testEligible(t->id, td.id, &why);
+                    std::printf("    %s\n", ok ? "may be taken now" : ("not now: " + why).c_str());
+                } else for (std::size_t i = 0; i < td.parts.size(); ++i) std::printf("    part %zu  %s\n", i + 1, td.parts[i].lesson.c_str());
+            }
+            if (t) for (auto* a : db.testAttemptsFor(t->id))
+                std::printf("  %s  %-30s %-11s %s\n", a->startedAt.substr(0, 16).c_str(), a->testTitle.c_str(), a->status.c_str(), a->id.c_str());
+            return 0;
+        }
+        if (cmd == "test-start" && args.size() >= 3) {
+            std::string id = db.startTest(args[1], args[2], opt("--station", "ids_records"), &err);
+            if (id.empty()) return fail(err);
+            printResult(*db.findTestAttempt(id));
+            return 0;
+        }
+        if (cmd == "test-part" && args.size() >= 3) {
+            if (!db.recordTestPart(args[1], args[2], &err)) return fail(err);
+            printResult(*db.findTestAttempt(args[1]));
+            return 0;
+        }
+        if (cmd == "test-abandon" && args.size() >= 2) {
+            if (!db.abandonTest(args[1], opt("--reason"), &err)) return fail(err);
+            std::printf("%s abandoned\n", args[1].c_str());
+            return 0;
+        }
+        if (cmd == "test-result" && args.size() >= 2) {
+            const TestAttempt* a = db.findTestAttempt(args[1]);
+            if (!a) return fail("no test attempt " + args[1]);
+            printResult(*a);
+            std::string pdf = opt("--pdf");
+            if (!pdf.empty()) {
+                if (!db.exportTestPdf(a->id, pdf)) return fail("cannot write " + pdf);
+                std::printf("wrote %s\n", pdf.c_str());
+            }
+            return 0;
+        }
+        if (cmd == "export-tests" && args.size() >= 2) {
+            if (!db.exportTestsCsv(args[1], opt("--trainee"))) return fail("cannot write " + args[1]);
+            std::printf("wrote %s\n", args[1].c_str());
+            return 0;
+        }
         if (cmd == "signoff-level" && args.size() >= 3) {
             if (!db.signOffLevel(args[1], args[2], opt("--comment"), &err)) return fail(err);
             std::printf("level %s signed off for %s; level now %s\n", args[2].c_str(), args[1].c_str(), db.findTrainee(args[1])->level.c_str());
@@ -306,6 +387,11 @@ int main(int argc, char** argv) {
             std::string id = db.addSession(r, recording, &err);
             if (id.empty()) return fail(err);
             std::printf("imported %s (score %.1f, %s)%s\n", id.c_str(), r.score, r.passed ? "PASS" : "FAIL", recording.isObject() ? " with replay" : "");
+            std::string test = opt("--test");
+            if (!test.empty()) {
+                if (!db.recordTestPart(test, id, &err)) return fail("imported, but not added to test " + test + ": " + err);
+                printResult(*db.findTestAttempt(test));
+            }
         } else if (cmd == "verify" && args.size() >= 2) {
             int bad = 0;
             std::vector<SessionRecord> todo;

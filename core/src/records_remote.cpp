@@ -89,7 +89,7 @@ bool RecordsDb::remoteCall(Json req, Json* reply, std::string* error) {
 
 void RecordsDb::applyChanges(const Json& ch) {
     bool full = ch.getBool("full", false);
-    if (full) { trainees_.clear(); sessions_.clear(); }
+    if (full) { trainees_.clear(); sessions_.clear(); attempts_.clear(); }
     for (auto& tj : ch["trainees"].items()) {
         Trainee t = Trainee::fromJson(tj);
         auto it = std::find_if(trainees_.begin(), trainees_.end(), [&](const Trainee& e) { return e.id == t.id; });
@@ -100,6 +100,12 @@ void RecordsDb::applyChanges(const Json& ch) {
         auto it = std::find_if(sessions_.begin(), sessions_.end(), [&](const SessionRecord& e) { return e.id == s.id; });
         if (it != sessions_.end()) *it = s; else sessions_.push_back(s);
     }
+    for (auto& aj : ch["tests"].items()) {
+        TestAttempt a = TestAttempt::fromJson(aj);
+        auto it = std::find_if(attempts_.begin(), attempts_.end(), [&](const TestAttempt& e) { return e.id == a.id; });
+        if (it != attempts_.end()) *it = a; else attempts_.push_back(a);
+    }
+    std::stable_sort(attempts_.begin(), attempts_.end(), [](const TestAttempt& a, const TestAttempt& b) { return a.id < b.id; });
     std::sort(trainees_.begin(), trainees_.end(), [](const Trainee& a, const Trainee& b) { return a.id < b.id; });
     std::stable_sort(sessions_.begin(), sessions_.end(), [](const SessionRecord& a, const SessionRecord& b) { return a.id < b.id; });
     if (ch["users"].isArray()) {
@@ -182,7 +188,8 @@ bool RecordsServer::start(const std::string& recordsDir, const std::string& data
     if (!db_.open(recordsDir, error)) return false;
     std::vector<std::string> problems;
     db_.loadSyllabi(dataDir, &problems);
-    for (auto& p : problems) if (log) log("syllabus problem: " + p);
+    db_.loadTests(dataDir, &problems);
+    for (auto& p : problems) if (log) log("syllabus/test problem: " + p);
     listener_ = std::make_unique<TcpListener>();
     if (!listener_->listen(port, bindAddress)) { if (error) *error = "cannot listen on TCP port " + std::to_string(port) + " (in use?)"; listener_.reset(); return false; }
     secret_ = randomBytes(32);
@@ -294,6 +301,14 @@ Json RecordsServer::handle(Client& c, const Json& req) {
     if (op == "signoff_session") { if (!db_.signOffSession(req.get("id", ""), req.getBool("approve", false), req.get("comment", ""), &err)) return fail(err); return r; }
     if (op == "signoff_level") { if (!db_.signOffLevel(req.get("trainee", ""), req.get("level", ""), req.get("comment", ""), &err)) return fail(err); return r; }
     if (op == "override_lesson") { if (!db_.overrideLesson(req.get("trainee", ""), req.get("lesson", ""), req.get("reason", ""), &err)) return fail(err); return r; }
+    if (op == "start_test") {
+        std::string id = db_.startTest(req.get("trainee", ""), req.get("test", ""), req.get("station", ""), &err);
+        if (id.empty()) return fail(err);
+        r["id"] = id;
+        return r;
+    }
+    if (op == "test_part") { if (!db_.recordTestPart(req.get("id", ""), req.get("session", ""), &err)) return fail(err); return r; }
+    if (op == "abandon_test") { if (!db_.abandonTest(req.get("id", ""), req.get("reason", ""), &err)) return fail(err); return r; }
     if (op == "add_user") {
         if (db_.needsSetup()) return fail("create the first administrator on the server PC (ids_records add-user)");
         if (!db_.addUser(UserAccount::fromJson(req["user"]), Credentials::fromJson(req["credentials"]), &err)) return fail(err);

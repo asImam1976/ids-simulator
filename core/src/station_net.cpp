@@ -107,6 +107,7 @@ std::string encodeVehicleState(const Session& s, int slot, std::uint32_t seq) {
     if (in.fogLights) h.flags |= 1u << 21;
     h.flags |= static_cast<std::uint32_t>(std::max(0, std::min(3, in.wipers))) << 22;
     if (in.horn) h.flags |= 1u << 24;
+    if (!s.examOf(slot).empty()) h.flags |= 1u << 25;
     h.score = float(a.score()); h.passMark = float(s.lessonOf(slot).passMark);
     h.payloadKg = float(v.payload()); h.airPressureBar = float(ps.airPressureBar);
     h.autoMode = ps.autoMode;

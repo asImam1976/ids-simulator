@@ -52,7 +52,7 @@ bool Session::load(const std::string& path, const std::string& dir, std::string*
             labels.push_back("Station 1");
         }
         // keep trainee tags of slots that still exist
-        for (std::size_t i = 0; i < extra.size() && i < extra_.size(); ++i) { extra[i]->traineeId = extra_[i]->traineeId; extra[i]->traineeName = extra_[i]->traineeName; }
+        for (std::size_t i = 0; i < extra.size() && i < extra_.size(); ++i) { extra[i]->traineeId = extra_[i]->traineeId; extra[i]->traineeName = extra_[i]->traineeName; extra[i]->exam = extra_[i]->exam; }
         lessonPath = path; dataDir = dir;
         lesson = std::move(first);
         extra_ = std::move(extra);
@@ -368,9 +368,9 @@ Json Session::commandForSlot(const std::string& rawCmd, int slot) {
     }
     else if (c == "critical") { std::string reason; std::getline(is, reason); as.instructorPenalty(t, 0, reason.empty() ? "instructor critical" : reason.substr(1), true); }
     else if (c == "note") { affectsSim = false; }
-    else if (c == "info" || c == "log" || c == "lessons" || c == "trainee" || c == "load" || c == "fetch_recording" || c == "traffic") {
+    else if (c == "info" || c == "log" || c == "lessons" || c == "trainee" || c == "load" || c == "fetch_recording" || c == "traffic" || c == "exam") {
         Json sr = stationCommand(cmdLine, c, is, slot);
-        if (c == "trainee" && sr["ok"].boolean()) logLine(t, (shared ? "[" + slotLabel(slot) + "] " : std::string()) + "instructor " + cmdLine);
+        if ((c == "trainee" || c == "exam") && sr["ok"].boolean()) logLine(t, (shared ? "[" + slotLabel(slot) + "] " : std::string()) + "instructor " + cmdLine);
         return sr;
     }
     else { r["ok"] = false; r["error"] = "unknown command"; affectsSim = false; }
@@ -407,6 +407,7 @@ Json Session::stationCommand(const std::string& cmdLine, const std::string& c, s
         r["validation_status"] = v.profile().validationStatus;
         r["map"] = world.terrain.name();
         r["trainee_id"] = traineeIdOf(slot); r["trainee_name"] = traineeNameOf(slot);
+        r["exam"] = examOf(slot);
         r["time"] = world.time(); r["paused"] = paused; r["estop"] = emergencyStop; r["input_fault"] = inputFaultOf(slot);
         r["finished"] = as.finished(); r["finish_reason"] = as.finishReason();
         r["score"] = as.score(); r["passed"] = as.passed();
@@ -489,6 +490,14 @@ Json Session::stationCommand(const std::string& cmdLine, const std::string& c, s
         if (slot == 0) { traineeId = id; traineeName = name; }
         else { extra_[static_cast<std::size_t>(slot - 1)]->traineeId = id; extra_[static_cast<std::size_t>(slot - 1)]->traineeName = name; }
         r["trainee_id"] = id; r["trainee_name"] = name;
+    } else if (c == "exam") {
+        // exam <label...> : driving test conditions on this station (label shown to the trainee); "exam -" ends them
+        std::string label; std::getline(is, label);
+        while (!label.empty() && label[0] == ' ') label = label.substr(1);
+        if (label == "-" || label == "off") label.clear();
+        if (label.size() > 80) label = label.substr(0, 80);
+        if (slot == 0) examLabel = label; else extra_[static_cast<std::size_t>(slot - 1)]->exam = label;
+        r["exam"] = label;
     } else if (c == "load") {
         // load <lesson id> : only ids from <data>/lessons, never arbitrary paths
         std::string id; is >> id;
@@ -679,7 +688,7 @@ void Session::handleDatagram(int slot, const char* buf, int n, const std::string
     }
     else if (head == "pause" || head == "resume" || head == "estop" || head == "status" || head == "reset" || head == "note" ||
         head == "info" || head == "log" || head == "lessons" || head == "trainee" || head == "load" || head == "fetch_recording" ||
-        head == "report" || head == "traffic" || paused) reply = command(target);
+        head == "exam" || head == "report" || head == "traffic" || paused) reply = command(target);
     else { pending_.push_back(target); reply = Json::object(); reply["ok"] = true; reply["queued"] = cmd; }
     if (head == "report") {
         int sl = std::min(slot, slots() - 1);

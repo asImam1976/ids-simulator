@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 #include "ids/json.h"
+#include "ids/drivetest.h"
 #include "ids/syllabus.h"
 
 namespace ids {
@@ -101,6 +102,7 @@ struct SessionRecord {
     int verified = -1;                    // replay re-simulation check: -1 not checked, 0 mismatch, 1 match
     // chief instructor sign-off: "" (awaiting), "approved" or "rejected". Final once given.
     std::string signoff, signoffBy, signoffName, signoffAt, signoffComment;
+    std::string testAttempt;              // driving test attempt this session is a part of ("" = ordinary lesson)
 
     Json toJson() const;
     static SessionRecord fromJson(const Json& j);
@@ -163,6 +165,27 @@ public:
     TraineeProgress syllabusProgress(const std::string& traineeId) const;
     std::vector<const SessionRecord*> awaitingSignoff() const;   // passed sessions not yet signed off, newest first
 
+    // ---- driving tests (docs/DRIVING_TEST.md). Definitions come from <data>/tests; attempts live in
+    // <records>/tests/<id>.json. PASS or FAIL is set only by the automatic grade (gradeTest).
+    void loadTests(const std::string& dataDir, std::vector<std::string>* problems = nullptr);
+    void setTests(std::vector<TestDefinition> t) { tests_ = std::move(t); }
+    const std::vector<TestDefinition>& tests() const { return tests_; }
+    const TestDefinition* findTest(const std::string& id) const;
+    const std::vector<TestAttempt>& testAttempts() const { return attempts_; }   // oldest first
+    std::vector<const TestAttempt*> testAttemptsFor(const std::string& traineeId) const;   // newest first ("" = all)
+    const TestAttempt* findTestAttempt(const std::string& id) const;
+    const TestAttempt* openTestAttempt(const std::string& traineeId) const;   // the trainee's attempt in progress, if any
+    bool testEligible(const std::string& traineeId, const std::string& testId, std::string* why = nullptr) const;
+    TestResult gradeAttempt(const TestAttempt& a) const;   // live grade from the saved sessions
+    // Start an attempt (needs RunSessions); returns its id or "" with *error.
+    std::string startTest(const std::string& traineeId, const std::string& testId, const std::string& station, std::string* error = nullptr);
+    // Add the saved session of the next part and re-grade. The session must be the trainee's and drive the next part's lesson.
+    bool recordTestPart(const std::string& attemptId, const std::string& sessionId, std::string* error = nullptr);
+    bool abandonTest(const std::string& attemptId, const std::string& reason, std::string* error = nullptr);
+    bool testPassed(const std::string& traineeId, const std::string& testId) const;
+    bool exportTestPdf(const std::string& attemptId, const std::string& path) const;   // test result sheet
+    bool exportTestsCsv(const std::string& path, const std::string& traineeId = "") const;
+
     // ---- used by the records server: act for an already authenticated user, and report changes
     void actAs(const std::string& username);
     bool checkLoginProof(const std::string& username, const std::string& nonce, const std::string& proofHex, std::string* error);
@@ -202,6 +225,8 @@ private:
     void audit(const std::string& action, const std::string& target, const std::string& detail = "") const;
     void touchTrainee(const std::string& id) { traineeRev_[id] = ++rev_; }
     void touchSession(const std::string& id) { sessionRev_[id] = ++rev_; }
+    void touchAttempt(const std::string& id) { attemptRev_[id] = ++rev_; }
+    bool writeAttempt(const TestAttempt& a, std::string* error);
     bool remoteCall(Json req, Json* reply, std::string* error);
     bool openRemote(const std::string& url, std::string* error);
     void closeRemote();
@@ -216,9 +241,11 @@ private:
     std::vector<SessionRecord> sessions_;
     std::vector<UserAccount> users_;
     std::vector<Syllabus> syllabi_;
+    std::vector<TestDefinition> tests_;
+    std::vector<TestAttempt> attempts_;
     std::string actor_;                         // logged-in username ("" = nobody)
     std::uint64_t rev_ = 0;
-    std::map<std::string, std::uint64_t> traineeRev_, sessionRev_;
+    std::map<std::string, std::uint64_t> traineeRev_, sessionRev_, attemptRev_;
     std::unique_ptr<RecordsClient> client_;
     std::uint64_t remoteRev_ = 0;
     std::string remoteEpoch_;
