@@ -1,5 +1,6 @@
 // IDS Engine - OpenStreetMap -> OpenDRIVE conversion, transverse Mercator projection, SRTM heights.
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -8,6 +9,7 @@
 #include <set>
 #include <stdexcept>
 #include <unordered_map>
+#include "ids/controls.h"
 #include "ids/roadnet.h"
 
 namespace ids {
@@ -242,6 +244,195 @@ std::vector<odr::Geometry> filletPolyline(const std::vector<Vec3>& P, double rad
     return g;
 }
 
+
+std::string controlName(const std::string& kind, double value) {
+    ControlKind k;
+    return parseControlKind(kind, k) ? controlTitle(k, value) : kind;
+}
+
+int classRank(const std::string& hw) {
+    std::string b = hw;
+    if (b.size() > 5 && b.compare(b.size() - 5, 5, "_link") == 0) b = b.substr(0, b.size() - 5);
+    static const char* order[] = {"track", "service", "living_street", "residential", "unclassified", "road", "tertiary", "secondary", "primary", "trunk", "motorway"};
+    for (int i = 0; i < 11; ++i) if (b == order[i]) return i;
+    return 4;
+}
+
+// Traffic control from the tags of an OSM node: "signal", "stop", "give_way", "no_entry",
+// "speed_limit" (value = km/h), "ped_crossing"; several for a signalised pedestrian crossing.
+std::vector<std::pair<std::string, double>> osmControlKinds(const std::map<std::string, std::string>& tags) {
+    auto tag = [&](const char* k) { auto it = tags.find(k); return it == tags.end() ? std::string() : it->second; };
+    std::vector<std::pair<std::string, double>> out;
+    std::string hw = tag("highway"), cr = tag("crossing"), ts = tag("traffic_sign"), tsig = tag("traffic_signals");
+    for (auto& ch : ts) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    if (hw == "traffic_signals" && tsig != "emergency" && tsig != "blinker" && tsig != "ramp_meter") out.push_back({"signal", 0});
+    if (hw == "crossing" || !cr.empty()) {
+        if (cr == "traffic_signals") { if (hw == "crossing") out.push_back({"signal", 0}); out.push_back({"ped_crossing", 0}); }
+        else if (cr == "zebra" || cr == "marked" || cr == "uncontrolled" || tag("crossing_ref") == "zebra") out.push_back({"ped_crossing", 0});
+    }
+    if (hw == "stop") out.push_back({"stop", 0});
+    if (hw == "give_way") out.push_back({"give_way", 0});
+    if (!ts.empty() && hw != "stop" && hw != "give_way") {
+        if (ts.find("stop") != std::string::npos || ts.find(":206") != std::string::npos) out.push_back({"stop", 0});
+        else if (ts.find("give_way") != std::string::npos || ts.find("yield") != std::string::npos || ts.find(":205") != std::string::npos) out.push_back({"give_way", 0});
+        else if (ts.find("no_entry") != std::string::npos || ts.find(":267") != std::string::npos) out.push_back({"no_entry", 0});
+        else if (ts.find("maxspeed") != std::string::npos || ts.find(":274") != std::string::npos) {
+            double v = parseSpeed(tag("maxspeed"));
+            std::size_t lb = ts.find('[');
+            if (v <= 0 && lb != std::string::npos) v = parseSpeed(ts.substr(lb + 1));
+            if (v > 0) out.push_back({"speed_limit", v});
+        }
+    }
+    return out;
+}
+
+// Turns OSM control nodes into OpenDRIVE road signals. A control on a junction node governs every
+// approach to it (STOP and GIVE WAY only the approaches from the lesser roads, unless stop=all or
+// every road is of the same class); one between junctions governs the direction its direction tag
+// names (signals and crossings: both directions; STOP/GIVE WAY: towards the nearer junction).
+template <class PieceFn, class XyFn>
+void addOsmControls(odr::Network& net, std::size_t nPieces, PieceFn piece,
+                    const std::map<long long, std::map<std::string, std::string>>& nodeTags, XyFn xy) {
+    if (nodeTags.empty()) return;
+    struct Ref { std::size_t road; std::vector<long long> nd; bool rev; int rank; };
+    std::vector<Ref> refs(nPieces);
+    std::map<long long, std::vector<std::size_t>> atNode;   // node -> pieces that contain it
+    for (std::size_t i = 0; i < nPieces; ++i) {
+        piece(i, refs[i].road, refs[i].nd, refs[i].rev, refs[i].rank);
+        for (auto id : refs[i].nd) if (nodeTags.count(id)) atNode[id].push_back(i);
+    }
+    auto edges = [&](const odr::Road& r, double s, double& tRight, double& tLeft, bool& hasF, bool& hasB) {
+        std::size_t si = 0;
+        for (std::size_t k = 0; k < r.sections.size(); ++k) if (r.sections[k].s <= s + 1e-9) si = k;
+        std::vector<std::pair<double, double>> le, re;
+        r.laneEdges(si, s, le, re);
+        tRight = re.empty() ? 0 : re.back().second; tLeft = le.empty() ? 0 : le.back().second;
+        hasF = false; hasB = false;
+        for (auto& l : r.sections[si].right) hasF |= l.type == "driving";
+        for (auto& l : r.sections[si].left) hasB |= l.type == "driving";
+    };
+    auto project = [&](const odr::Road& r, double x, double y) {
+        double best = 1e300, bs = 0;
+        for (double s = 0; s <= r.length + 1e-9; s += 0.25) {
+            double px, py, h; r.refPose(std::min(s, r.length), px, py, h);
+            double d = (px - x) * (px - x) + (py - y) * (py - y);
+            if (d < best) { best = d; bs = std::min(s, r.length); }
+        }
+        return bs;
+    };
+    int counter = 0;
+    std::map<long long, std::vector<std::string>> signalIdsAt;   // node -> ids of the signals made from it
+    for (auto& nt : atNode) {
+        long long nid = nt.first;
+        const auto& tags = nodeTags.at(nid);
+        auto kinds = osmControlKinds(tags);
+        if (kinds.empty()) continue;
+        auto tag = [&](const char* k) { auto it = tags.find(k); return it == tags.end() ? std::string() : it->second; };
+        std::string dirTag = tag("direction");
+        if (dirTag.empty()) dirTag = tag("traffic_signals:direction");
+        if (dirTag.empty()) dirTag = tag("traffic_sign:direction");
+        std::string src = tag("ids:source");
+        src = "OSM node " + std::to_string(nid) + (src.empty() ? std::string() : " (" + src + ")");
+        const auto& ps = nt.second;
+        bool junction = false;
+        int maxRank = -1, minRank = 100;
+        for (auto pi : ps) {
+            const Ref& R = refs[pi];
+            if (R.nd.front() == nid || R.nd.back() == nid) junction = true;
+            maxRank = std::max(maxRank, R.rank); minRank = std::min(minRank, R.rank);
+        }
+        // width of the widest road at the node: the stop line sits clear of it
+        double widest = 0;
+        for (auto pi : ps) {
+            const odr::Road& r = net.roads[refs[pi].road];
+            double tr, tl; bool f, b; edges(r, 0, tr, tl, f, b);
+            widest = std::max(widest, tl - tr);
+        }
+        for (auto& kv : kinds) {
+            const std::string& kind = kv.first;
+            bool allWay = tag("stop") == "all" || maxRank == minRank;
+            for (auto pi : ps) {
+                const Ref& R = refs[pi];
+                odr::Road& road = net.roads[R.road];
+                double x, y; xy(nid, x, y);
+                // (s, orientation) pairs this node yields on this piece
+                std::vector<std::pair<double, std::string>> uses;
+                bool isLast = R.nd.back() == nid, isFirst = R.nd.front() == nid;
+                if (junction && (isLast || isFirst)) {
+                    if ((kind == "stop" || kind == "give_way") && !allWay && R.rank >= maxRank) continue;
+                    if (kind == "ped_crossing" || kind == "speed_limit" || kind == "no_entry") continue;
+                    double back = clamp(0.5 * widest + 1.5, 3.0, 15.0);
+                    back = std::min(back, 0.45 * road.length);
+                    if (isLast) uses.push_back({road.length - back, "+"});
+                    if (isFirst) uses.push_back({back, "-"});
+                } else if (junction) {
+                    continue;   // a junction node in the middle of a way is the end of two pieces, handled there
+                } else {
+                    double s = project(road, x, y);
+                    std::string d = dirTag;
+                    if (R.rev && (d == "forward" || d == "backward")) d = d == "forward" ? "backward" : "forward";
+                    bool both = d.empty() || d == "both" || d == "all";
+                    if (kind == "ped_crossing") { uses.push_back({s, "none"}); }
+                    else if (d == "forward") uses.push_back({s, "+"});
+                    else if (d == "backward") uses.push_back({s, "-"});
+                    else if (both && (kind == "signal" || kind == "speed_limit" || kind == "no_entry")) {
+                        // a signal at a crossing: the stop lines sit a few metres before it
+                        double off = tag("highway") == "crossing" || tag("crossing") == "traffic_signals" ? 3.0 : 0.0;
+                        uses.push_back({std::max(0.0, s - off), "+"});
+                        uses.push_back({std::min(road.length, s + off), "-"});
+                    } else uses.push_back({s, s > 0.5 * road.length ? "+" : "-"});
+                }
+                for (auto& u : uses) {
+                    double tr, tl; bool hasF, hasB; edges(road, u.first, tr, tl, hasF, hasB);
+                    if (u.second == "+" && !hasF) continue;
+                    if (u.second == "-" && !hasB) continue;
+                    odr::Signal g;
+                    g.id = "osm_ctl" + std::to_string(++counter);
+                    g.s = u.first; g.orientation = u.second;
+                    g.t = u.second == "-" ? tl + 0.6 : tr - 0.6;
+                    g.dynamic = kind == "signal";
+                    g.type = odr::signalTypeFor(kind);
+                    g.name = controlName(kind, kv.second);
+                    g.value = kv.second; g.unit = kv.second > 0 ? "km/h" : "";
+                    g.height = kind == "signal" ? 3.2 : 2.2;
+                    g.source = src;
+                    road.signals.push_back(g);
+                    if (kind == "signal") signalIdsAt[nid].push_back(g.id);
+                }
+            }
+        }
+    }
+    // one controller per signalised junction: signal nodes within 45 m of each other run together
+    std::vector<long long> sigNodes;
+    for (auto& s : signalIdsAt) sigNodes.push_back(s.first);
+    std::vector<int> grp(sigNodes.size(), -1);
+    int ng = 0;
+    for (std::size_t i = 0; i < sigNodes.size(); ++i) {
+        if (grp[i] >= 0) continue;
+        grp[i] = ng;
+        std::vector<std::size_t> stack{i};
+        while (!stack.empty()) {
+            std::size_t a = stack.back(); stack.pop_back();
+            double ax, ay; xy(sigNodes[a], ax, ay);
+            for (std::size_t j = 0; j < sigNodes.size(); ++j) {
+                if (grp[j] >= 0) continue;
+                double bx, by; xy(sigNodes[j], bx, by);
+                if (std::hypot(ax - bx, ay - by) < 45.0) { grp[j] = ng; stack.push_back(j); }
+            }
+        }
+        ++ng;
+    }
+    for (int g = 0; g < ng; ++g) {
+        odr::Controller c;
+        long long first = 0;
+        for (std::size_t i = 0; i < sigNodes.size(); ++i)
+            if (grp[i] == g) { if (!first) first = sigNodes[i]; for (auto& id : signalIdsAt[sigNodes[i]]) c.signalIds.push_back(id); }
+        c.id = "osm_junction_" + std::to_string(first);
+        c.name = "Traffic signals at OSM node " + std::to_string(first);
+        net.controllers.push_back(c);
+    }
+}
+
 }  // namespace
 
 odr::Network osmToOpenDrive(const XmlNode& root, const OsmImportOptions& opt) {
@@ -249,7 +440,18 @@ odr::Network osmToOpenDrive(const XmlNode& root, const OsmImportOptions& opt) {
     const Json& D = opt.defaults;
     struct Node { double lat, lon; };
     std::unordered_map<long long, Node> nodes;
-    for (auto* n : root.all("node")) nodes[n->integer("id")] = {n->num("lat"), n->num("lon")};
+    std::map<long long, std::map<std::string, std::string>> nodeTags;   // only nodes that carry a traffic control
+    for (auto* n : root.all("node")) {
+        long long id = n->integer("id");
+        nodes[id] = {n->num("lat"), n->num("lon")};
+        for (auto* t : n->all("tag")) {
+            std::string k = t->attr("k");
+            if (k == "highway" || k == "traffic_sign" || k == "crossing" || k == "direction" || k == "stop" || k == "maxspeed" ||
+                k == "traffic_signals" || k == "traffic_signals:direction" || k == "traffic_sign:direction" || k == "crossing_ref" ||
+                k == "ids:source")
+                nodeTags[id][k] = t->attr("v");
+        }
+    }
 
     struct Way { long long id; std::vector<long long> nd; std::map<std::string, std::string> tags; };
     std::vector<Way> ways;
@@ -304,6 +506,8 @@ odr::Network osmToOpenDrive(const XmlNode& root, const OsmImportOptions& opt) {
     std::snprintf(geo, sizeof geo, "+proj=tmerc +lat_0=%.9f +lon_0=%.9f +k=1 +x_0=0 +y_0=0 +ellps=WGS84 +datum=WGS84 +units=m +no_defs", lat0, lon0);
     net.geoReference = geo;
 
+    struct PieceRec { std::size_t road; std::vector<long long> nd; bool reversed; int rank; };
+    std::vector<PieceRec> pieceRecs;
     for (auto& w : ways) {
         const std::string hw = w.tags["highway"];
         ClassDef cd = classFor(hw, D);
@@ -397,6 +601,7 @@ odr::Network osmToOpenDrive(const XmlNode& root, const OsmImportOptions& opt) {
                     }
                 }
             }
+            pieceRecs.push_back({net.roads.size(), pc, reverse, classRank(hw)});
             net.roads.push_back(std::move(road));
         }
     }
@@ -420,6 +625,9 @@ odr::Network osmToOpenDrive(const XmlNode& root, const OsmImportOptions& opt) {
             net.streetLamps.push_back({x, y, h});
         }
     }
+    addOsmControls(net, pieceRecs.size(), [&](std::size_t i, std::size_t& road, std::vector<long long>& nd, bool& rev, int& rank) {
+        road = pieceRecs[i].road; nd = pieceRecs[i].nd; rev = pieceRecs[i].reversed; rank = pieceRecs[i].rank;
+    }, nodeTags, [&](long long id, double& x, double& y) { tmForward(lat0, lon0, nodes[id].lat, nodes[id].lon, x, y); });
     // Endpoints of shared nodes keep consistent heights: average road-end elevations per node is a
     // refinement left for later; SRTM sampling at identical points already yields identical values.
     return net;

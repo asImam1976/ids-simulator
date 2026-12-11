@@ -375,6 +375,17 @@ static void drawMap(Rectangle r, MapView& mv, const LocalLesson* L, bool havePos
                 Color col = st == 3 ? Color{230, 60, 60, 255} : st == 2 ? Color{255, 170, 40, 255} : Color{240, 240, 240, 255};
                 DrawCircleV(S(e[2].num(), e[3].num()), std::max(2.f, 0.4f * mv.scale), col);
             }
+        // traffic signal heads: [x, y, heading, aspect 0 green 1 amber 2 red 3 dark 4 flashing]
+        if (traffic->has("signals"))
+            for (auto& e : (*traffic)["signals"].items()) {
+                if (e.size() < 4) continue;
+                int a = static_cast<int>(e[3].num());
+                Color col = a == 0 ? Color{40, 230, 120, 255} : a == 1 || (a == 4 && std::fmod(GetTime(), 1.0) < 0.5) ? Color{255, 170, 20, 255}
+                          : a == 2 ? Color{240, 40, 30, 255} : Color{70, 70, 70, 255};
+                Vector2 sp = S(e[0].num(), e[1].num());
+                float rr = std::max(3.f, 0.9f * mv.scale);
+                DrawCircleV(sp, rr + 1.5f, BLACK); DrawCircleV(sp, rr, col);
+            }
         int me = static_cast<int>(traffic->get("slot", -1.0));
         if (traffic->has("trainees"))
             for (auto& e : (*traffic)["trainees"].items()) {
@@ -707,6 +718,15 @@ static void drawLive(App& app, int W, int H) {
         T(cells[1].x + 4, cells[1].y + 5, 15, kDim, "Load kg");
         numbox(cells[2], app.payloadKg, 0, 30000);
         if (button(cells[3], "Apply")) s.request("payload " + std::to_string(app.payloadKg.v));
+        if (info.get("signals", 0.0) > 0) {
+            // traffic-signal drills: normal, failed (dark) or flashing amber
+            auto sc = c.cells(27, 4);
+            std::string mode = info.get("signal_mode", "auto");
+            T(sc[0].x, sc[0].y + 5, 15, mode == "auto" ? kDim : kWarn, "Signals: %s", mode.c_str());
+            if (button(sc[1], "Normal", mode == "auto" ? Color{40, 90, 60, 255} : BLANK)) s.request("signals auto");
+            if (button(sc[2], "Failed", mode == "off" ? Color{150, 90, 20, 255} : BLANK)) s.request("signals off");
+            if (button(sc[3], "Flashing", mode == "flashing" ? Color{150, 90, 20, 255} : BLANK)) s.request("signals flashing");
+        }
     }
     sectionTitle(c, "ASSESSMENT");
     {

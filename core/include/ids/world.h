@@ -33,6 +33,18 @@ struct DynamicBody {
     double hitSpeed = 0;       // relative impact speed [m/s]
 };
 
+class World;
+
+// Optional replacement for the built-in vehicle physics (the BeamNG.tech bridge, beamng.h). When
+// World::external is set, World::tick hands each control tick to it instead of simulating the
+// vehicles itself; it must update every vehicle's state (Vehicle::applyRemoteState) and may push
+// SimEvents ("stall", "collision", ...). Lessons, assessment, telemetry and recording are unchanged.
+class ExternalPhysics {
+public:
+    virtual ~ExternalPhysics() = default;
+    virtual void step(World& world, const std::vector<DriverInputs>& inputs, double dt) = 0;
+};
+
 class World {
 public:
     static constexpr double kPhysicsDt = 1.0 / 2000.0;   // 2 kHz physics
@@ -42,6 +54,7 @@ public:
     Terrain terrain;
     std::vector<std::unique_ptr<Vehicle>> vehicles;
     std::vector<DynamicBody> dynamics;   // AI traffic and pedestrians (empty without traffic)
+    ExternalPhysics* external = nullptr; // not owned; null = built-in physics
 
     int addVehicle(const VehicleProfile& p, double x, double y, double headingRad);
     // Advance one control tick (10 ms) with one DriverInputs per vehicle.

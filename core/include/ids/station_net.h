@@ -49,7 +49,7 @@ struct WorldSnapshotHeader {
     std::uint32_t generation;
     std::uint32_t tick;
     float time;
-    std::uint32_t status;        // bit 0 paused, 1 e-stop, 2 all finished
+    std::uint32_t status;        // bit 0 paused, 1 e-stop, 2 all finished, 3-4 signal mode (0 auto, 1 off, 2 flashing)
     std::uint8_t slot;           // the receiving station's slot
     std::uint8_t slots;
     std::uint16_t vehicles;      // AI vehicle records that follow

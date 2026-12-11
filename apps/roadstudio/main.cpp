@@ -85,12 +85,17 @@ struct App {
     double cx = 0, cy = 0, scale = 1.0;
     bool dragging = false; Vector2 dragStart{}; double dragCx = 0, dragCy = 0;
 
-    // modes: 0 view, 1 draw, 2 delete, 3 route
+    // modes: 0 view, 1 draw, 2 delete, 3 route, 4 signs
     int mode = 0;
     std::vector<Vec3> draft;
     int cls = 0, surface = 0, lanes = 1; bool oneway = false; TextField speed, roadName;
     bool clsEdit = false, surfEdit = false, lanesEdit = false;
     long long selected = 0;
+
+    // signs mode: traffic signals and signs as OSM node tags
+    int ctlKind = 0, ctlDir = 0; bool ctlKindEdit = false;
+    TextField ctlSpeed, ctlSource;
+    long long ctlSelected = 0;
 
     std::vector<Vec3> waypoints;
     RoutePlan plan;
@@ -210,6 +215,73 @@ struct View { float ox, oy, w, h; double cx, cy, s; };
 static Vector2 W2S(const View& v, double x, double y) { return {static_cast<float>(v.ox + v.w / 2 + (x - v.cx) * v.s), static_cast<float>(v.oy + v.h / 2 - (y - v.cy) * v.s)}; }
 static Vec3 S2W(const View& v, Vector2 p) { return {v.cx + (p.x - v.ox - v.w / 2) / v.s, v.cy - (p.y - v.oy - v.h / 2) / v.s, 0}; }
 
+static const char* kControlList = "Traffic signals;STOP sign;GIVE WAY sign;Zebra crossing;NO ENTRY sign;Speed limit sign";
+
+// OSM tags for the control chosen in the Signs panel (standard OpenStreetMap tagging).
+static std::map<std::string, std::string> controlTags(const App& a, std::string* err) {
+    std::map<std::string, std::string> t;
+    switch (a.ctlKind) {
+        case 0: t["highway"] = "traffic_signals"; break;
+        case 1: t["highway"] = "stop"; break;
+        case 2: t["highway"] = "give_way"; break;
+        case 3: t["highway"] = "crossing"; t["crossing"] = "zebra"; break;
+        case 4: t["traffic_sign"] = "no_entry"; break;
+        default: {
+            double kph = std::atof(a.ctlSpeed.buf);
+            if (kph < 5 || kph > 200) { if (err) *err = "Enter the posted speed limit (5 to 200 km/h)."; return {}; }
+            t["traffic_sign"] = "maxspeed"; t["maxspeed"] = std::to_string(static_cast<int>(std::lround(kph)));
+        }
+    }
+    if (a.ctlDir == 1) t["direction"] = "forward";
+    else if (a.ctlDir == 2) t["direction"] = "backward";
+    t["ids:source"] = a.ctlSource.str().empty() ? "IDS Road Studio" : "IDS Road Studio: " + a.ctlSource.str();
+    return t;
+}
+
+// Small map icon of a control node in FRSC colours, with an arrow for a one-direction control.
+static void drawControlIcon(const App& a, const View& v, long long id) {
+    auto it = a.doc.nodes().find(id);
+    if (it == a.doc.nodes().end()) return;
+    const auto& t = it->second.tags;
+    auto tag = [&](const char* k) { auto f = t.find(k); return f == t.end() ? std::string() : f->second; };
+    Vec3 p = a.doc.nodeXY(id);
+    Vector2 c = W2S(v, p.x, p.y);
+    std::string hw = tag("highway"), ts = tag("traffic_sign");
+    bool sel = id == a.ctlSelected;
+    const float r = 9;
+    Color red{200, 16, 30, 255}, white{246, 246, 244, 255};
+    if (hw == "traffic_signals" || tag("crossing") == "traffic_signals") {
+        DrawRectangleRounded({c.x - 6, c.y - 15, 12, 30}, 0.4f, 4, {20, 20, 20, 255});
+        DrawCircleV({c.x, c.y - 9}, 3.5f, {255, 40, 25, 255}); DrawCircleV({c.x, c.y}, 3.5f, {255, 160, 10, 255}); DrawCircleV({c.x, c.y + 9}, 3.5f, {30, 230, 120, 255});
+    } else if (hw == "stop" || ts.find("stop") != std::string::npos) {
+        DrawPoly(c, 8, r + 1, 22.5f, white); DrawPoly(c, 8, r - 0.5f, 22.5f, red);
+    } else if (hw == "give_way" || ts.find("give_way") != std::string::npos) {
+        DrawTriangle({c.x - r - 1, c.y - r + 1}, {c.x, c.y + r + 2}, {c.x + r + 1, c.y - r + 1}, red);
+        DrawTriangle({c.x - r + 4, c.y - r + 3.5f}, {c.x, c.y + r - 3}, {c.x + r - 4, c.y - r + 3.5f}, white);
+    } else if (hw == "crossing" || !tag("crossing").empty()) {
+        DrawRectangle(static_cast<int>(c.x - r), static_cast<int>(c.y - r), static_cast<int>(2 * r), static_cast<int>(2 * r), {0, 82, 155, 255});
+        for (int i = 0; i < 4; ++i) DrawRectangle(static_cast<int>(c.x - r + 2 + i * 4.5f), static_cast<int>(c.y - r + 3), 2, static_cast<int>(2 * r - 6), white);
+    } else if (ts.find("no_entry") != std::string::npos) {
+        DrawCircleV(c, r, red); DrawRectangle(static_cast<int>(c.x - r + 2), static_cast<int>(c.y - 2), static_cast<int>(2 * r - 4), 4, white);
+    } else {
+        DrawCircleV(c, r + 1, red); DrawCircleV(c, r - 2, white);
+        std::string n = tag("maxspeed");
+        text(n, c.x - MeasureText(n.c_str(), 10) * 0.5f - 1, c.y - 6, 12, BLACK);
+    }
+    if (sel) DrawCircleLines(static_cast<int>(c.x), static_cast<int>(c.y), r + 6, kWarn);
+    std::string dir = tag("direction");
+    double hd; bool junction;
+    if ((dir == "forward" || dir == "backward") && a.doc.nodeInfo(id, hd, junction)) {
+        if (dir == "backward") hd += kPi;
+        Vector2 tip = W2S(v, p.x + std::cos(hd) * 22 / v.s, p.y + std::sin(hd) * 22 / v.s);
+        Vector2 b = W2S(v, p.x + std::cos(hd) * 12 / v.s, p.y + std::sin(hd) * 12 / v.s);
+        DrawLineEx(c, tip, 2.0f, kWarn);
+        Vector2 dvec{tip.x - b.x, tip.y - b.y};
+        DrawTriangle(tip, {b.x - dvec.y * 0.6f, b.y + dvec.x * 0.6f}, {b.x + dvec.y * 0.6f, b.y - dvec.x * 0.6f}, kWarn);
+        DrawTriangle(tip, {b.x + dvec.y * 0.6f, b.y - dvec.x * 0.6f}, {b.x - dvec.y * 0.6f, b.y + dvec.x * 0.6f}, kWarn);
+    }
+}
+
 static void drawMap(const App& a, const View& v) {
     DrawRectangle(static_cast<int>(v.ox), static_cast<int>(v.oy), static_cast<int>(v.w), static_cast<int>(v.h), kGround);
     // grid every 100 m (or 1 km zoomed out)
@@ -266,6 +338,12 @@ static void drawMap(const App& a, const View& v) {
             }
         }
     }
+    // stop lines of the built map's traffic controls, then the control icons
+    if (a.haveMap && v.s > 0.5)
+        for (auto& c : a.map["controls"].items())
+            for (auto& ln : c["lines"].items())
+                DrawLineEx(W2S(v, ln["a"][0].num(), ln["a"][1].num()), W2S(v, ln["b"][0].num(), ln["b"][1].num()), std::max(1.5f, static_cast<float>(0.3 * v.s)), WHITE);
+    if (a.editable) for (long long id : a.doc.controlNodes()) drawControlIcon(a, v, id);
     if (a.plan.ok) {
         for (std::size_t i = 1; i < a.plan.path.size(); ++i)
             DrawLineEx(W2S(v, a.plan.path[i - 1].x, a.plan.path[i - 1].y), W2S(v, a.plan.path[i].x, a.plan.path[i].y), 3.0f, {40, 220, 230, 255});
@@ -301,19 +379,19 @@ int main(int argc, char** argv) {
         else if (s == "--open") openName = next();
         else if (s == "--size") { width = std::atoi(next().c_str()); height = std::atoi(next().c_str()); }
         else if (s == "--screenshot") { screenshotAt = std::atof(next().c_str()); screenshotPath = next(); }
-        else if (s == "--mode") { std::string m = next(); startMode = m == "draw" ? 1 : m == "delete" ? 2 : m == "route" ? 3 : 0; }
+        else if (s == "--mode") { std::string m = next(); startMode = m == "draw" ? 1 : m == "delete" ? 2 : m == "route" ? 3 : m == "signs" ? 4 : 0; }
         else if (s == "--waypoint") demoRoute.push_back(pt());
         else if (s == "--draft") demoDraft.push_back(pt());
         else if (s == "--view") { Vec3 c = pt(); viewC = c; viewScale = std::atof(next().c_str()); }
         else {
-            std::printf("usage: ids_roadstudio [--data DIR] [--open NAME] [--mode view|draw|delete|route] [--view X,Y SCALE] [--size W H]\n"
+            std::printf("usage: ids_roadstudio [--data DIR] [--open NAME] [--mode view|draw|delete|route|signs] [--view X,Y SCALE] [--size W H]\n"
                         "Drop .osm (OpenStreetMap), .xodr (OpenDRIVE) or .hgt (SRTM elevation) files onto the window to import them.\n");
             return s == "--help" || s == "-h" ? 0 : 2;
         }
     }
     std::error_code ec;
     fs::create_directories(a.dataDir + "/maps/osm", ec);
-    a.newLat.set("10.5444"); a.newLon.set("7.4407"); a.newName.set("new_area"); a.speed.set(""); a.cruise.set("0");
+    a.newLat.set("10.5444"); a.newLon.set("7.4407"); a.newName.set("new_area"); a.speed.set(""); a.cruise.set("0"); a.ctlSpeed.set("50");
     scanProjects(a);
     for (std::size_t i = 0; i < a.vehicles.size(); ++i) if (a.vehicles[i] == "toyota_hilux") a.vehicle = static_cast<int>(i);
 
@@ -336,7 +414,8 @@ int main(int argc, char** argv) {
         View v{panelW, 0, W - panelW, H - 32, a.cx, a.cy, a.scale};
         Vector2 m = GetMousePosition();
         bool overMap = m.x > v.ox && m.y < v.oy + v.h;
-        bool anyEdit = a.speed.edit || a.roadName.edit || a.lessonTitle.edit || a.cruise.edit || a.newLat.edit || a.newLon.edit || a.newName.edit || a.importPath.edit || a.clsEdit || a.surfEdit || a.vehEdit || a.lanesEdit;
+        bool anyEdit = a.speed.edit || a.roadName.edit || a.lessonTitle.edit || a.cruise.edit || a.newLat.edit || a.newLon.edit || a.newName.edit || a.importPath.edit || a.clsEdit || a.surfEdit || a.vehEdit || a.lanesEdit ||
+                       a.ctlSpeed.edit || a.ctlSource.edit || a.ctlKindEdit;
 
         if (IsFileDropped()) {
             FilePathList d = LoadDroppedFiles();
@@ -371,6 +450,26 @@ int main(int argc, char** argv) {
             else if (a.mode == 2 && a.editable) {
                 long long id = a.doc.wayAt(mw.x, mw.y, std::max(6.0, 8.0 / a.scale));
                 if (id) { a.doc.deleteWay(id); rebuild(a, false); a.say("Road deleted. Press Save map to keep the change.", kWarn); }
+            } else if (a.mode == 4 && a.editable) {
+                double tol = std::max(4.0, 10.0 / a.scale);
+                long long hit = a.doc.controlAt(mw.x, mw.y, tol);
+                if (hit) { a.ctlSelected = hit; a.say("Control selected. Delete removes it.", kText); }
+                else {
+                    std::string err;
+                    auto tags = controlTags(a, &err);
+                    if (tags.empty()) a.say(err, kBad);
+                    else {
+                        long long id = a.doc.addControl(mw, tags, std::max(8.0, 12.0 / a.scale));
+                        if (!id) a.say("Click on a road to place the sign or signal.", kBad);
+                        else {
+                            a.ctlSelected = id;
+                            double hd; bool junction = false; a.doc.nodeInfo(id, hd, junction);
+                            rebuild(a, false);
+                            a.say(junction ? "Placed on a junction: it governs every approach (STOP / GIVE WAY: the minor roads). Save map to keep it."
+                                           : "Placed. Save map to keep it.", kGood);
+                        }
+                    }
+                }
             } else if (a.mode == 3 && a.haveMap) {
                 a.waypoints.push_back(mw);
                 if (a.waypoints.size() >= 2) {
@@ -401,7 +500,10 @@ int main(int argc, char** argv) {
         if (!anyEdit && IsKeyPressed(KEY_ESCAPE)) { a.draft.clear(); a.selected = 0; }
         if (!anyEdit && a.mode == 3 && IsKeyPressed(KEY_BACKSPACE) && !a.waypoints.empty()) { a.waypoints.pop_back(); a.plan = a.waypoints.size() >= 2 ? planRoute(a.map, a.waypoints) : RoutePlan(); }
         if (!anyEdit && IsKeyDown(KEY_LEFT_CONTROL) && IsKeyPressed(KEY_S) && a.editable) rebuild(a, true);
-        if (!anyEdit && a.selected && IsKeyPressed(KEY_DELETE) && a.editable) { a.doc.deleteWay(a.selected); a.selected = 0; rebuild(a, false); }
+        if (!anyEdit && a.mode != 4 && a.selected && IsKeyPressed(KEY_DELETE) && a.editable) { a.doc.deleteWay(a.selected); a.selected = 0; rebuild(a, false); }
+        if (!anyEdit && a.mode == 4 && a.ctlSelected && (IsKeyPressed(KEY_DELETE) || IsKeyPressed(KEY_BACKSPACE)) && a.editable) {
+            a.doc.removeControl(a.ctlSelected); a.ctlSelected = 0; rebuild(a, false); a.say("Control removed. Save map to keep the change.", kWarn);
+        }
 
         BeginDrawing();
         ClearBackground(kBg);
@@ -418,7 +520,7 @@ int main(int argc, char** argv) {
         float x = 14, y = 12, w = panelW - 28;
         text("IDS Road Studio", x, y, 26, kText); y += 34;
         text(a.name.empty() ? "No project open" : ("Project: " + a.name + (a.editable ? (a.doc.dirty() ? "  (unsaved)" : "") : "  (OpenDRIVE)")), x, y, 17, a.doc.dirty() ? kWarn : kDim); y += 26;
-        GuiToggleGroup({x, y, (w - 6) / 4, 30}, "View;Draw;Delete;Route", &a.mode); y += 42;
+        GuiToggleGroup({x, y, (w - 8) / 5, 30}, "View;Draw;Delete;Route;Signs", &a.mode); y += 42;
 
         if (a.mode == 0 || a.mode == 2) {
             GuiLabel({x, y, w, 20}, "Projects (data/maps/osm, data/maps/*.xodr)"); y += 24;
@@ -486,6 +588,40 @@ int main(int argc, char** argv) {
             GuiLabel({x, yRoadClass, 140, 28}, "Road class");
             if (GuiDropdownBox({x + 150, yRoadClass, w - 150, 28}, kClassList, &a.cls, a.clsEdit)) a.clsEdit = !a.clsEdit;
             y = std::max(y, yRoadClass + 260);
+        } else if (a.mode == 4) {
+            text(a.editable ? "Place only signals and signs that exist on the" : "Open or create an .osm project to place signs.", x, y, 15, a.editable ? kDim : kBad); y += 19;
+            text("road. Click a road to place, click an icon to", x, y, 15, kDim); y += 19;
+            text("select it, Delete removes it.", x, y, 15, kDim); y += 28;
+            float yKind = y; y += 38;
+            GuiLabel({x, y, w, 20}, "Applies to traffic (arrows: road direction)"); y += 24;
+            GuiToggleGroup({x, y, (w - 4) / 3, 28}, "Both ways;Along road;Against", &a.ctlDir); y += 38;
+            text("On a junction node a control governs every", x, y, 15, kDim); y += 19;
+            text("approach; STOP / GIVE WAY only the minor roads.", x, y, 15, kDim); y += 26;
+            GuiLabel({x, y, 140, 28}, "Speed limit (km/h)"); if (GuiTextBox({x + 150, y, w - 150, 28}, a.ctlSpeed.buf, 8, a.ctlSpeed.edit)) a.ctlSpeed.edit = !a.ctlSpeed.edit;
+            y += 36;
+            GuiLabel({x, y, w, 20}, "Source (survey date, photo ref, name)"); y += 22;
+            if (GuiTextBox({x, y, w, 28}, a.ctlSource.buf, 120, a.ctlSource.edit)) a.ctlSource.edit = !a.ctlSource.edit;
+            y += 40;
+            if (a.ctlSelected) {
+                auto it = a.doc.nodes().find(a.ctlSelected);
+                if (it != a.doc.nodes().end()) {
+                    text("Selected control (OSM node " + std::to_string(a.ctlSelected) + "):", x, y, 16, kWarn); y += 22;
+                    for (auto& t : it->second.tags) { text("  " + t.first + " = " + t.second, x, y, 15, kText); y += 19; if (y > H - 170) break; }
+                    if (GuiButton({x, y + 4, w, 28}, "Remove this control")) { a.doc.removeControl(a.ctlSelected); a.ctlSelected = 0; rebuild(a, false); }
+                    y += 40;
+                }
+            }
+            if (a.haveMap) {
+                std::map<std::string, int> n;
+                for (auto& c : a.map["controls"].items()) n[c.get("kind", "")]++;
+                char b[200];
+                std::snprintf(b, sizeof b, "Built map: %d signal heads, %d STOP, %d GIVE WAY,", n["signal"], n["stop"], n["give_way"]);
+                text(b, x, y, 15, kDim); y += 19;
+                std::snprintf(b, sizeof b, "%d crossings, %d NO ENTRY, %d speed-limit signs", n["ped_crossing"], n["no_entry"], n["speed_limit"]);
+                text(b, x, y, 15, kDim); y += 19;
+            }
+            GuiLabel({x, yKind, 110, 28}, "Sign / signal");
+            if (GuiDropdownBox({x + 120, yKind, w - 120, 28}, kControlList, &a.ctlKind, a.ctlKindEdit)) a.ctlKindEdit = !a.ctlKindEdit;
         } else if (a.mode == 3) {
             text(a.haveMap ? "Click the start, any via points, then the end," : "Open a project with roads first.", x, y, 15, a.haveMap ? kDim : kBad); y += 19;
             text("on the lane you drive in (keep right).", x, y, 15, kDim); y += 19;

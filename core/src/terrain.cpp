@@ -88,7 +88,7 @@ bool Lane::project(double x, double y, double& lateral, double& along, double& h
 
 void Terrain::clear() {
     ramps_.clear(); zones_.clear(); lanes_.clear(); obstacles_.clear(); lights_.clear();
-    roads_.clear(); roadGrid_.clear(); heightTiles_.clear(); groundHeight_ = 0; hasBounds_ = false;
+    roads_.clear(); controls_.clear(); roadGrid_.clear(); heightTiles_.clear(); groundHeight_ = 0; hasBounds_ = false;
 }
 
 // --- imported road strips ----------------------------------------------------------------------
@@ -221,6 +221,7 @@ void Terrain::load(const Json& map) {
         for (auto& p : l["points"].items()) ln.points.push_back({p[0].num(), p[1].num(), 0});
         lanes_.push_back(ln);
     }
+    controls_.load(map, lanes_);
     for (auto& o : map["obstacles"].items()) {
         Obstacle ob; ob.id = o.get("id", "obj");
         std::string kind = o.get("kind", "cone");

@@ -4,9 +4,11 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <thread>
 #include "ids/autodriver.h"
+#include "ids/beamng.h"
 #include "ids/session.h"
 
 using namespace ids;
@@ -33,7 +35,10 @@ static void usage() {
         "                          without a station are driven by the reference driver\n"
         "  --weather \"ARGS\"        start in these conditions, as the instructor command \"weather ARGS\"\n"
         "                          (e.g. \"night rain\", \"time 21:30 fog 120\"; recorded for replay)\n"
-        "  --validate-vehicle FILE vehicle fidelity checks (turning circle, braking, acceleration, grade)\n");
+        "  --validate-vehicle FILE vehicle fidelity checks (turning circle, braking, acceleration, grade)\n"
+        "  --beamng CONFIG         optional: use a running, separately licensed BeamNG.tech for the vehicle\n"
+        "                          physics (see docs/BEAMNG.md; example config data/beamng/bridge.json)\n"
+        "  --beamng-check CONFIG   connect to BeamNG.tech, check the protocol version, list its vehicles\n");
 }
 
 static int validateVehicle(const std::string& path) {
@@ -176,6 +181,7 @@ int main(int argc, char** argv) {
     std::string lessonPath, dataDir = "data", replayPath, recordPath, reportPath, csvPath, telemetry, validatePath, weatherArg;
     bool autoDrive = false, printLog = false, realtime = false, serve = false;
     int instructorPort = 0;
+    std::string beamngPath, beamngCheckPath;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -193,12 +199,32 @@ int main(int argc, char** argv) {
         else if (a == "--serve") { serve = true; realtime = true; if (instructorPort == 0) instructorPort = 9100; }
         else if (a == "--validate-vehicle") validatePath = next();
         else if (a == "--weather") weatherArg = next();
+        else if (a == "--beamng") beamngPath = next();
+        else if (a == "--beamng-check") beamngCheckPath = next();
         else { usage(); return a == "--help" || a == "-h" ? 0 : 2; }
     }
     try {
         if (!validatePath.empty()) return validateVehicle(validatePath);
+        if (!beamngCheckPath.empty()) {
+            BeamngConfig cfg = BeamngConfig::loadFile(beamngCheckPath);
+            cfg.lockstep = false;   // a check must not pause the simulator
+            BeamngBridge b(cfg);
+            std::string err;
+            if (!b.connect(&err)) { std::fprintf(stderr, "BeamNG.tech: %s\n", err.c_str()); return 1; }
+            std::printf("BeamNG.tech reachable at %s:%d, protocol %s\n", cfg.host.c_str(), cfg.port, cfg.protocolVersion.c_str());
+            Json v = b.currentVehicles(&err);
+            if (v.isNull()) { std::fprintf(stderr, "cannot list vehicles: %s\n", err.c_str()); return 1; }
+            std::printf("%zu vehicle(s) in the running level:\n", v.size());
+            for (const auto& kv : v.members()) std::printf("  %-20s model %s\n", kv.first.c_str(), kv.second.get("model", "?").c_str());
+            b.close();
+            return 0;
+        }
         if (!replayPath.empty()) {
             Json rec = Json::loadFile(replayPath);
+            if (rec.get("physics", "ids") == std::string("beamng.tech")) {
+                std::fprintf(stderr, "this recording was driven with BeamNG.tech physics; IDS cannot re-simulate it (see docs/BEAMNG.md)\n");
+                return 1;
+            }
             std::uint64_t h = 0;
             Json rep = Session::replay(rec, dataDir, &h);
             bool scoreMatch = rep["score"].num() == rec["report"]["score"].num() && rep["passed"].boolean() == rec["report"]["passed"].boolean();
@@ -222,6 +248,14 @@ int main(int argc, char** argv) {
         if (!weatherArg.empty()) {
             Json r = s.command("weather " + weatherArg);
             if (!r["ok"].boolean()) { std::fprintf(stderr, "error: --weather: %s\n", r["error"].str().c_str()); return 1; }
+        }
+        std::unique_ptr<BeamngBridge> beamng;
+        if (!beamngPath.empty()) {
+            beamng.reset(new BeamngBridge(BeamngConfig::loadFile(beamngPath)));
+            if (!beamng->connect(&err)) { std::fprintf(stderr, "error: %s\n", err.c_str()); return 1; }
+            s.world.external = beamng.get();
+            std::fprintf(stderr, "BeamNG.tech bridge: %s, inputs from %s\n", beamng->config().lockstep ? "lockstep" : "realtime",
+                         beamng->inputsFromBeamng() ? "BeamNG" : "IDS");
         }
 
         // Reference drivers, one per driver slot (shared sessions have several). In --serve mode a
@@ -268,11 +302,12 @@ int main(int argc, char** argv) {
                 auto ui = static_cast<std::size_t>(i);
                 DriverInputs in;
                 if (s.stationInput(i, in)) { ins[ui] = in; continue; }   // a trainee at a joined driver station
+                if (beamng && beamng->inputsFromBeamng() && !autoDrive) { ins[ui] = beamng->driverInputs(i); continue; }   // trainee drives in BeamNG
                 if (autoDrive && ui < legs.size() && !legs[ui].empty()) {
                     AutoDriver& d = drivers[ui];
-                    if (sharedRun && !d.plan().reverse) {
+                    if ((sharedRun || !s.world.terrain.controls().empty()) && !d.plan().reverse) {
                         bool urgent = false;
-                        double cap = s.traffic.advisorySpeed(s.world, i, d.plan().path, d.targetIndex(), &urgent);
+                        double cap = s.advisorySpeed(i, d.plan().path, d.targetIndex(), &urgent);
                         d.setSpeedCap(cap, urgent);
                     }
                     DriverConditions dc = s.driverConditions(i);
@@ -285,6 +320,7 @@ int main(int argc, char** argv) {
                 ins[ui] = in;
             }
             s.tickAll(ins);
+            if (beamng && !beamng->ok()) { std::fprintf(stderr, "error: BeamNG.tech bridge stopped: %s\n", beamng->error().c_str()); return 1; }
             const DriverInputs& in = ins[0];
             if (csv.is_open() && !s.paused) {
                 const auto& t = s.world.vehicles[0]->telemetry();
@@ -310,14 +346,14 @@ int main(int argc, char** argv) {
             if (printLog) for (auto& l : s.log) std::puts(l.c_str());
             std::puts(all.dump(2).c_str());
             if (!reportPath.empty()) all.saveFile(reportPath);
-            if (!recordPath.empty()) s.recording().saveFile(recordPath, -1);
+            if (!recordPath.empty()) { Json rec = s.recording(); if (beamng) rec["physics"] = "beamng.tech"; rec.saveFile(recordPath, -1); }
             return 0;
         }
         Json rep = s.assessor.report();
         if (printLog) for (auto& l : s.log) std::puts(l.c_str());
         std::puts(rep.dump(2).c_str());
         if (!reportPath.empty()) rep.saveFile(reportPath);
-        if (!recordPath.empty()) s.recording().saveFile(recordPath, -1);
+        if (!recordPath.empty()) { Json rec = s.recording(); if (beamng) rec["physics"] = "beamng.tech"; rec.saveFile(recordPath, -1); }
         return 0;
     } catch (const std::exception& e) {
         std::fprintf(stderr, "error: %s\n", e.what());

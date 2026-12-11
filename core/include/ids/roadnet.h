@@ -5,7 +5,9 @@
 // Supported OpenDRIVE subset (1.4 to 1.8): planView line/arc/spiral/poly3/paramPoly3,
 // elevationProfile, laneOffset, laneSection with left/right lanes, lane width (and border as an
 // approximation), lane speed, lane material, road type speed, header offset and geoReference,
-// road rule RHT/LHT. Not used: superelevation/shape, objects, signals, junction priorities.
+// road rule RHT/LHT, signals (traffic lights and the signs IDS knows: stop, give way, no entry,
+// speed limit, pedestrian crossing) with controllers. Not used: superelevation/shape, objects,
+// junction priorities.
 #pragma once
 #include <array>
 #include <string>
@@ -54,6 +56,30 @@ struct LaneSection {
     std::vector<Lane> right;  // ids -1..-n, sorted by |id| ascending (inner first)
 };
 
+// A road signal (traffic light or sign). Type codes follow the OpenDRIVE/German catalogue that
+// most tools read: 1000001 traffic light, 206 stop, 205 give way, 267 no entry, 274 speed limit
+// (value = km/h), 350 pedestrian crossing. Use signalKind() for the IDS control kind.
+struct Signal {
+    std::string id, name;
+    double s = 0, t = 0, zOffset = 0, height = 0;
+    std::string orientation = "+";   // "+" governs traffic along +s, "-" against, "none" both ways
+    bool dynamic = false;
+    std::string country = "OpenDRIVE", type = "-1", subtype = "-1";
+    double value = 0;
+    std::string unit;
+    std::string source;              // provenance, e.g. "OSM node 123" (exported as userData)
+};
+// IDS control kind of a signal ("signal", "stop", "give_way", "no_entry", "speed_limit",
+// "ped_crossing"), or "" for signals IDS does not model.
+std::string signalKind(const Signal& s);
+// OpenDRIVE type code for an IDS control kind (see Signal).
+std::string signalTypeFor(const std::string& kind);
+
+struct Controller {
+    std::string id, name;
+    std::vector<std::string> signalIds;
+};
+
 struct TypeRecord { double s = 0; std::string type = "town"; double speedKph = 0; };
 
 struct Road {
@@ -66,6 +92,7 @@ struct Road {
     std::vector<TypeRecord> types;
     std::string osmHighway;  // provenance (OSM import only, informational)
     bool lit = false;        // street lighting along the road (OSM lit=yes)
+    std::vector<Signal> signals;
 
     void refPose(double s, double& x, double& y, double& hdg) const;
     double curvatureAt(double s) const;
@@ -86,6 +113,7 @@ struct Network {
     std::string attribution;   // licence attribution that must travel with the data
     std::vector<Road> roads;
     std::vector<std::array<double, 3>> streetLamps;   // x, y (network coordinates), lamp height [m] (OSM highway=street_lamp)
+    std::vector<Controller> controllers;   // signal groups (one per signalised junction)
 };
 
 Network parse(const XmlNode& root);
@@ -102,6 +130,7 @@ struct RoadImportOptions {
     double margin = 60.0;          // ground margin around the network [m]
     bool rebaseElevation = true;   // shift elevations so the lowest road point is z = 0
     Json defaults;                 // speed/surface defaults table (see data/roads/nigeria_defaults.json)
+                                   // "signals": { "green_s", "amber_s", "all_red_s" } sets signal timing
 };
 
 // Converts a road network into an IDS map JSON (keys: roads, lanes, bounds, extent, geo, ...).

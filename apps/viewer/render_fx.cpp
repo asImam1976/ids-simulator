@@ -255,6 +255,7 @@ void main() {
         else if (uMode == 0 && code < 175.0) emit = vec3(1.0, 0.45, 0.02) * 6.0 * uLamps.z;    // indicator left
         else if (uMode == 0 && code < 188.0) emit = vec3(1.0, 0.45, 0.02) * 6.0 * uLamps.w;    // indicator right
         else if (uMode == 0 && code < 210.0) emit = albedo * 1.5;                              // instrument faces
+        else if (uMode == 0 && code < 225.0) emit = albedo * 9.0;                              // traffic-signal lamps
         if (uMode == 4) { rough = 0.7; metal = 0.0; }
         if (code >= 210.0 && code < 225.0) emit = albedo * 9.0;                                // street lamp heads (lit)
     }

@@ -95,7 +95,8 @@ A lesson can also point its `"map"` straight at a `.xodr` or `.osm` file, and it
 * Samples each lane adaptively (chord error 2 cm, at most 5 m apart) into a **road strip** (`"roads"` in the map: `[x, y, z, width]` points with a surface) and, for driving lanes, a **lane** (`"lanes"`: centreline in the direction of travel, with width and speed limit).
 * Lane surfaces: the material wins, otherwise the lane type (shoulder → gravel, sidewalk → concrete, median → grass), otherwise asphalt.
 * Elevations are shifted so the lowest road point is z = 0. The shift is kept in `geo.elevation_offset_m`.
-* Not used yet: superelevation and road shape, objects, signals, junction priorities, and lane links (routing joins lane ends by proximity instead).
+* Traffic signals and signs (OSM nodes, OpenDRIVE `<signal>`/`<controller>`) are imported; see [SIGNALS.md](SIGNALS.md).
+* Not used yet: superelevation and road shape, objects, junction priorities, and lane links (routing joins lane ends by proximity instead).
 
 **Ground and physics** (`Terrain`, `core/src/terrain.cpp`)
 * On a road strip, the ground height is the road's own height. Away from roads it blends smoothly into the open-ground height (`ground_height`, the median road height) over 100 m. The blend is cached on a 2 m grid, so a vehicle on an imported map simulates almost as fast as on the training ground.

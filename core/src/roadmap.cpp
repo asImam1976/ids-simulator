@@ -6,8 +6,10 @@
 #include <cstdio>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <queue>
 #include <stdexcept>
+#include "ids/controls.h"
 #include "ids/roadnet.h"
 
 namespace ids {
@@ -15,6 +17,7 @@ namespace ids {
 namespace {
 
 double r3(double v) { return std::round(v * 1000.0) / 1000.0; }
+double dist2(const Vec3& a, const Vec3& b) { return std::hypot(a.x - b.x, a.y - b.y); }
 
 bool endsWith(const std::string& s, const std::string& suf) {
     if (s.size() < suf.size()) return false;
@@ -168,6 +171,116 @@ Json roadNetworkToMap(const odr::Network& net, const RoadImportOptions& opt) {
         }
         map["street_lights"] = sl;
     }
+
+    // Traffic signals and signs: each road signal becomes a control on the lanes it governs
+    // (stop lines across those lanes at the signal's s). Speed-limit signs set their lanes' limit.
+    Json controls = Json::array(), groupsJ = Json::array();
+    {
+        std::map<std::string, std::size_t> laneAt;
+        for (std::size_t i = 0; i < lanes.size(); ++i) laneAt[lanes[i].id] = i;
+        std::map<std::string, std::string> controllerOf;
+        for (auto& c : net.controllers) for (auto& sid : c.signalIds) controllerOf[sid] = c.id;
+        struct SigOut { Json j; std::string group; double heading; Vec3 pos; };
+        std::vector<SigOut> sigs;
+        auto world = [&](double px, double py) { return Vec3{net.offX + px * ch - py * sh, net.offY + px * sh + py * ch, 0}; };
+        for (auto& r : net.roads) {
+            if (r.plan.empty() || r.sections.empty()) continue;
+            bool lht = r.rule == "LHT";
+            for (auto& g : r.signals) {
+                std::string kind = odr::signalKind(g);
+                if (kind.empty()) continue;
+                double s = clamp(g.s, 0.0, r.length);
+                std::size_t si = 0;
+                for (std::size_t k = 0; k < r.sections.size(); ++k) if (r.sections[k].s <= s + 1e-9) si = k;
+                double x, y, hdg; r.refPose(s, x, y, hdg);
+                double z = r.elevationAt(s) + net.offZ - zoff;
+                double nx = -std::sin(hdg), ny = std::cos(hdg);
+                std::vector<std::pair<double, double>> le, re;
+                r.laneEdges(si, s, le, re);
+                std::vector<std::string> dirs;
+                if (g.orientation == "-") dirs = {"-"};
+                else if (g.orientation == "none" && kind != "ped_crossing") dirs = {"+", "-"};
+                else dirs = {g.orientation == "none" ? "none" : "+"};
+                for (auto& dir : dirs) {
+                    Json c = Json::object();
+                    c["id"] = g.id + (dirs.size() > 1 ? (dir == "+" ? "_f" : "_b") : "");
+                    c["kind"] = kind;
+                    c["source"] = g.source.empty() ? "OpenDRIVE road " + r.id + " signal " + g.id : g.source;
+                    double heading = dir == "-" ? hdg + kPi : hdg;
+                    double tPost = g.t;
+                    if (dirs.size() > 1) {
+                        // one post per direction, on its own kerb
+                        double tr = re.empty() ? -3 : re.back().second, tl = le.empty() ? 3 : le.back().second;
+                        tPost = dir == "-" ? tl + 0.6 : tr - 0.6;
+                    }
+                    Vec3 post = world(x + nx * tPost, y + ny * tPost);
+                    c["x"] = r3(post.x); c["y"] = r3(post.y); c["z"] = r3(z + g.zOffset);
+                    c["heading"] = r3(wrapAngle(heading + net.offHdg));
+                    if (g.value > 0) c["value"] = r3(g.value);
+                    if (g.height > 0) c["height"] = r3(g.height);
+                    Json lines = Json::array();
+                    const auto& sec = r.sections[si];
+                    for (int side = 0; side < 2; ++side) {
+                        const auto& ls = side == 0 ? sec.left : sec.right;
+                        const auto& es = side == 0 ? le : re;
+                        for (std::size_t i = 0; i < ls.size(); ++i) {
+                            const odr::Lane& l = ls[i];
+                            if (!isDrivingType(l.type)) continue;
+                            bool forward = (l.id < 0) != lht;
+                            if (dir == "+" && !forward) continue;
+                            if (dir == "-" && forward) continue;
+                            char buf[160]; std::snprintf(buf, sizeof buf, "%s_s%zu_%d", r.id.c_str(), si, l.id);
+                            auto it = laneAt.find(buf);
+                            if (it == laneAt.end()) continue;
+                            if (kind == "speed_limit" && g.value > 0) lanes[it->second].speed = clamp(g.value, 5.0, 200.0);
+                            Vec3 a = world(x + nx * es[i].first, y + ny * es[i].first), b = world(x + nx * es[i].second, y + ny * es[i].second);
+                            Json lj = Json::object(); lj["lane"] = std::string(buf);
+                            Json ja = Json::array(); ja.push(r3(a.x)); ja.push(r3(a.y)); ja.push(r3(z));
+                            Json jb = Json::array(); jb.push(r3(b.x)); jb.push(r3(b.y)); jb.push(r3(z));
+                            lj["a"] = ja; lj["b"] = jb;
+                            lines.push(lj);
+                        }
+                    }
+                    if (lines.size() == 0) continue;
+                    c["lines"] = lines;
+                    SigOut so; so.j = c; so.heading = heading + net.offHdg; so.pos = post;
+                    if (kind == "signal") { auto it = controllerOf.find(g.id); so.group = it != controllerOf.end() ? it->second : std::string(); }
+                    sigs.push_back(so);
+                }
+            }
+        }
+        // signals without a controller: those within 45 m of each other form one junction
+        for (std::size_t i = 0; i < sigs.size(); ++i) {
+            if (sigs[i].j["kind"].str() != "signal" || !sigs[i].group.empty()) continue;
+            sigs[i].group = "signals_" + sigs[i].j["id"].str();
+            for (std::size_t j = i + 1; j < sigs.size(); ++j)
+                if (sigs[j].j["kind"].str() == "signal" && sigs[j].group.empty() && dist2(sigs[i].pos, sigs[j].pos) < 45.0) sigs[j].group = sigs[i].group;
+        }
+        // fixed-time plans: approaches on the same axis share a phase; phase 2 serves the cross
+        // traffic (or pedestrians, at a crossing with signals on one road only)
+        const Json& st = opt.defaults["signals"];
+        double green = st.get("green_s", 25.0), amber = st.get("amber_s", 3.0), allRed = st.get("all_red_s", 2.0);
+        std::map<std::string, int> groupNo;
+        std::vector<std::string> order;
+        for (auto& so : sigs) if (so.j["kind"].str() == "signal" && !groupNo.count(so.group)) { groupNo[so.group] = static_cast<int>(order.size()); order.push_back(so.group); }
+        for (std::size_t gi = 0; gi < order.size(); ++gi) {
+            double h0 = 0; bool have = false; Vec3 cen; int n = 0;
+            for (auto& so : sigs) {
+                if (so.j["kind"].str() != "signal" || so.group != order[gi]) continue;
+                if (!have) { h0 = so.heading; have = true; }
+                so.j["phase"] = std::fabs(std::cos(so.heading - h0)) > std::cos(deg2rad(45)) ? 0 : 1;
+                so.j["group"] = order[gi];
+                cen += so.pos; ++n;
+            }
+            if (n) cen = cen / n;
+            Json g = Json::object();
+            g["id"] = order[gi]; g["x"] = r3(cen.x); g["y"] = r3(cen.y); g["phases"] = 2;
+            g["green_s"] = green; g["amber_s"] = amber; g["all_red_s"] = allRed;
+            g["offset_s"] = r3(std::fmod(gi * 11.0, 2 * (green + amber + allRed)));
+            groupsJ.push(g);
+        }
+        for (auto& so : sigs) controls.push(so.j);
+    }
     Json lj = Json::array();
     for (auto& l : lanes) {
         Json o = Json::object();
@@ -180,6 +293,7 @@ Json roadNetworkToMap(const odr::Network& net, const RoadImportOptions& opt) {
         lj.push(o);
     }
     map["lanes"] = lj;
+    if (controls.size() > 0) { map["controls"] = controls; map["signal_groups"] = groupsJ; }
     minx -= opt.margin; miny -= opt.margin; maxx += opt.margin; maxy += opt.margin;
     Json b = Json::array(); b.push(r3(minx)); b.push(r3(miny)); b.push(r3(maxx)); b.push(r3(maxy));
     map["bounds"] = b;

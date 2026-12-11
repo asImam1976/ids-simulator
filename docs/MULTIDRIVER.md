@@ -141,7 +141,7 @@ On the build PC the host runs the four-driver session (four soft-body vehicles a
 ## Limits and next steps
 
 * Tested on Linux here with the host and stations on one PC over loopback. It has not yet been run across real PCs or on Windows. Do a LAN trial before a course.
-* The traffic only knows what the OpenStreetMap data has: no traffic lights, stop signs, roundabout rules or pedestrian crossings yet, because the Kaduna export has none tagged. Priority is decided by the rules above.
+* Traffic signals, STOP and GIVE WAY signs, NO ENTRY and speed-limit signs are obeyed where the map has them ([SIGNALS.md](SIGNALS.md)). The Kaduna export has none tagged, so on the shipped lessons priority is decided by the rules above until the real ones are added in the Road Studio. No roundabout rules yet, and pedestrians do not yet use zebra crossings.
 * AI vehicles do not overtake or change lanes between junctions.
 * The host must be given as a numeric IPv4 address (no host names yet).
 * Joined stations show the host's state about one network delay late. On a LAN this cannot be seen.

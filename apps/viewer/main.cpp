@@ -11,6 +11,7 @@
 #include <ctime>
 #include <deque>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 #include "devices.h"
@@ -19,6 +20,7 @@
 #include "vehicle_model.h"
 #include "weather_fx.h"
 #include "ids/autodriver.h"
+#include "ids/beamng.h"
 #include "ids/session.h"
 #include "ids/station_net.h"
 #include "raylib.h"
@@ -199,6 +201,9 @@ static void drawBeams(const Vehicle& v) {
     for (const auto& n : b.nodes) DrawSphere(V(n.pos), 0.04f, YELLOW);
 }
 
+// Simulation time for the traffic-signal aspects (the host's clock at a joined station).
+static double gSignalTime = 0;
+
 struct Scene {
     std::vector<TerrainTile> terrain;
     Model roads{};
@@ -232,6 +237,7 @@ static void drawWorld(ids_render::Renderer& fx, ids_render::VehicleArt& art, ids
     // narrow mirror views see less of the world; the camera's field of view sets the range
     art.drawTraffic(fx, s, time, eye, fwd, cam.fovy < 40 ? 180.0 : 320.0);
     wx.drawLamps(fx, s.world.terrain, cam, s.env.streetLightsOn());
+    art.drawControls(fx, s.world.terrain, gSignalTime, time, eye, fwd, cam.fovy < 40 ? 180.0 : 400.0);
     EndShaderMode();
     wx.drawOverlays3D(s, own, cam, detail, interiorOf >= 0);
     if (debug) for (const auto& v : s.world.vehicles) drawBeams(*v);
@@ -268,6 +274,7 @@ int main(int argc, char** argv) {
     int joinSlot = 0;
     std::string weatherArg;      // --weather "night rain": conditions at the start (as the instructor command)
     bool othersParked = false;   // local shared lesson: other trainee vehicles parked instead of reference drivers
+    std::string beamngPath;      // --beamng: optional BeamNG.tech vehicle physics (docs/BEAMNG.md)
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -288,6 +295,7 @@ int main(int argc, char** argv) {
         else if (a == "--join") joinHost = next();
         else if (a == "--slot") joinSlot = std::atoi(next().c_str());
         else if (a == "--others-parked") othersParked = true;
+        else if (a == "--beamng") beamngPath = next();
         else if (a == "--bench") benchFrames = std::atoi(next().c_str());
         else if (a == "--weather") weatherArg = next();
         else if (a == "--quality") { std::string q = next(); quality = q == "low" ? 0 : (q == "medium" ? 1 : 2); }
@@ -295,12 +303,15 @@ int main(int argc, char** argv) {
         else { std::printf("usage: ids_viewer [--lesson FILE] [--data DIR] [--devices CAL.json] [--telemetry HOST:PORT]\n"
                            "                  [--instructor-port N] [--fullscreen] [--size W H] [--list-devices] [--auto]\n"
                            "                  [--others-parked] [--quality low|medium|high] [--orbit YAW PITCH DIST] [--no-hud]\n"
-                           "                  [--bench FRAMES] [--weather \"night rain\" | \"time 21:30 fog 120\"]\n"
+                           "                  [--bench FRAMES] [--beamng BRIDGE.json]\n"
+                           "                  [--weather \"night rain\" | \"time 21:30 fog 120\"]\n"
                            "       ids_viewer --join HOST_IP --slot N [--instructor-port BASE] [--data DIR] [--devices CAL.json] ...\n"
                            "  --join: drive slot N (0 = Station 1) of a shared session hosted by ids_headless --serve on\n"
                            "          HOST_IP; this station talks to UDP port BASE+N (default 9100+N).\n"
                            "  --others-parked: with a shared lesson run locally, park the other trainee vehicles\n"
-                           "          instead of giving them reference drivers.\n"); return 0; }
+                           "          instead of giving them reference drivers.\n"
+                           "  --beamng: use a running, separately licensed BeamNG.tech for the vehicle physics\n"
+                           "          (docs/BEAMNG.md; example settings in data/beamng/bridge.json).\n"); return 0; }
     }
 
     DeviceManager devices;
@@ -368,6 +379,15 @@ int main(int argc, char** argv) {
             if (!r["ok"].boolean()) { std::fprintf(stderr, "error: --weather: %s\n", r["error"].str().c_str()); return 1; }
         }
     }
+    std::unique_ptr<BeamngBridge> beamng;
+    bool beamngReported = false;
+    if (!beamngPath.empty()) {
+        if (joined) { std::fprintf(stderr, "error: --beamng belongs on the host (ids_headless --serve --beamng), not on a joined station\n"); return 1; }
+        beamng.reset(new BeamngBridge(BeamngConfig::loadFile(beamngPath)));
+        if (!beamng->connect(&err)) { std::fprintf(stderr, "error: %s\n", err.c_str()); return 1; }
+        s.world.external = beamng.get();
+        std::printf("BeamNG.tech bridge connected (%s, inputs from %s)\n", beamng->config().lockstep ? "lockstep" : "realtime", beamng->inputsFromBeamng() ? "BeamNG" : "this station");
+    }
 
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE | (benchFrames > 0 ? 0 : FLAG_VSYNC_HINT));
     InitWindow(width, height, "IDS - Indigenous Driving Simulator");
@@ -423,7 +443,7 @@ int main(int argc, char** argv) {
     loadOthers();
     const bool sharedLocal = !joined && (s.slots() > 1 || s.traffic.enabled());
     auto ownAuto = [&]() {
-        if (sharedLocal) { bool u = false; double cap = s.traffic.advisorySpeed(s.world, own, driver.plan().path, driver.targetIndex(), &u); driver.setSpeedCap(cap, u); }
+        if ((sharedLocal || (!joined && !s.world.terrain.controls().empty())) && !driver.plan().reverse) { bool u = false; double cap = s.advisorySpeed(own, driver.plan().path, driver.targetIndex(), &u); driver.setSpeedCap(cap, u); }
         DriverConditions dc = s.driverConditions(own);
         driver.setConditions(dc.headlights, dc.fogLights, dc.wipers, dc.maxKph);
         DriverInputs r = driver.update(*s.world.vehicles[static_cast<std::size_t>(own)], World::kControlDt);
@@ -438,7 +458,7 @@ int main(int argc, char** argv) {
             auto ui = static_cast<std::size_t>(i);
             if (i == own) { ins[ui] = mine; continue; }
             if (otherLegs[ui].empty() || s.assessorOf(i).finished()) { ins[ui].handbrake = 1; ins[ui].ignition = false; continue; }
-            bool u = false; double cap = s.traffic.advisorySpeed(s.world, i, others[ui].plan().path, others[ui].targetIndex(), &u);
+            bool u = false; double cap = s.advisorySpeed(i, others[ui].plan().path, others[ui].targetIndex(), &u);
             others[ui].setSpeedCap(cap, u);
             DriverConditions dc = s.driverConditions(i);
             others[ui].setConditions(dc.headlights, dc.fogLights, dc.wipers, dc.maxKph);
@@ -525,6 +545,12 @@ int main(int argc, char** argv) {
             if (!joined) s.setInputFault(own, pedalsLost);
         }
         if (autoDrive && !legs.empty() && !joined) in = ownAuto();
+        else if (beamng && beamng->inputsFromBeamng()) {
+            // the trainee drives in BeamNG; procedure items BeamNG has no input for stay on this station's keys
+            DriverInputs b = beamng->driverInputs(own);
+            b.seatbelt = in.seatbelt; b.mirrorCheckLeft = in.mirrorCheckLeft; b.mirrorCheckRight = in.mirrorCheckRight; b.mirrorCheckCentre = in.mirrorCheckCentre;
+            in = b;
+        }
 
         if (joined) {
             // ---- driver station of a shared session: the host simulates; send inputs, draw its world.
@@ -553,6 +579,11 @@ int main(int argc, char** argv) {
             if (autoDrive && !legs.empty() && steps < 10) in = ownAuto();
         }
         if (steps == 0) s.pollNetwork();
+        if (beamng && !beamng->ok() && !beamngReported) {
+            beamngReported = true;
+            std::fprintf(stderr, "BeamNG.tech bridge stopped: %s\n", beamng->error().c_str());
+            recentLog.push_back("BeamNG.tech bridge stopped: " + beamng->error());
+        }
         if (s.generation() != seenGeneration) {   // lesson loaded or restarted from the instructor station
             seenGeneration = s.generation();
             rebuildScene(); kb = DriverInputs{};
@@ -596,6 +627,7 @@ int main(int argc, char** argv) {
 
         // ---- sun shadows around this station's vehicle
         const double now = GetTime();
+        gSignalTime = joined ? client.hostTime() : s.world.time();
         wx.update(s, own, cam, frameDt, camMode == 0);
         wx.setupView(fx, s, own, cam, true);
         if (s.env.sunElevationDeg() > -1.0) fx.renderShadows(V(vp), [&]() { drawCasters(fx, art, s, now, vp); });   // no sun shadows at night
