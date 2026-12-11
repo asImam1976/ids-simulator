@@ -41,7 +41,7 @@ struct Drivers {
         std::vector<DriverInputs> in(d.size());
         for (std::size_t i = 0; i < d.size(); ++i) {
             bool urgent = false;
-            double cap = s.traffic.advisorySpeed(s.world, static_cast<int>(i), d[i].plan().path, d[i].targetIndex(), &urgent);
+            double cap = s.advisorySpeed(static_cast<int>(i), d[i].plan().path, d[i].targetIndex(), &urgent);
             d[i].setSpeedCap(cap, urgent);
             in[i] = d[i].update(*s.world.vehicles[i], World::kControlDt);
             if (d[i].done() && leg[i] + 1 < legs[i].size()) d[i].setPlan(legs[i][++leg[i]]);

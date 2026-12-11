@@ -66,7 +66,7 @@ void StationLink::update(double now) {
             if (logNext_ < static_cast<std::size_t>(r.get("size", 0.0))) nextLog_ = 0;   // more waiting
         });
     }
-    const bool wantsTraffic = info_.isObject() && (info_.has("traffic_vehicles") || info_.get("slots", 1.0) > 1);
+    const bool wantsTraffic = info_.isObject() && (info_.has("traffic_vehicles") || info_.get("slots", 1.0) > 1 || info_.get("signals", 0.0) > 0);
     if (!wantsTraffic) traffic_ = Json();
     if (wantsTraffic && now >= nextTraffic_ && !trafficPending_ && online_) {
         nextTraffic_ = now + 0.2; trafficPending_ = true;

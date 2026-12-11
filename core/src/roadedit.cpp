@@ -15,7 +15,18 @@ bool RoadDoc::loadXml(const XmlNode& root, std::string* err) {
     if (root.name != "osm") { if (err) *err = "not an OpenStreetMap file"; return false; }
     nodes_.clear(); ways_.clear(); minId_ = 0; dirty_ = false;
     std::map<long long, OsmNode> all;
-    for (auto* n : root.all("node")) { OsmNode o{n->integer("id"), n->num("lat"), n->num("lon")}; all[o.id] = o; minId_ = std::min(minId_, o.id); }
+    for (auto* n : root.all("node")) {
+        OsmNode o; o.id = n->integer("id"); o.lat = n->num("lat"); o.lon = n->num("lon");
+        for (auto* t : n->all("tag")) { std::string k = t->attr("k"); if (isControlTag(k)) o.tags[k] = t->attr("v"); }
+        {
+            // keep only nodes that are traffic controls (not bus stops, street lamps, ...)
+            auto hw = o.tags.find("highway");
+            bool ctl = o.tags.count("traffic_sign") || o.tags.count("crossing") ||
+                       (hw != o.tags.end() && (hw->second == "traffic_signals" || hw->second == "stop" || hw->second == "give_way" || hw->second == "crossing"));
+            if (!ctl) o.tags.clear();
+        }
+        all[o.id] = o; minId_ = std::min(minId_, o.id);
+    }
     for (auto* w : root.all("way")) {
         OsmWay wy; wy.id = w->integer("id");
         minId_ = std::min(minId_, wy.id);
@@ -73,7 +84,13 @@ std::string RoadDoc::toXml() const {
     char b[256];
     std::snprintf(b, sizeof b, " <bounds minlat=\"%.7f\" minlon=\"%.7f\" maxlat=\"%.7f\" maxlon=\"%.7f\"/>\n", minLat_, minLon_, maxLat_, maxLon_);
     o += b;
-    for (auto& n : nodes_) { std::snprintf(b, sizeof b, " <node id=\"%lld\" lat=\"%.8f\" lon=\"%.8f\"/>\n", n.second.id, n.second.lat, n.second.lon); o += b; }
+    for (auto& n : nodes_) {
+        std::snprintf(b, sizeof b, " <node id=\"%lld\" lat=\"%.8f\" lon=\"%.8f\"", n.second.id, n.second.lat, n.second.lon); o += b;
+        if (n.second.tags.empty()) { o += "/>\n"; continue; }
+        o += ">\n";
+        for (auto& t : n.second.tags) o += "  <tag k=\"" + xmlEscape(t.first) + "\" v=\"" + xmlEscape(t.second) + "\"/>\n";
+        o += " </node>\n";
+    }
     for (auto& w : ways_) {
         o += " <way id=\"" + std::to_string(w.id) + "\">\n";
         for (auto r : w.nd) o += "  <nd ref=\"" + std::to_string(r) + "\"/>\n";
@@ -273,6 +290,92 @@ std::string studioName(const std::string& text) {
     }
     while (!o.empty() && o.back() == '_') o.pop_back();
     return o.empty() ? "my_roads" : o;
+}
+
+}  // namespace ids
+
+namespace ids {
+
+bool RoadDoc::isControlTag(const std::string& k) {
+    return k == "highway" || k == "traffic_sign" || k == "crossing" || k == "crossing_ref" || k == "direction" || k == "stop" ||
+           k == "maxspeed" || k == "traffic_signals" || k == "traffic_signals:direction" || k == "traffic_sign:direction" || k == "ids:source";
+}
+
+long long RoadDoc::addControl(const Vec3& p, const std::map<std::string, std::string>& tags, double snap) {
+    if (tags.empty()) return 0;
+    std::size_t bw = 0, bs = 0; double bu = 0, bd = snap; Vec3 bp; bool hit = false;
+    for (std::size_t wi = 0; wi < ways_.size(); ++wi)
+        for (std::size_t i = 1; i < ways_[wi].nd.size(); ++i) {
+            Vec3 a = nodeXY(ways_[wi].nd[i - 1]), b = nodeXY(ways_[wi].nd[i]);
+            double dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+            double u = l2 > 1e-9 ? clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / l2, 0.0, 1.0) : 0;
+            Vec3 q{a.x + u * dx, a.y + u * dy, 0};
+            double d = std::hypot(q.x - p.x, q.y - p.y);
+            if (d < bd) { bd = d; bw = wi; bs = i; bu = u; bp = q; hit = true; }
+        }
+    if (!hit) return 0;
+    auto& nd = ways_[bw].nd;
+    long long nid = 0;
+    Vec3 a = nodeXY(nd[bs - 1]), b = nodeXY(nd[bs]);
+    double da = std::hypot(a.x - bp.x, a.y - bp.y), db = std::hypot(b.x - bp.x, b.y - bp.y);
+    if (da < 3.0 && da <= db) nid = nd[bs - 1];
+    else if (db < 3.0) nid = nd[bs];
+    else {
+        OsmNode n; n.id = newId();
+        toLatLon(bp, n.lat, n.lon);
+        nodes_[n.id] = n;
+        nd.insert(nd.begin() + static_cast<std::ptrdiff_t>(bs), n.id);
+        nid = n.id;
+    }
+    (void)bu;
+    auto& t = nodes_[nid].tags;
+    // one control per node: replace whatever was there
+    for (auto it = t.begin(); it != t.end();) it = isControlTag(it->first) ? t.erase(it) : std::next(it);
+    for (auto& kv : tags) t[kv.first] = kv.second;
+    dirty_ = true;
+    return nid;
+}
+
+bool RoadDoc::removeControl(long long nodeId) {
+    auto it = nodes_.find(nodeId);
+    if (it == nodes_.end() || it->second.tags.empty()) return false;
+    it->second.tags.clear();
+    dirty_ = true;
+    return true;
+}
+
+std::vector<long long> RoadDoc::controlNodes() const {
+    std::vector<long long> out;
+    for (auto& n : nodes_) if (!n.second.tags.empty()) out.push_back(n.first);
+    return out;
+}
+
+long long RoadDoc::controlAt(double x, double y, double tol) const {
+    double best = tol; long long id = 0;
+    for (auto& n : nodes_) {
+        if (n.second.tags.empty()) continue;
+        Vec3 q = toXY(n.second.lat, n.second.lon);
+        double d = std::hypot(q.x - x, q.y - y);
+        if (d < best) { best = d; id = n.first; }
+    }
+    return id;
+}
+
+bool RoadDoc::nodeInfo(long long nodeId, double& heading, bool& junction) const {
+    int uses = 0; bool found = false, end = false;
+    for (auto& w : ways_)
+        for (std::size_t i = 0; i < w.nd.size(); ++i) {
+            if (w.nd[i] != nodeId) continue;
+            ++uses;
+            if (i == 0 || i + 1 == w.nd.size()) end = true;
+            if (!found) {
+                Vec3 a = nodeXY(w.nd[i > 0 ? i - 1 : i]), b = nodeXY(w.nd[i + 1 < w.nd.size() ? i + 1 : i]);
+                heading = std::atan2(b.y - a.y, b.x - a.x);
+                found = true;
+            }
+        }
+    junction = uses >= 2 || end;
+    return found;
 }
 
 }  // namespace ids

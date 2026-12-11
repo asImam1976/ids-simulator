@@ -1,5 +1,6 @@
 // IDS Engine - ASAM OpenDRIVE reader/writer and reference-line geometry evaluation.
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -258,9 +259,60 @@ Network parse(const XmlNode& root) {
             }
             std::sort(r.sections.begin(), r.sections.end(), [](const LaneSection& a, const LaneSection& b) { return a.s < b.s; });
         }
+        if (auto* sg = rn->child("signals")) {
+            for (auto* sn : sg->all("signal")) {
+                Signal g;
+                g.id = sn->attr("id", r.id + "_sig" + std::to_string(r.signals.size()));
+                g.name = sn->attr("name");
+                g.s = sn->num("s", 0); g.t = sn->num("t", 0); g.zOffset = sn->num("zOffset", 0); g.height = sn->num("height", 0);
+                g.orientation = sn->attr("orientation", "+");
+                std::string dyn = sn->attr("dynamic", "no");
+                g.dynamic = dyn == "yes" || dyn == "true";
+                g.country = sn->attr("country", "OpenDRIVE");
+                g.type = sn->attr("type", "-1"); g.subtype = sn->attr("subtype", "-1");
+                g.value = sn->num("value", 0); g.unit = sn->attr("unit");
+                if (g.unit == "mph") g.value *= 1.609344;
+                else if (g.unit == "m/s") g.value *= 3.6;
+                for (auto* u : sn->all("userData")) if (u->attr("code") == "ids:source") g.source = u->attr("value");
+                r.signals.push_back(g);
+            }
+        }
         net.roads.push_back(std::move(r));
     }
+    for (auto* cn : root.all("controller")) {
+        Controller c;
+        c.id = cn->attr("id"); c.name = cn->attr("name");
+        for (auto* k : cn->all("control")) c.signalIds.push_back(k->attr("signalId"));
+        if (!c.id.empty()) net.controllers.push_back(c);
+    }
     return net;
+}
+
+std::string signalKind(const Signal& s) {
+    if (s.dynamic || s.type.rfind("1000", 0) == 0) return "signal";
+    if (s.type == "206") return "stop";
+    if (s.type == "205") return "give_way";
+    if (s.type == "267") return "no_entry";
+    if (s.type == "274") return "speed_limit";
+    if (s.type == "350" || s.type == "293") return "ped_crossing";
+    std::string n = s.name;
+    for (auto& ch : n) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    if (n.find("stop") != std::string::npos) return "stop";
+    if (n.find("give way") != std::string::npos || n.find("yield") != std::string::npos) return "give_way";
+    if (n.find("no entry") != std::string::npos) return "no_entry";
+    if (n.find("speed limit") != std::string::npos) return "speed_limit";
+    if (n.find("crossing") != std::string::npos) return "ped_crossing";
+    return "";
+}
+
+std::string signalTypeFor(const std::string& kind) {
+    if (kind == "signal") return "1000001";
+    if (kind == "stop") return "206";
+    if (kind == "give_way") return "205";
+    if (kind == "no_entry") return "267";
+    if (kind == "speed_limit") return "274";
+    if (kind == "ped_crossing") return "350";
+    return "-1";
 }
 
 Network loadFile(const std::string& path) {
@@ -332,7 +384,26 @@ std::string toXodr(const Network& net) {
             side("right", ls.right, false);
             o += "      </laneSection>\n";
         }
-        o += "    </lanes>\n  </road>\n";
+        o += "    </lanes>\n";
+        if (!r.signals.empty()) {
+            o += "    <signals>\n";
+            for (auto& g : r.signals) {
+                o += "      <signal s=\"" + g12(g.s) + "\" t=\"" + g12(g.t) + "\" id=\"" + xmlEscape(g.id) + "\" name=\"" + xmlEscape(g.name) +
+                     "\" dynamic=\"" + (g.dynamic ? "yes" : "no") + "\" orientation=\"" + xmlEscape(g.orientation) + "\" zOffset=\"" + g12(g.zOffset) +
+                     "\" country=\"" + xmlEscape(g.country) + "\" type=\"" + xmlEscape(g.type) + "\" subtype=\"" + xmlEscape(g.subtype) + "\"";
+                if (g.value > 0) o += " value=\"" + g12(g.value) + "\" unit=\"km/h\"";
+                if (g.height > 0) o += " height=\"" + g12(g.height) + "\"";
+                if (g.source.empty()) o += "/>\n";
+                else o += ">\n        <userData code=\"ids:source\" value=\"" + xmlEscape(g.source) + "\"/>\n      </signal>\n";
+            }
+            o += "    </signals>\n";
+        }
+        o += "  </road>\n";
+    }
+    for (auto& c : net.controllers) {
+        o += "  <controller id=\"" + xmlEscape(c.id) + "\" name=\"" + xmlEscape(c.name) + "\">\n";
+        for (auto& sid : c.signalIds) o += "    <control signalId=\"" + xmlEscape(sid) + "\" type=\"0\"/>\n";
+        o += "  </controller>\n";
     }
     o += "</OpenDRIVE>\n";
     (void)fmt;
