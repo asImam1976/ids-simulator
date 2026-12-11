@@ -28,6 +28,13 @@ Lesson Lesson::loadFile(const std::string& path, const std::string& dataDir) {
     L.mapPath = joinPath(dataDir, j.get("map", "maps/training_ground.json"));
     L.vehiclePath = joinPath(dataDir, j.get("vehicle", "vehicles/toyota_hilux.json"));
     L.map = loadMapFile(L.mapPath, dataDir);  // .json, or .xodr/.osm imported on load
+    // "map_additions": objects this lesson adds to the map's arrays (cones, barriers, surface patches ...)
+    // without changing the shared map file (Scenario Editor, docs/SCENARIOS.md).
+    for (auto& kv : j["map_additions"].members()) {
+        if (!kv.second.isArray()) continue;
+        if (!L.map[kv.first].isNull() && !L.map[kv.first].isArray()) throw std::runtime_error("map_additions: map key '" + kv.first + "' is not a list");
+        for (auto& item : kv.second.items()) L.map[kv.first].push(item);
+    }
     L.startX = j["start"]["position"][0].num(); L.startY = j["start"]["position"][1].num();
     L.startHeadingDeg = j["start"].get("heading_deg", 0.0);
     L.payloadKg = j.get("payload_kg", 0.0);
