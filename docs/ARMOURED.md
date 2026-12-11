@@ -24,6 +24,7 @@ Second set:
 | ![CS/VP3 Bigfoot](images/armoured_bigfoot.png) | ![Proforce Hulk](images/armoured_hulk.png) | ![STREIT Spartan](images/armoured_spartan.png) |
 | ![DICON Vanquisher](images/armoured_vanquisher.png) | ![Proforce Viper](images/armoured_viper.png) | ![Arquus Dagger](images/armoured_dagger.png) |
 | ![MOWAG Piranha](images/armoured_piranha.png) | ![VT-4](images/tracked_vt4.png) | ![Vickers Mk 3](images/tracked_vickers.png) |
+| ![Camel (Dongfeng Mengshi CSK141)](images/armoured_camel.png) | | |
 
 ## Vehicles in this first set
 
@@ -46,7 +47,7 @@ for any profile.
 
 ## Second set: the rest of the Army's list
 
-Twelve more types, as data profiles on the same four models. Public data on several of them is thin.
+Thirteen more types, as data profiles on the same four models. Public data on several of them is thin.
 Each profile lists what the sources do **not** give under `reference.not_published`, and those
 values are class estimates, not facts. Where sources disagree, the profile's `notes` say which
 figure was used.
@@ -65,10 +66,10 @@ figure was used.
 | `mowag_piranha_8x8` | Wheeled APC 8x8 | first-generation 8x8: Detroit Diesel 6V-53T 275 hp, Allison MT-653, 100 km/h, family mass from 9.3 t | Nigerian variant figures, mass (11.5 t est.), axle positions | 100 km/h; front two axles steer |
 | `vt4_mbt` | Main battle tank | 52 t, 1,200 hp at 2,300 rpm, Ch1000B 6-speed automatic, 70 km/h, 3.44 m wide, 10.1 m with gun | hull length, track width and contact length, whether it pivots in neutral (set to **no**) | 72 km/h; 92 kPa ground pressure |
 | `vickers_mk3_mbt` | Main battle tank | 40 t, 12V-71T 720 hp, TN12 automatic, 50 km/h (60 also reported), hull 7.56 x 3.24 m, track 2.53 m, 0.79 to 0.89 kg/cm² | track width and contact length (set to give the published ground pressure) | 51 km/h; 88 kPa; neutral pivot 154° in 9 s |
+| `dongfeng_mengshi_csk141_4x4` | Protected 4x4 ("Camel") | 5.8 x 2.4 x 2.0 m, 6,300 kg gross, 1,200 kg payload; 200 hp turbodiesel and 135 km/h from one database entry only | kerb mass (sources conflict: 4,000 or 6,300 kg; 5,100 kg used), gearbox, top speed (120 km/h used), wheelbase (4.0 m reported belief) | 119 km/h; 16.4 m |
 
-**Camel** (on the Army's list as "Camel*") has no profile. No public source names an armoured
-vehicle called Camel in Nigerian service, so there is nothing to base one on. Send the maker or
-the vehicle documentation and it can be added the same way.
+The **Camel** on the Army's list is the Dongfeng Mengshi CSK141, as identified by the Army
+(11 Dec 2026). Public sources call it a light protected vehicle (export name CS/VN11).
 
 The off-road lessons stay on their first-set vehicles. To run a course in another type, copy the
 lesson and change its `"vehicle"` line.
