@@ -108,6 +108,7 @@ static int validateVehicle(const std::string& path) {
         for (int i = 0; i < 1000; ++i) {
             in.steeringWheelDeg = prof.steering.lockToLockDeg / 2;
             in.throttle = i > 100 ? 0.6 : 0.0;
+            in.brake = i < 50 ? 1.0 : 0.0;   // automatics: brake-shift interlock out of P into N
             w.tick({in});
             double y = v.telemetry().yaw;
             turned += wrapAngle(y - prevYaw); prevYaw = y;

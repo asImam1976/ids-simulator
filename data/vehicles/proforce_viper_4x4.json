@@ -1,0 +1,260 @@
+{
+  "id": "proforce_viper_4x4",
+  "name": "Proforce PF Viper 4x4 light APC (generic driver-training profile)",
+  "category": "protected",
+  "class": "light_apc_4x4",
+  "validation_status": "PROVISIONAL - generic driver-training figures assembled from public open sources (listed in reference.sources). Not manufacturer data. Figures the sources do not give are estimates and are listed in reference.not_published. Verify against the vehicle documentation of the user's fleet before use for assessment.",
+  "notes": "Nigerian light APC (Proforce, 2021) on a Ford F-550 Super Duty chassis. Uses the 2021 launch figures (6.7 L V8 330 hp, 6-speed automatic, 7,000 kg curb, 1,500 kg payload). Janes reports a 9 t gross APC version with a 4.5 L 330 hp Cummins and a 7.5 t MRAP version: the variant in service should be confirmed. The 120 km/h top speed comes from garbled launch wording.",
+  "dimensions": {
+    "length": 6.479,
+    "width": 2.45,
+    "height": 2.5,
+    "frame_height": 0.75
+  },
+  "body_sections": [
+    {
+      "x_from": -3.24,
+      "x_to": 0.6,
+      "top": 2.5
+    },
+    {
+      "x_from": 0.6,
+      "x_to": 3.24,
+      "top": 1.7
+    }
+  ],
+  "mass": {
+    "curb": 7000,
+    "cg_height": 1.2,
+    "cg_x": 0.5,
+    "payload_max": 1500,
+    "payload_region": [
+      -2.64,
+      -0.3
+    ]
+  },
+  "aero": {
+    "cd": 0.75,
+    "frontal_area": 5.2
+  },
+  "tyre_default": {
+    "radius": 0.48,
+    "width": 0.32,
+    "vertical_stiffness": 750000.0,
+    "vertical_damping": 3100.0,
+    "mu": 0.9,
+    "nominal_load": 20800.0,
+    "peak_slip_ratio": 0.12,
+    "peak_slip_angle_deg": 7.5,
+    "relax_long": 0.3,
+    "relax_lat": 0.7,
+    "run_flat": true
+  },
+  "axles": [
+    {
+      "x": 2.2,
+      "track": 1.92,
+      "steer": true,
+      "driven": true,
+      "ride_frequency_hz": 1.5,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 280,
+      "brake_torque": 6200.0,
+      "bump_travel": 0.14,
+      "droop_travel": 0.16,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 12
+    },
+    {
+      "x": -2.0,
+      "track": 1.92,
+      "steer": false,
+      "driven": true,
+      "ride_frequency_hz": 1.5,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 323,
+      "brake_torque": 5600.0,
+      "bump_travel": 0.14,
+      "droop_travel": 0.16,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 12
+    }
+  ],
+  "steering": {
+    "lock_to_lock_deg": 1260,
+    "max_road_wheel_deg": 36,
+    "ackermann": 0.8,
+    "assist": 0.8,
+    "caster_trail": 0.035,
+    "rate_deg_per_sec": 600
+  },
+  "engine": {
+    "diesel": true,
+    "idle_rpm": 700,
+    "stall_rpm": 350,
+    "redline_rpm": 3077,
+    "limiter_rpm": 3227,
+    "inertia": 0.95,
+    "friction_torque": 52,
+    "engine_brake_torque": 126,
+    "starter_torque": 262,
+    "torque_curve": [
+      [
+        0,
+        0
+      ],
+      [
+        546,
+        471.9
+      ],
+      [
+        700,
+        629.2
+      ],
+      [
+        1292,
+        943.8
+      ],
+      [
+        1738,
+        1048.7
+      ],
+      [
+        2277,
+        943.8
+      ],
+      [
+        2800,
+        839.0
+      ],
+      [
+        3077,
+        713.1
+      ],
+      [
+        3477,
+        251.7
+      ]
+    ]
+  },
+  "gearbox": {
+    "type": "automatic",
+    "ratios": [
+      3.97,
+      2.32,
+      1.52,
+      1.15,
+      0.86,
+      0.67
+    ],
+    "reverse": -3.13,
+    "final_drive": 7.18,
+    "clutch_max_torque": 2300.0,
+    "upshift_rpm": 2650.0,
+    "downshift_rpm": 1380.0,
+    "converter_k": 0.021,
+    "converter_stall_ratio": 2.0,
+    "ratios_status": "PROVISIONAL - 6-speed automatic per source; ratios generic, final drive chosen to give 120 km/h."
+  },
+  "brakes": {
+    "abs": true,
+    "air_brakes": false,
+    "lag_time": 0.12,
+    "handbrake_torque": 6800.0
+  },
+  "driver": {
+    "eye": [
+      0.0,
+      0.5,
+      2.05
+    ],
+    "mirrors": [
+      [
+        0.7,
+        1.38,
+        1.95
+      ],
+      [
+        0.7,
+        -1.38,
+        1.95
+      ]
+    ],
+    "vision": [
+      {
+        "face": "front",
+        "x": 0.6,
+        "y": 0.5,
+        "z": 2.02,
+        "w": 0.78,
+        "h": 0.4
+      },
+      {
+        "face": "front",
+        "x": 0.6,
+        "y": -0.5,
+        "z": 2.02,
+        "w": 0.78,
+        "h": 0.4
+      },
+      {
+        "face": "left",
+        "x": 0.15,
+        "y": 1.12,
+        "z": 2.02,
+        "w": 0.48,
+        "h": 0.32
+      },
+      {
+        "face": "right",
+        "x": 0.15,
+        "y": -1.12,
+        "z": 2.02,
+        "w": 0.48,
+        "h": 0.32
+      }
+    ]
+  },
+  "limits": {
+    "gradient_percent": 50,
+    "side_slope_percent": 30,
+    "limits_status": "PROVISIONAL generic limits for a commercial-chassis armoured vehicle (not found in the sources used)."
+  },
+  "render": {
+    "style": "armoured",
+    "hull": "light",
+    "colour": [
+      70,
+      78,
+      58
+    ],
+    "matte": 0.8,
+    "roof": "ring",
+    "nose_length": 0.35,
+    "windscreen_rake": 0.3,
+    "side_taper": 0.2,
+    "side_windows": 3,
+    "grille": true
+  },
+  "reference": {
+    "kerb_mass_kg": 7000,
+    "payload_kg": 1500,
+    "top_speed_kph": 120,
+    "power_kw": 246,
+    "length_m": 6.479,
+    "width_m": 2.45,
+    "ground_clearance_m": 0.3,
+    "not_published": [
+      "height (2.5 m estimate)",
+      "wheelbase (4.2 m, the F-550 long chassis, estimate)",
+      "gear ratios",
+      "turning circle"
+    ],
+    "sources": [
+      "https://www.military.africa/2021/09/proforce-defence-unveils-pf-viper-4x4-tactical-mobility-vehicle-for-small-combat-team (6.7 L V8 330 hp, 6-speed automatic, 7,000 kg curb, 1,500 kg payload, 6,479 x 2,450 mm, 300 mm clearance, 120 km/h)",
+      "https://www.janes.com/defence-intelligence-insights/defence-news/land/proforce-viper-armoured-vehicle-breaks-cover (Ford F550 chassis, 9 t gross, 4.5 L Cummins 330 hp; 7.5 t MRAP version)"
+    ]
+  }
+}

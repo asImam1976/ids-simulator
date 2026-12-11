@@ -1,0 +1,256 @@
+{
+  "id": "arquus_dagger_4x4",
+  "name": "Arquus Dagger 4x4 light armoured vehicle (generic driver-training profile)",
+  "category": "protected",
+  "class": "light_armoured_4x4",
+  "validation_status": "PROVISIONAL - generic driver-training figures assembled from public open sources (listed in reference.sources). Not manufacturer data. Figures the sources do not give are estimates and are listed in reference.not_published. Verify against the vehicle documentation of the user's fleet before use for assessment.",
+  "notes": "French light armoured liaison vehicle, export version of the PVP. 5.5 t gross, 170 hp turbodiesel with an automatic gearbox. Dimensions are approximate figures from a vehicle feature article, not a datasheet.",
+  "dimensions": {
+    "length": 4.6,
+    "width": 2.3,
+    "height": 2.2,
+    "frame_height": 0.7
+  },
+  "body_sections": [
+    {
+      "x_from": -2.3,
+      "x_to": 1.25,
+      "top": 2.2
+    },
+    {
+      "x_from": 1.25,
+      "x_to": 2.3,
+      "top": 1.55
+    }
+  ],
+  "mass": {
+    "curb": 4800,
+    "cg_height": 1.05,
+    "cg_x": 0.35,
+    "payload_max": 700,
+    "payload_region": [
+      -1.7,
+      0.35
+    ]
+  },
+  "aero": {
+    "cd": 0.75,
+    "frontal_area": 4.3
+  },
+  "tyre_default": {
+    "radius": 0.48,
+    "width": 0.3,
+    "vertical_stiffness": 560000.0,
+    "vertical_damping": 2300.0,
+    "mu": 0.9,
+    "nominal_load": 13500.0,
+    "peak_slip_ratio": 0.12,
+    "peak_slip_angle_deg": 7.5,
+    "relax_long": 0.3,
+    "relax_lat": 0.7,
+    "run_flat": true
+  },
+  "axles": [
+    {
+      "x": 1.35,
+      "track": 1.85,
+      "steer": true,
+      "driven": true,
+      "ride_frequency_hz": 1.5,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 223,
+      "brake_torque": 4300.0,
+      "bump_travel": 0.14,
+      "droop_travel": 0.16,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 12
+    },
+    {
+      "x": -1.35,
+      "track": 1.85,
+      "steer": false,
+      "driven": true,
+      "ride_frequency_hz": 1.5,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 257,
+      "brake_torque": 3900.0,
+      "bump_travel": 0.14,
+      "droop_travel": 0.16,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 12
+    }
+  ],
+  "steering": {
+    "lock_to_lock_deg": 1200,
+    "max_road_wheel_deg": 32,
+    "ackermann": 0.8,
+    "assist": 0.8,
+    "caster_trail": 0.035,
+    "rate_deg_per_sec": 600
+  },
+  "engine": {
+    "diesel": true,
+    "idle_rpm": 700,
+    "stall_rpm": 350,
+    "redline_rpm": 3956,
+    "limiter_rpm": 4106,
+    "inertia": 0.53,
+    "friction_torque": 21,
+    "engine_brake_torque": 50,
+    "starter_torque": 104,
+    "torque_curve": [
+      [
+        0,
+        0
+      ],
+      [
+        546,
+        186.5
+      ],
+      [
+        700,
+        248.7
+      ],
+      [
+        1662,
+        373.0
+      ],
+      [
+        2235,
+        414.5
+      ],
+      [
+        2927,
+        373.0
+      ],
+      [
+        3600,
+        331.6
+      ],
+      [
+        3956,
+        281.8
+      ],
+      [
+        4470,
+        99.5
+      ]
+    ]
+  },
+  "gearbox": {
+    "type": "automatic",
+    "ratios": [
+      3.69,
+      2.02,
+      1.38,
+      1.0,
+      0.71
+    ],
+    "reverse": -3.5,
+    "final_drive": 9.95,
+    "clutch_max_torque": 900.0,
+    "upshift_rpm": 3400.0,
+    "downshift_rpm": 1780.0,
+    "converter_k": 0.0083,
+    "converter_stall_ratio": 2.0,
+    "ratios_status": "PROVISIONAL - automatic per source; generic 5-speed ratios, final drive chosen to give 105 km/h (Arquus figure; 110 km/h also reported)."
+  },
+  "brakes": {
+    "abs": true,
+    "air_brakes": false,
+    "lag_time": 0.12,
+    "handbrake_torque": 4600.0
+  },
+  "driver": {
+    "eye": [
+      0.35,
+      0.5,
+      1.85
+    ],
+    "mirrors": [
+      [
+        1.35,
+        1.3,
+        1.75
+      ],
+      [
+        1.35,
+        -1.3,
+        1.75
+      ]
+    ],
+    "vision": [
+      {
+        "face": "front",
+        "x": 1.25,
+        "y": 0.5,
+        "z": 1.82,
+        "w": 0.7,
+        "h": 0.36
+      },
+      {
+        "face": "front",
+        "x": 1.25,
+        "y": -0.5,
+        "z": 1.82,
+        "w": 0.7,
+        "h": 0.36
+      },
+      {
+        "face": "left",
+        "x": 0.5,
+        "y": 1.05,
+        "z": 1.82,
+        "w": 0.48,
+        "h": 0.29
+      },
+      {
+        "face": "right",
+        "x": 0.5,
+        "y": -1.05,
+        "z": 1.82,
+        "w": 0.48,
+        "h": 0.29
+      }
+    ]
+  },
+  "limits": {
+    "gradient_percent": 60,
+    "side_slope_percent": 30,
+    "limits_status": "PROVISIONAL generic class limits (not found in the sources used)."
+  },
+  "render": {
+    "style": "armoured",
+    "hull": "light",
+    "colour": [
+      176,
+      160,
+      120
+    ],
+    "matte": 0.8,
+    "roof": "hatch",
+    "nose_length": 0.55,
+    "windscreen_rake": 0.32,
+    "side_taper": 0.25,
+    "side_windows": 1,
+    "spare_wheel": true
+  },
+  "reference": {
+    "gross_mass_kg": 5500,
+    "top_speed_kph": 105,
+    "power_kw": 125,
+    "not_published": [
+      "kerb mass (4,800 kg estimate)",
+      "exact dimensions (4.6 x 2.3 x 2.2 m approximate)",
+      "wheelbase (2.7 m estimate)",
+      "turning circle"
+    ],
+    "sources": [
+      "https://www.edrmagazine.eu/arquus-dagger-looking-for-indonesian-market (5.5 t, 170 hp, automatic, 110 km/h, 800 km)",
+      "https://www.army-technology.com/projects/dagger-light-armoured-vehicle/ (170 hp, 105 km/h, over 700 km)",
+      "https://www.joint-forces.com/features/15226-armour-album-raid-arquus-dagger-pvp (about 4,600 x 2,300 x 2,200 mm)"
+    ]
+  }
+}

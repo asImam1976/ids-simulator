@@ -1,0 +1,258 @@
+{
+  "id": "cs_vp3_bigfoot_4x4",
+  "name": "CS/VP3 'Bigfoot' 4x4 MRAP (generic driver-training profile)",
+  "category": "protected",
+  "class": "mrap_4x4",
+  "validation_status": "PROVISIONAL - generic driver-training figures assembled from public open sources (listed in reference.sources). Not manufacturer data. Figures the sources do not give are estimates and are listed in reference.not_published. Verify against the vehicle documentation of the user's fleet before use for assessment.",
+  "notes": "Chinese 4x4 MRAP (Poly Technologies), long V-hull with a short sloped bonnet. Sources disagree on top speed (92, 100 and 110 km/h) and power (235 kW or 260 hp): this profile uses 260 hp, 1,100 Nm and 92 km/h. Gearbox not published.",
+  "dimensions": {
+    "length": 7.58,
+    "width": 2.48,
+    "height": 2.9,
+    "frame_height": 0.9
+  },
+  "body_sections": [
+    {
+      "x_from": -3.79,
+      "x_to": 2.15,
+      "top": 2.9
+    },
+    {
+      "x_from": 2.15,
+      "x_to": 3.79,
+      "top": 2.1
+    }
+  ],
+  "mass": {
+    "curb": 13000,
+    "cg_height": 1.55,
+    "cg_x": 0.3,
+    "payload_max": 2000,
+    "payload_region": [
+      -3.19,
+      1.25
+    ]
+  },
+  "aero": {
+    "cd": 0.8,
+    "frontal_area": 6.1
+  },
+  "tyre_default": {
+    "radius": 0.6,
+    "width": 0.395,
+    "vertical_stiffness": 970000.0,
+    "vertical_damping": 4300.0,
+    "mu": 0.85,
+    "nominal_load": 36800.0,
+    "peak_slip_ratio": 0.12,
+    "peak_slip_angle_deg": 7.0,
+    "relax_long": 0.35,
+    "relax_lat": 0.85,
+    "run_flat": true
+  },
+  "axles": [
+    {
+      "x": 2.15,
+      "track": 2.05,
+      "steer": true,
+      "driven": true,
+      "ride_frequency_hz": 1.45,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 635,
+      "brake_torque": 13500.0,
+      "bump_travel": 0.16,
+      "droop_travel": 0.18,
+      "arm_length": 0.7,
+      "spring_length": 0.7,
+      "wheel_inertia": 25
+    },
+    {
+      "x": -2.15,
+      "track": 2.05,
+      "steer": false,
+      "driven": true,
+      "ride_frequency_hz": 1.6,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 733,
+      "brake_torque": 12500.0,
+      "bump_travel": 0.16,
+      "droop_travel": 0.18,
+      "arm_length": 0.7,
+      "spring_length": 0.7,
+      "wheel_inertia": 25
+    }
+  ],
+  "steering": {
+    "lock_to_lock_deg": 1620,
+    "max_road_wheel_deg": 34,
+    "ackermann": 0.8,
+    "assist": 0.85,
+    "caster_trail": 0.04,
+    "rate_deg_per_sec": 540
+  },
+  "engine": {
+    "diesel": true,
+    "idle_rpm": 700,
+    "stall_rpm": 350,
+    "redline_rpm": 2527,
+    "limiter_rpm": 2677,
+    "inertia": 0.98,
+    "friction_torque": 55,
+    "engine_brake_torque": 132,
+    "starter_torque": 275,
+    "torque_curve": [
+      [
+        0,
+        0
+      ],
+      [
+        546,
+        495.0
+      ],
+      [
+        700,
+        660.0
+      ],
+      [
+        1062,
+        990.0
+      ],
+      [
+        1428,
+        1100
+      ],
+      [
+        1870,
+        952.7
+      ],
+      [
+        2300,
+        805.5
+      ],
+      [
+        2527,
+        684.6
+      ],
+      [
+        2856,
+        241.6
+      ]
+    ]
+  },
+  "gearbox": {
+    "type": "automatic",
+    "ratios": [
+      3.49,
+      1.86,
+      1.41,
+      1.0,
+      0.75,
+      0.65
+    ],
+    "reverse": -5.03,
+    "final_drive": 9.91,
+    "clutch_max_torque": 2400.0,
+    "upshift_rpm": 2170.0,
+    "downshift_rpm": 1140.0,
+    "converter_k": 0.022,
+    "converter_stall_ratio": 2.2,
+    "ratios_status": "PROVISIONAL - gearbox not published; generic 6-speed automatic chosen to give 92 km/h."
+  },
+  "brakes": {
+    "abs": true,
+    "air_brakes": true,
+    "lag_time": 0.3,
+    "handbrake_torque": 21200.0
+  },
+  "driver": {
+    "eye": [
+      1.5,
+      0.55,
+      2.55
+    ],
+    "mirrors": [
+      [
+        2.25,
+        1.39,
+        2.45
+      ],
+      [
+        2.25,
+        -1.39,
+        2.45
+      ]
+    ],
+    "vision": [
+      {
+        "face": "front",
+        "x": 2.15,
+        "y": 0.55,
+        "z": 2.52,
+        "w": 0.8,
+        "h": 0.4
+      },
+      {
+        "face": "front",
+        "x": 2.15,
+        "y": -0.55,
+        "z": 2.52,
+        "w": 0.8,
+        "h": 0.4
+      },
+      {
+        "face": "left",
+        "x": 1.65,
+        "y": 1.14,
+        "z": 2.52,
+        "w": 0.48,
+        "h": 0.32
+      },
+      {
+        "face": "right",
+        "x": 1.65,
+        "y": -1.14,
+        "z": 2.52,
+        "w": 0.48,
+        "h": 0.32
+      }
+    ]
+  },
+  "limits": {
+    "gradient_percent": 60,
+    "side_slope_percent": 30,
+    "limits_status": "PROVISIONAL generic class limits (not found in the sources used)."
+  },
+  "render": {
+    "style": "armoured",
+    "hull": "mrap",
+    "colour": [
+      150,
+      140,
+      104
+    ],
+    "matte": 0.8,
+    "roof": "ring",
+    "nose_length": 1.2,
+    "windscreen_rake": 0.45,
+    "side_taper": 0.32,
+    "side_windows": 4,
+    "spare_wheel": false
+  },
+  "reference": {
+    "combat_mass_kg": 15000,
+    "top_speed_kph": 92,
+    "power_kw": 194,
+    "max_torque_nm": 1100,
+    "not_published": [
+      "kerb mass (13,000 kg estimate)",
+      "gearbox",
+      "wheelbase (4.3 m estimate) and track",
+      "turning circle"
+    ],
+    "sources": [
+      "https://en.wikipedia.org/wiki/CS/VP3_MRAP (15,000 kg, 7.58 m x 2.48 m x 2.90 m without turret, 260 hp, 92 km/h)",
+      "https://www.army-guide.com/eng/product4741.html (260 hp, 1,100 Nm, payload 3,200 kg, 110 km/h)",
+      "https://armyrecognition.com/military-products/army/armoured-personnel-carriers/mrap/csvp3-china-uk (15,000 kg, 100 km/h, 800 km range)"
+    ]
+  }
+}

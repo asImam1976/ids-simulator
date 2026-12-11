@@ -188,16 +188,19 @@ void buildArmouredVisual(VehicleVisual& vis, const ids::VehicleProfile& prof, bo
         double yw = W / 2 - 0.02;
         bool apc = hull == "apc";
         double zs = apc ? zf + 0.55 : zf + 0.55;                               // top of the lower (V) hull
-        double rake = apc ? 0.0 : 0.28;                                        // windscreen rake
+        // Shape parameters (render block; defaults give the original generic shapes)
+        double rake = rj.get("windscreen_rake", apc ? 0.0 : 0.28);            // windscreen rake
+        double noseLen = std::max(0.2, rj.get("nose_length", apc ? 1.3 : 0.45));   // sloped nose / bow plate
+        double taper = rj.get("side_taper", apc ? 0.4 : 0.22);                // upper side walls lean in by this much
         double zBelt = apc ? cabTop - 0.55 : cabTop - 0.72;
         auto sec = [&](double x) {
             HullSec h;
             bool bonnet = !apc && x > cabFront + 0.02;
             double top = bonnet ? topAt(x) : cabTop;
             double belt = bonnet ? top - 0.12 : zBelt;
-            double yr = bonnet ? yw - 0.22 : yw - (apc ? 0.4 : 0.22);
+            double yr = bonnet ? yw - 0.22 : yw - taper;
             // nose: bonnet / bow slopes down at the front
-            double nose = std::clamp((x - (x1 - (apc ? 1.3 : 0.45))) / (apc ? 1.3 : 0.45), 0.0, 1.0);
+            double nose = std::clamp((x - (x1 - noseLen)) / noseLen, 0.0, 1.0);
             double zb = zf + (apc ? 0.55 : 0.25) * nose;
             if (bonnet) { top -= 0.18 * nose; belt -= 0.18 * nose; }
             if (apc) { top -= (top - zs - 0.05) * nose * 0.75; belt = std::min(belt, top - 0.05); }
@@ -209,7 +212,7 @@ void buildArmouredVisual(VehicleVisual& vis, const ids::VehicleProfile& prof, bo
         if (!apc) {
             xs.push_back(cabFront - rake); xs.push_back(cabFront); xs.push_back(cabFront + 0.05);
         }
-        for (int i = 0; i <= 6; ++i) xs.push_back(std::max(xs.back() + 0.01, x1 - (apc ? 1.3 : 0.45) * (1 - i / 6.0)));
+        for (int i = 0; i <= 6; ++i) xs.push_back(std::max(xs.back() + 0.01, x1 - noseLen * (1 - i / 6.0)));
         std::sort(xs.begin(), xs.end());
         xs.erase(std::unique(xs.begin(), xs.end(), [](double a, double b) { return std::fabs(a - b) < 0.005; }), xs.end());
         // windscreen rake: the cab roof ends 'rake' behind the cab front at the top
@@ -223,7 +226,7 @@ void buildArmouredVisual(VehicleVisual& vis, const ids::VehicleProfile& prof, bo
         };
         hullPrism(body, xs, secRaked, P, 0.75f, 0.05f);
         frontFaceX = [=](double z) { return apc ? x1 - 1.3 * (1 - std::clamp((z - zs) / std::max(0.2, cabTop - zs), 0.0, 1.0)) * 0.0 + 0.0 : cabFront - rake * std::clamp((z - zBelt) / std::max(0.2, cabTop - zBelt), 0.0, 1.0); };
-        sideY = [=](double z) { double t = std::clamp((z - zBelt) / std::max(0.2, cabTop - zBelt), 0.0, 1.0); return yw - t * (apc ? 0.4 : 0.22); };
+        sideY = [=](double z) { double t = std::clamp((z - zBelt) / std::max(0.2, cabTop - zBelt), 0.0, 1.0); return yw - t * taper; };
         // fenders over the wheels, bumper, steps, rear door
         for (auto& ax : prof.axles) {
             double R = ax.tyre.radius;
@@ -237,10 +240,60 @@ void buildArmouredVisual(VehicleVisual& vis, const ids::VehicleProfile& prof, bo
         for (double s : {-1.0, 1.0}) extras.box({x1 - 0.03, s * (W * 0.32), zf + 0.75}, {0.03, 0.12, 0.06}, rgb(235, 230, 210, kGlow), 0.2f, 0);   // lamps in guards
         extras.box({x0 - 0.02, 0, (zs + cabTop) * 0.5}, {0.02, 0.45, (cabTop - zs) * 0.38}, rgb(70, 74, 62, kPaint), 0.8f, 0);   // rear door
         extras.box({x0 - 0.12, 0, zs - 0.15}, {0.1, 0.4, 0.03}, steel, 0.8f, 0.4f);                                            // step
-        if (apc) {   // generic small turret housing on the roof
-            double tx = 0.2;
-            extras.cyl({tx, 0, cabTop}, {tx, 0, cabTop + 0.45}, 0.75, 0.6, hi ? 24 : 10, P, 0.75f, 0.05f, true);
-            extras.cyl({tx + 0.5, 0, cabTop + 0.25}, {tx + 1.8, 0, cabTop + 0.25}, 0.04, 0.035, 10, dark, 0.6f, 0.4f, true);
+        std::string roof = rj.get("roof", apc ? "turret" : "none");
+        double roofX = std::min(cabFront - 1.1, x0 + 0.55 * (cabFront - x0) + 0.6);   // roof equipment behind the driver
+        if (roof == "turret") {   // generic small turret housing on the roof
+            double ts = rj.get("turret_scale", 1.0);
+            double tx = apc ? 0.2 : roofX;
+            extras.cyl({tx, 0, cabTop}, {tx, 0, cabTop + 0.45 * ts}, 0.75 * ts, 0.6 * ts, hi ? 24 : 10, P, 0.75f, 0.05f, true);
+            extras.cyl({tx + 0.5 * ts, 0, cabTop + 0.25 * ts}, {tx + 1.8 * ts, 0, cabTop + 0.25 * ts}, 0.04, 0.035, 10, dark, 0.6f, 0.4f, true);
+        } else if (roof == "ring") {   // open roof ring with shield plates (no weapon modelled)
+            int sg = hi ? 24 : 10;
+            extras.cyl({roofX, 0, cabTop}, {roofX, 0, cabTop + 0.12}, 0.62, 0.62, sg, steel, 0.7f, 0.2f, true);
+            extras.box({roofX + 0.5, 0, cabTop + 0.4}, {0.025, 0.42, 0.28}, Mat3::rotY(0.2), P, 0.75f, 0.05f);
+            for (double s : {-1.0, 1.0})
+                extras.box({roofX + 0.2, s * 0.5, cabTop + 0.36}, {0.25, 0.025, 0.24}, Mat3::rotZ(s * 0.5), P, 0.75f, 0.05f);
+        } else if (roof == "enclosed" || roof == "twin") {   // enclosed faceted cupola(s) with vision blocks
+            int n = roof == "twin" ? 2 : 1;
+            for (int k = 0; k < n; ++k) {
+                double cx = n == 1 ? roofX : roofX + (k ? -0.75 : 0.55);
+                double r = n == 1 ? 0.62 : 0.45, hgt = n == 1 ? 0.5 : 0.42;
+                extras.cyl({cx, 0, cabTop}, {cx, 0, cabTop + hgt}, r, r * 0.85, 8, P, 0.75f, 0.05f, true);
+                extras.cyl({cx, 0, cabTop + hgt}, {cx, 0, cabTop + hgt + 0.06}, r * 0.5, r * 0.5, hi ? 16 : 8, P, 0.75f, 0.05f, true);
+                for (int i = 0; i < 4; ++i) {
+                    double a = kPi * 0.5 * i;
+                    Vec3 c{cx + r * 0.9 * std::cos(a), r * 0.9 * std::sin(a), cabTop + hgt * 0.6};
+                    glass.box(c, {0.01, 0.12, 0.05}, Mat3::rotZ(a), glassC, 0.05f, 0.2f);
+                }
+            }
+        } else if (roof == "hatch") {   // flat roof hatches
+            for (double s : {-1.0, 1.0}) extras.box({roofX, s * 0.42, cabTop + 0.03}, {0.32, 0.3, 0.03}, P, 0.8f, 0);
+        }
+        // troop-compartment side windows (armoured glass), behind the driver's door
+        int sideWin = static_cast<int>(rj.get("side_windows", 0.0));
+        if (sideWin > 0 && !apc) {
+            double xa = x0 + 0.5, xb = std::min(cabFront - 1.15, eye.x - 0.6);
+            double z = zBelt + 0.5 * (cabTop - zBelt), hw = 0.32 * (cabTop - zBelt);
+            double pitch = (xb - xa) / sideWin;
+            for (int i = 0; i < sideWin && pitch > 0.35; ++i) {
+                double xc = xa + pitch * (i + 0.5), w = std::min(0.45, pitch * 0.7);
+                double yy = sideY(z) + 0.012;
+                for (double s : {-1.0, 1.0}) {
+                    Vec3 a{xc - w / 2, s * yy, z - hw}, b{xc + w / 2, s * yy, z - hw}, c{xc + w / 2, s * yy, z + hw}, d{xc - w / 2, s * yy, z + hw};
+                    if (s > 0) glass.quad(a, b, c, d, glassC, 0.05f, 0.1f); else glass.quad(b, a, d, c, glassC, 0.05f, 0.1f);
+                    extras.box({xc, s * (yy + 0.01), z + hw + 0.025}, {w / 2 + 0.03, 0.015, 0.025}, dark, 0.6f, 0.2f);
+                }
+            }
+        }
+        if (rj.get("spare_wheel", 0.0) > 0.5 && !prof.axles.empty()) {   // spare wheel on the rear
+            double R = prof.axles[0].tyre.radius, tw = prof.axles[0].tyre.width;
+            extras.cyl({x0 - 0.06, -W * 0.22, zs + R * 0.9}, {x0 - 0.06 - tw * 0.8, -W * 0.22, zs + R * 0.9}, R * 0.9, R * 0.9, hi ? 24 : 12, rgb(22, 22, 22), 0.9f, 0, true);
+            extras.cyl({x0 - 0.06 - tw * 0.8, -W * 0.22, zs + R * 0.9}, {x0 - 0.08 - tw * 0.8, -W * 0.22, zs + R * 0.9}, R * 0.5, R * 0.5, hi ? 16 : 8, rgb(70, 74, 62), 0.6f, 0.2f, true);
+        }
+        if (rj.get("grille", 0.0) > 0.5 && cabFront < x1 - 0.3) {   // radiator grille of a commercial-derived bonnet
+            double gz = zf + 0.55, gh = std::max(0.15, topAt(x1 - 0.05) - 0.3 - gz);
+            extras.box({x1 + 0.005, 0, gz + gh * 0.5}, {0.012, W * 0.28, gh * 0.5}, dark, 0.7f, 0.2f);
+            for (int i = -3; i <= 3; ++i) extras.box({x1 + 0.02, i * W * 0.08, gz + gh * 0.5}, {0.01, 0.012, gh * 0.48}, steel, 0.6f, 0.3f);
         }
         // armoured glass and vision blocks
         for (auto& vb : prof.raw["driver"]["vision"].items()) {
@@ -312,7 +365,34 @@ void buildArmouredVisual(VehicleVisual& vis, const ids::VehicleProfile& prof, bo
             Vec3 gc = c + R * Vec3{0.081, 0, 0.01};
             glass.box(gc, {0.002, w / 2, h / 2 + 0.01}, R, glassC, 0.05f, 0.2f);
         }
-        if (mbt) {
+        std::string turret = rj.get("turret", "round");
+        if (mbt && turret == "angular") {
+            // generic welded wedge turret (visual only): narrow nose, wide sides, rear bustle
+            double tx = -0.3, tz = topAt(tx), th = 0.72;
+            auto tsec = [&](double x) {
+                double u = x - tx;   // + forward
+                double hw = u > 0.4 ? 1.6 - (u - 0.4) * (1.6 - 0.45) / 1.5 : (u > -1.6 ? 1.6 : 1.6 - (-1.6 - u) * 0.6);
+                HullSec h; h.pts = {{0, tz}, {hw, tz}, {hw * 0.93, tz + th}, {0, tz + th}};
+                return h;
+            };
+            std::vector<double> txs{tx - 2.5, tx - 1.6, tx - 0.5, tx + 0.4, tx + 1.1, tx + 1.9};
+            hullPrism(extras, txs, tsec, P, 0.75f, 0.05f);
+            extras.cyl({tx - 0.4, 0.55, tz + th}, {tx - 0.4, 0.55, tz + th + 0.22}, 0.35, 0.3, hi ? 16 : 8, P, 0.75f, 0.05f, true);
+            extras.box({tx + 1.95, 0, tz + 0.4}, {0.15, 0.32, 0.22}, P, 0.75f, 0.05f);
+            extras.cyl({tx + 2.0, 0, tz + 0.42}, {tx + 6.9, 0, tz + 0.62}, 0.1, 0.08, 14, P, 0.6f, 0.1f, true);
+        } else if (mbt && turret == "cast") {
+            // generic rounded cast turret with a rear bustle (visual only)
+            double tx = -0.2, tz = topAt(tx);
+            int sg = hi ? 32 : 12;
+            extras.cyl({tx, 0, tz}, {tx, 0, tz + 0.3}, 1.35, 1.32, sg, P, 0.75f, 0.05f, false);
+            extras.cyl({tx, 0, tz + 0.3}, {tx, 0, tz + 0.72}, 1.32, 1.0, sg, P, 0.75f, 0.05f, false);
+            extras.cyl({tx, 0, tz + 0.72}, {tx, 0, tz + 0.82}, 1.0, 0.6, sg, P, 0.75f, 0.05f, true);
+            extras.box({tx - 1.45, 0, tz + 0.4}, {0.4, 0.85, 0.3}, P, 0.75f, 0.05f);
+            extras.cyl({tx - 0.3, -0.5, tz + 0.82}, {tx - 0.3, -0.5, tz + 1.05}, 0.38, 0.32, hi ? 16 : 8, P, 0.75f, 0.05f, true);
+            extras.box({tx + 1.3, 0, tz + 0.45}, {0.18, 0.38, 0.25}, P, 0.75f, 0.05f);
+            extras.cyl({tx + 1.4, 0, tz + 0.48}, {tx + 6.4, 0, tz + 0.66}, 0.1, 0.08, 14, P, 0.6f, 0.1f, true);
+            extras.cyl({tx + 3.6, 0, tz + 0.55}, {tx + 4.3, 0, tz + 0.58}, 0.13, 0.13, 14, P, 0.6f, 0.1f, true);
+        } else if (mbt) {
             // generic turret and gun (visual only)
             double tx = -0.3, tz = topAt(tx);
             int sg = hi ? 32 : 12;

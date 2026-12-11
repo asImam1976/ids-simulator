@@ -1,0 +1,259 @@
+{
+  "id": "proforce_ara_mrap_4x4",
+  "name": "Proforce Ara 4x4 MRAP (generic driver-training profile)",
+  "category": "protected",
+  "class": "mrap_4x4",
+  "validation_status": "PROVISIONAL - generic driver-training figures assembled from public open sources (listed in reference.sources). Not manufacturer data. Figures the sources do not give are estimates and are listed in reference.not_published. Verify against the vehicle documentation of the user's fleet before use for assessment.",
+  "notes": "Nigerian 4x4 MRAP (Proforce, in service since 2016). Monocoque V-hull, Allison 6-speed automatic. Sources disagree on the engine (218 hp, 300 hp Cummins, 322 hp Tatra and 400 hp Cummins are all reported) and on mass (19 t gross or kerb, 17 t): this profile uses 300 hp and 19 t gross. Central tyre inflation is not simulated.",
+  "dimensions": {
+    "length": 6.8,
+    "width": 2.5,
+    "height": 2.5,
+    "frame_height": 0.85
+  },
+  "body_sections": [
+    {
+      "x_from": -3.4,
+      "x_to": 1.25,
+      "top": 2.5
+    },
+    {
+      "x_from": 1.25,
+      "x_to": 3.4,
+      "top": 1.9
+    }
+  ],
+  "mass": {
+    "curb": 16000,
+    "cg_height": 1.45,
+    "cg_x": 0.45,
+    "payload_max": 3000,
+    "payload_region": [
+      -2.8,
+      0.35
+    ]
+  },
+  "aero": {
+    "cd": 0.8,
+    "frontal_area": 5.3
+  },
+  "tyre_default": {
+    "radius": 0.6,
+    "width": 0.395,
+    "vertical_stiffness": 1150000.0,
+    "vertical_damping": 5100.0,
+    "mu": 0.85,
+    "nominal_load": 46600.0,
+    "peak_slip_ratio": 0.12,
+    "peak_slip_angle_deg": 7.0,
+    "relax_long": 0.35,
+    "relax_lat": 0.85,
+    "run_flat": true
+  },
+  "axles": [
+    {
+      "x": 1.75,
+      "track": 2.072,
+      "steer": true,
+      "driven": true,
+      "ride_frequency_hz": 1.45,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 720,
+      "brake_torque": 16600.0,
+      "bump_travel": 0.16,
+      "droop_travel": 0.18,
+      "arm_length": 0.7,
+      "spring_length": 0.7,
+      "wheel_inertia": 25
+    },
+    {
+      "x": -1.75,
+      "track": 2.072,
+      "steer": false,
+      "driven": true,
+      "ride_frequency_hz": 1.6,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 830,
+      "brake_torque": 15400.0,
+      "bump_travel": 0.16,
+      "droop_travel": 0.18,
+      "arm_length": 0.7,
+      "spring_length": 0.7,
+      "wheel_inertia": 25
+    }
+  ],
+  "steering": {
+    "lock_to_lock_deg": 1620,
+    "max_road_wheel_deg": 34,
+    "ackermann": 0.8,
+    "assist": 0.85,
+    "caster_trail": 0.04,
+    "rate_deg_per_sec": 540
+  },
+  "engine": {
+    "diesel": true,
+    "idle_rpm": 700,
+    "stall_rpm": 350,
+    "redline_rpm": 2418,
+    "limiter_rpm": 2568,
+    "inertia": 1.06,
+    "friction_torque": 61,
+    "engine_brake_torque": 146,
+    "starter_torque": 304,
+    "torque_curve": [
+      [
+        0,
+        0
+      ],
+      [
+        532,
+        546.9
+      ],
+      [
+        677,
+        729.2
+      ],
+      [
+        1015,
+        1093.8
+      ],
+      [
+        1366,
+        1215.4
+      ],
+      [
+        1789,
+        1093.8
+      ],
+      [
+        2200,
+        972.3
+      ],
+      [
+        2418,
+        826.4
+      ],
+      [
+        2732,
+        291.7
+      ]
+    ]
+  },
+  "gearbox": {
+    "type": "automatic",
+    "ratios": [
+      3.49,
+      1.86,
+      1.41,
+      1.0,
+      0.75,
+      0.65
+    ],
+    "reverse": -5.03,
+    "final_drive": 9.08,
+    "clutch_max_torque": 2700.0,
+    "upshift_rpm": 2080.0,
+    "downshift_rpm": 1090.0,
+    "converter_k": 0.0243,
+    "converter_stall_ratio": 2.2,
+    "ratios_status": "PROVISIONAL - Allison 6-speed automatic per source; ratios generic, final drive chosen to give the published 96 km/h."
+  },
+  "brakes": {
+    "abs": true,
+    "air_brakes": true,
+    "lag_time": 0.3,
+    "handbrake_torque": 26100.0
+  },
+  "driver": {
+    "eye": [
+      0.6,
+      0.55,
+      2.18
+    ],
+    "mirrors": [
+      [
+        1.35,
+        1.4,
+        2.08
+      ],
+      [
+        1.35,
+        -1.4,
+        2.08
+      ]
+    ],
+    "vision": [
+      {
+        "face": "front",
+        "x": 1.25,
+        "y": 0.55,
+        "z": 2.15,
+        "w": 0.8,
+        "h": 0.4
+      },
+      {
+        "face": "front",
+        "x": 1.25,
+        "y": -0.55,
+        "z": 2.15,
+        "w": 0.8,
+        "h": 0.4
+      },
+      {
+        "face": "left",
+        "x": 0.75,
+        "y": 1.15,
+        "z": 2.15,
+        "w": 0.48,
+        "h": 0.32
+      },
+      {
+        "face": "right",
+        "x": 0.75,
+        "y": -1.15,
+        "z": 2.15,
+        "w": 0.48,
+        "h": 0.32
+      }
+    ]
+  },
+  "limits": {
+    "gradient_percent": 60,
+    "side_slope_percent": 30,
+    "limits_status": "PROVISIONAL generic class limits (not found in the sources used)."
+  },
+  "render": {
+    "style": "armoured",
+    "hull": "mrap",
+    "colour": [
+      104,
+      106,
+      78
+    ],
+    "matte": 0.8,
+    "roof": "enclosed",
+    "nose_length": 0.5,
+    "windscreen_rake": 0.3,
+    "side_windows": 3,
+    "spare_wheel": false
+  },
+  "reference": {
+    "gross_mass_kg": 19000,
+    "payload_kg": 3000,
+    "top_speed_kph": 96,
+    "power_kw": 224,
+    "wheelbase_m": 3.5,
+    "track_m": 2.072,
+    "not_published": [
+      "kerb mass (16,000 kg = 19 t gross less 3 t payload)",
+      "gear ratios",
+      "turning circle",
+      "centre of gravity"
+    ],
+    "sources": [
+      "https://www.army-technology.com/projects/proforce-ara-mrap/ (6.8 x 2.5 x 2.5 m, wheelbase 3.5 m, 19 t gross, 3,000 kg payload, Cummins 300 hp, Allison 6-speed automatic, 96 km/h)",
+      "https://www.armyrecognition.com/archives/archives-land-defense/land-defense-2018/aad-2018-mrap-4x4-vehicle-ara-manufactured-by-proforce-from-nigeria (19,000 kg gross; reports 218 hp at 2,200 rpm)",
+      "https://www.armedconflicts.com/-t204561 (track 2,072 mm, width about 2,500 mm, Cummins ISLe 375)"
+    ]
+  }
+}

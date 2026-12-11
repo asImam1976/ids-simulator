@@ -1,0 +1,273 @@
+{
+  "id": "mowag_piranha_8x8",
+  "name": "MOWAG Piranha (first generation) 8x8 APC (generic driver-training profile)",
+  "category": "protected",
+  "class": "wheeled_apc_8x8",
+  "validation_status": "PROVISIONAL - generic driver-training figures assembled from public open sources (listed in reference.sources). Not manufacturer data. Figures the sources do not give are estimates and are listed in reference.not_published. Verify against the vehicle documentation of the user's fleet before use for assessment.",
+  "notes": "Nigeria received Piranha 6x6 and 8x8 vehicles in the 1980s; this profile is the first-generation 8x8 with the Detroit Diesel 6V-53T and the Allison MT-653 automatic. Nigerian-specific figures are not published; the generation and variant in service should be confirmed. Front two axles steer. Amphibious capability not simulated.",
+  "dimensions": {
+    "length": 6.37,
+    "width": 2.5,
+    "height": 1.85,
+    "frame_height": 0.45
+  },
+  "body_sections": [
+    {
+      "x_from": -3.185,
+      "x_to": 3.185,
+      "top": 1.85
+    }
+  ],
+  "mass": {
+    "curb": 11500,
+    "cg_height": 1.1,
+    "cg_x": 0.2,
+    "payload_max": 1000,
+    "payload_region": [
+      -2.58,
+      2.29
+    ]
+  },
+  "aero": {
+    "cd": 0.85,
+    "frontal_area": 3.9
+  },
+  "tyre_default": {
+    "radius": 0.52,
+    "width": 0.3,
+    "vertical_stiffness": 580000.0,
+    "vertical_damping": 2500.0,
+    "mu": 0.85,
+    "nominal_load": 15300.0,
+    "peak_slip_ratio": 0.12,
+    "peak_slip_angle_deg": 7.0,
+    "relax_long": 0.3,
+    "relax_lat": 0.75,
+    "run_flat": true
+  },
+  "axles": [
+    {
+      "x": 2.05,
+      "track": 2.18,
+      "steer": true,
+      "driven": true,
+      "ride_frequency_hz": 1.4,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 307,
+      "brake_torque": 5300.0,
+      "bump_travel": 0.2,
+      "droop_travel": 0.2,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 16
+    },
+    {
+      "x": 0.95,
+      "track": 2.18,
+      "steer": true,
+      "driven": true,
+      "ride_frequency_hz": 1.4,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 307,
+      "brake_torque": 5300.0,
+      "bump_travel": 0.2,
+      "droop_travel": 0.2,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 16
+    },
+    {
+      "x": -0.65,
+      "track": 2.18,
+      "steer": false,
+      "driven": true,
+      "ride_frequency_hz": 1.4,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 307,
+      "brake_torque": 4900.0,
+      "bump_travel": 0.2,
+      "droop_travel": 0.2,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 16
+    },
+    {
+      "x": -1.75,
+      "track": 2.18,
+      "steer": false,
+      "driven": true,
+      "ride_frequency_hz": 1.4,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 307,
+      "brake_torque": 4900.0,
+      "bump_travel": 0.2,
+      "droop_travel": 0.2,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 16
+    }
+  ],
+  "steering": {
+    "lock_to_lock_deg": 1440,
+    "max_road_wheel_deg": 30,
+    "ackermann": 0.7,
+    "assist": 0.8,
+    "caster_trail": 0.04,
+    "rate_deg_per_sec": 540
+  },
+  "engine": {
+    "diesel": true,
+    "idle_rpm": 700,
+    "stall_rpm": 350,
+    "redline_rpm": 3077,
+    "limiter_rpm": 3227,
+    "inertia": 0.83,
+    "friction_torque": 44,
+    "engine_brake_torque": 105,
+    "starter_torque": 218,
+    "torque_curve": [
+      [
+        0,
+        0
+      ],
+      [
+        546,
+        393.3
+      ],
+      [
+        700,
+        524.4
+      ],
+      [
+        1292,
+        786.5
+      ],
+      [
+        1738,
+        873.9
+      ],
+      [
+        2277,
+        786.5
+      ],
+      [
+        2800,
+        699.1
+      ],
+      [
+        3077,
+        594.3
+      ],
+      [
+        3477,
+        209.7
+      ]
+    ]
+  },
+  "gearbox": {
+    "type": "automatic",
+    "ratios": [
+      3.69,
+      2.02,
+      1.38,
+      1.0,
+      0.71
+    ],
+    "reverse": -5.0,
+    "final_drive": 8.8,
+    "clutch_max_torque": 1900.0,
+    "upshift_rpm": 2650.0,
+    "downshift_rpm": 1380.0,
+    "converter_k": 0.0175,
+    "converter_stall_ratio": 2.2,
+    "ratios_status": "PROVISIONAL - Allison MT-653 automatic per source; generic 5-speed ratios, final drive chosen to give the published 100 km/h."
+  },
+  "brakes": {
+    "abs": false,
+    "air_brakes": true,
+    "lag_time": 0.35,
+    "handbrake_torque": 8400.0
+  },
+  "driver": {
+    "eye": [
+      2.15,
+      0.6,
+      1.5
+    ],
+    "eye_hatch_up": [
+      2.15,
+      0.6,
+      2.2
+    ],
+    "mirrors": [
+      [
+        3.29,
+        1.4,
+        1.4
+      ],
+      [
+        3.29,
+        -1.4,
+        1.4
+      ]
+    ],
+    "vision": [
+      {
+        "face": "front",
+        "x": 2.6,
+        "y": 0.6,
+        "z": 1.5,
+        "w": 0.5,
+        "h": 0.18
+      },
+      {
+        "face": "front",
+        "x": 2.6,
+        "y": 0.05,
+        "z": 1.5,
+        "w": 0.35,
+        "h": 0.18
+      },
+      {
+        "face": "left",
+        "x": 2.1,
+        "y": 1.1,
+        "z": 1.5,
+        "w": 0.25,
+        "h": 0.14
+      }
+    ]
+  },
+  "limits": {
+    "gradient_percent": 60,
+    "side_slope_percent": 30,
+    "limits_status": "PROVISIONAL generic class limits (not found in the sources used)."
+  },
+  "render": {
+    "style": "armoured",
+    "hull": "apc",
+    "colour": [
+      92,
+      100,
+      70
+    ],
+    "matte": 0.85,
+    "nose_length": 1.1,
+    "turret_scale": 0.8
+  },
+  "reference": {
+    "kerb_mass_kg": 11500,
+    "top_speed_kph": 100,
+    "power_kw": 205,
+    "not_published": [
+      "Nigerian variant figures",
+      "kerb mass (11,500 kg estimate inside the published 9.3-13 t family range)",
+      "axle positions and track",
+      "turning circle"
+    ],
+    "sources": [
+      "https://en.wikipedia.org/wiki/Mowag_Piranha (Nigerian Army: 6x6 and 8x8, about 110 delivered in the 1980s; family from 9,300 kg; 202 kW / 275 hp diesel, Allison MT-653; 100 km/h)",
+      "https://forum.warthunder.com/t/famae-pirana-i-8x8d-cockerill-cse-90-mm/137814 (first-generation 8x8: 6.37 x 2.5 x 1.85 m hull, about 13 t, 6V-53T 275 hp at 2,800 rpm; enthusiast summary, low confidence)"
+    ]
+  }
+}
