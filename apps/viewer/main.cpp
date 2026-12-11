@@ -252,7 +252,7 @@ static Camera3D mirrorCamera(const Vehicle& v, const Vec3& mirrorBody, double ya
 int main(int argc, char** argv) {
     std::string dataDir = "data", lessonPath = "data/lessons/basic_moveoff_stop.json", devicesPath, telemetry;
     int instructorPort = 9100, width = 1600, height = 900;
-    bool fullscreen = false, listDevices = false, autoDrive = false, startDebug = false, startHelp = true, hud = true;
+    bool fullscreen = false, listDevices = false, autoDrive = false, startDebug = false, startHelp = true, hud = true, startHatchUp = false;
     int startCam = 1;
     int quality = 2;
     if (const char* g = std::getenv("IDS_GRAPHICS")) { std::string q = g; quality = q == "low" ? 0 : (q == "medium" ? 1 : 2); }   // station-wide default
@@ -277,6 +277,7 @@ int main(int argc, char** argv) {
         else if (a == "--camera") startCam = std::atoi(next().c_str());
         else if (a == "--debug-beams") startDebug = true;
         else if (a == "--no-help") startHelp = false;
+        else if (a == "--hatch-up") startHatchUp = true;
         else if (a == "--no-hud") hud = false;
         else if (a == "--screenshot") { screenshotAt = std::atof(next().c_str()); screenshotPath = next(); }
         else if (a == "--join") joinHost = next();
@@ -438,6 +439,7 @@ int main(int argc, char** argv) {
     int camMode = startCam;  // 0 driver, 1 chase, 2 orbit, 3 top
     float orbitYaw = startOrbit[0], orbitPitch = startOrbit[1], orbitDist = startOrbit[2];
     bool debug = startDebug, help = startHelp, mirrorsOn = true;
+    bool hatchUp = startHatchUp;   // tracked / protected vehicles with a driver's hatch: head out (U)
     double accumulator = 0;
     double lookYaw = 0;
     std::deque<std::string> recentLog;
@@ -483,6 +485,7 @@ int main(int argc, char** argv) {
         if (IsKeyPressed(KEY_F3) && !joined) s.command(s.paused ? "resume" : "pause");   // a joined station leaves that to the instructor
         if (IsKeyPressed(KEY_F4) && !joined) { s.command("reset"); kb = DriverInputs{}; if (autoDrive) loadLegs(); loadOthers(); }
         if (IsKeyPressed(KEY_F9)) mirrorsOn = !mirrorsOn;
+        if (IsKeyPressed(KEY_U)) hatchUp = !hatchUp;
         if (IsKeyPressed(KEY_F10)) { autoDrive = !autoDrive; if (autoDrive) loadLegs(); }
 
         // ---- compose inputs
@@ -550,9 +553,12 @@ int main(int argc, char** argv) {
         Vec3 vp = veh.position();
         const Mat3& F = veh.frame();
         if (camMode == 0) {
-            Vec3 eye = veh.bodyToWorld(veh.profile().driverEye);
+            const Json& dj = veh.profile().raw["driver"];
+            bool headOut = hatchUp && dj.has("eye_hatch_up");
+            Vec3 eyeB = headOut ? Vec3{dj["eye_hatch_up"][0].num(), dj["eye_hatch_up"][1].num(), dj["eye_hatch_up"][2].num()} : veh.profile().driverEye;
+            Vec3 eye = veh.bodyToWorld(eyeB);
             double y = deg2rad(lookYaw);
-            Vec3 dir = F * Vec3{std::cos(y), std::sin(y), -0.06};
+            Vec3 dir = F * Vec3{std::cos(y), std::sin(y), headOut ? -0.3 : -0.06};   // head out of the hatch: looking over the hull front
             cam.position = V(eye); cam.target = V(eye + dir * 10); cam.up = V(F.c2); cam.fovy = 65;
         } else if (camMode == 1) {
             double L = veh.profile().length;
@@ -590,7 +596,9 @@ int main(int argc, char** argv) {
         BeginDrawing();
         ClearBackground({150, 190, 230, 255});
         BeginMode3D(cam);
-        drawWorld(fx, art, s, sc, cam, camMode == 0 ? own : -1, debug, now);
+        bool headOutNow = hatchUp && veh.profile().raw["driver"].has("eye_hatch_up");
+        art.setHatchOpen(headOutNow ? &veh : nullptr);
+        drawWorld(fx, art, s, sc, cam, camMode == 0 && !headOutNow ? own : -1, debug, now);
         EndMode3D();
 
         int W = GetScreenWidth(), H = GetScreenHeight();
@@ -671,7 +679,7 @@ int main(int argc, char** argv) {
         DrawText(veh.profile().name.substr(0, 60).c_str(), px, py + 214, 14, GRAY);
 
         if (help) {
-            DrawRectangle(10, 10, 470, 300, Fade(BLACK, 0.55f));
+            DrawRectangle(10, 10, 470, 330, Fade(BLACK, 0.55f));
             const char* lines[] = {
                 "Arrows/WASD steer, throttle, brake   Q/Shift clutch",
                 "1-6 gears, R reverse, N neutral, E/Z seq up/down",
@@ -681,6 +689,7 @@ int main(int argc, char** argv) {
                 "J/K/L look at left/centre/right mirror",
                 "C camera  F2 beams  F3 pause  F4 reset",
                 "F9 mirrors  F10 auto-driver  F11 hide panels  F1 hide help",
+                "U driver's hatch up/down (armoured vehicles)",
                 "Instructor UDP port: see README (pause, fault, ...)",
             };
             int hy = 20;

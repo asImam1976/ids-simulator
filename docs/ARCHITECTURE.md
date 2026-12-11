@@ -180,6 +180,6 @@ Starter lessons, matching the first delivery in spec §5:
 5. **Real Nigerian routes:** OpenDRIVE and OpenStreetMap import, SRTM elevation and route-lesson generation are in place (`ids_roadimport`, the `ids_roadstudio` editor for adding roads and route lessons on deployed stations, and SRTM elevation for Kaduna; see [ROADS.md](ROADS.md)). Still to do: import more NDA/Kaduna areas, signs and signals from the data, bridges, and OpenSCENARIO lesson import (spec §3).
 6. **Articulated vehicles** (tractor–semitrailer, low-bed): a fifth-wheel joint between two soft bodies, plus multi-axle bogies (three or more axles are already supported in the data model).
 7. **BeamNG.tech / BeamNGpy bridge** (spec §3, primary integration candidate): an adapter that drives the same `Lesson`/`Assessor` from BeamNG telemetry, so scoring and records stay in the IDS application whichever engine runs.
-8. **Protected and tracked familiarisation modules:** cockpit and instrument models plus track physics. These need approved reference data.
+8. **Protected and tracked familiarisation modules:** first set done for the Nigerian Army (five types, track and soil model, vision blocks, off-road lessons; see [ARMOURED.md](ARMOURED.md)). The figures are PROVISIONAL from public sources and need approved reference data; 13 more fleet types to add as data profiles.
 9. **HLA/DIS gateway** where required.
 10. Visual fidelity: textured models, weather and lighting, and multi-screen or 49-inch display layout calibration (spec §4.4).
