@@ -44,6 +44,16 @@ struct ScorePoint {                // one assessed session, oldest first
     int critical = 0, faults = 0;
 };
 
+struct TestLine {                  // one driving test attempt (docs/DRIVING_TEST.md)
+    std::string attemptId, testId, title, date, status, summary;   // status: passed, failed, abandoned, in_progress
+};
+
+struct TestSummary {               // one driving test across the trainees of a report
+    std::string testId, title;
+    int candidates = 0, attempts = 0, passes = 0, fails = 0, abandoned = 0, inProgress = 0;
+    int firstTimePasses = 0;       // candidates who passed at their first decided attempt
+};
+
 struct TraineeDashboard {
     std::string traineeId, name, course, unit, level;
     bool active = true;
@@ -61,6 +71,7 @@ struct TraineeDashboard {
     int lessonsRequired = 0, lessonsComplete = 0, awaitingSignoff = 0;
     double syllabusPercent = 0;    // required lessons complete across the whole syllabus, 0..100
     std::vector<std::string> flags;   // reasons this trainee needs attention (empty = none)
+    std::vector<TestLine> tests;      // driving test attempts in the date range, newest first
 };
 
 struct LessonSummary {
@@ -95,6 +106,7 @@ struct CourseReport {
     std::vector<InstructorSummary> instructors;  // most sessions first
     std::vector<PeriodSummary> weeks;            // oldest first, empty weeks included
     std::vector<std::string> topRules;           // up to 5 most frequent rule ids (weekly trend columns)
+    std::vector<TestSummary> tests;              // driving tests taken by these trainees in the date range
     int needingAttention() const;
 };
 
