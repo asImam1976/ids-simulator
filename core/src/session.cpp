@@ -88,12 +88,24 @@ void Session::reset() {
         world.addVehicle(profs.back(), L.startX, L.startY, deg2rad(L.startHeadingDeg));
     }
     bool anyPayload = false;
+    for (int i = 0; i < N; ++i) {
+        const TrailerSetup& T = lessonOf(i).trailer;
+        if (!T.present) continue;
+        Vehicle& v = *world.vehicles[static_cast<std::size_t>(i)];
+        v.attachTrailer(VehicleProfile::loadFile(T.vehiclePath), world.terrain, T.coupled, T.x, T.y, deg2rad(T.headingDeg), T.kingpinHeight);
+        HitchState& h = v.hitch();
+        if (T.linesConnected >= 0) h.linesConnected = T.linesConnected == 1;
+        if (T.trailerBrake >= 0) h.trailerBrake = T.trailerBrake == 1;
+        if (T.legsDown >= 0) h.legs = h.legsTarget = T.legsDown == 1 ? 1.0 : 0.0;
+        if (T.payloadKg > 0) { v.trailer()->setPayload(T.payloadKg); anyPayload = true; }
+    }
     for (int i = 0; i < N; ++i) if (lessonOf(i).payloadKg > 0) { world.vehicles[static_cast<std::size_t>(i)]->setPayload(lessonOf(i).payloadKg); anyPayload = true; }
     if (anyPayload) {
         // let the suspension settle under the load before the clock starts
         DriverInputs hold; hold.brake = 1; hold.handbrake = 1;
         std::vector<DriverInputs> holds(static_cast<std::size_t>(N), hold);
         for (int i = 0; i < 100; ++i) world.tick(holds);
+        for (auto& v : world.vehicles) v->drainHitchEvents();
         world.resetClock();
     }
     for (int i = 0; i < N; ++i) {
@@ -294,6 +306,15 @@ Json Session::commandForSlot(const std::string& rawCmd, int slot) {
         else { r["ok"] = false; r["error"] = "signals auto|off|flashing"; }
     }
     else if (c == "payload") { double kg = 0; is >> kg; v.setPayload(kg); }
+    else if (c == "trailer") {
+        // coupling controls: release | legs up|down | lines connect|disconnect | brake on|off | payload KG
+        std::string a, b; is >> a >> b;
+        std::string action = a == "release" ? a : a + "_" + b;
+        std::string why;
+        if (!v.trailer()) { r["ok"] = false; r["error"] = "no trailer"; }
+        else if (a == "payload") { v.trailer()->setPayload(std::atof(b.c_str())); }
+        else if (!v.trailerCommand(action, &why)) { r["ok"] = false; r["error"] = why; }
+    }
     else if (c == "penalty") {
         double pts = 0; is >> pts; std::string reason; std::getline(is, reason);
         as.instructorPenalty(t, pts, reason.empty() ? "instructor penalty" : reason.substr(1), false);
@@ -310,7 +331,7 @@ Json Session::commandForSlot(const std::string& rawCmd, int slot) {
     if (r["ok"].boolean() && c != "status") {
         bool global = c == "pause" || c == "resume" || c == "estop" || c == "wet";
         std::string tag = shared && !global ? "[" + slotLabel(slot) + "] " : std::string();
-        logLine(t, tag + (scripted ? "event " : "instructor ") + cmdLine);
+        logLine(t, tag + (scripted ? "event " : (c == "trailer" ? "control " : "instructor ")) + cmdLine);
         std::string rec = slot > 0 ? "@" + std::to_string(slot) + " " + cmdLine : cmdLine;
         if (!scripted && affectsSim) recCommands_.push_back({world.tickCount(), rec});
         if (!scripted && c == "note") recCommands_.push_back({world.tickCount(), rec});
@@ -350,6 +371,17 @@ Json Session::stationCommand(const std::string& cmdLine, const std::string& c, s
         for (std::size_t i = 0; i < v.wheels().size(); ++i) if (v.wheels()[i].punctured) pw.push(static_cast<int>(i));
         f["punctured"] = pw;
         r["faults"] = f;
+        if (v.trailer()) {
+            const HitchState& h = v.hitch();
+            Json tj = Json::object();
+            tj["vehicle"] = v.trailer()->profile().id; tj["vehicle_name"] = v.trailer()->profile().name;
+            tj["coupled"] = h.coupled; tj["legs"] = h.legs > 0.99 ? "down" : (h.legs < 0.01 ? "up" : "moving");
+            tj["lines_connected"] = h.linesConnected; tj["trailer_brake"] = h.trailerBrake;
+            tj["articulation_deg"] = std::round(rad2deg(h.articulation) * 10) / 10;
+            tj["kingpin_load_kg"] = std::round(h.forceVert / kGravity);
+            tj["payload_kg"] = v.trailer()->payload();
+            r["trailer"] = tj;
+        }
         r["log_size"] = static_cast<double>(log.size());
         // shared session and traffic
         r["shared"] = shared;

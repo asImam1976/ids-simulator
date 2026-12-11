@@ -34,26 +34,17 @@ std::vector<AutoDriverPlan> AutoDriverPlan::fromLessonJson(const Json& legs) {
         p.brakeDecel = l.get("brake_decel", 1.8);
         p.hazardWhenStopped = l.getBool("hazard_when_stopped", false);
         p.cornerLatAccel = l.get("corner_lat_accel", 0.0);
+        for (auto& c : l["commands"].items()) p.commands.push_back(c.str());
+        p.untilCoupled = l.getBool("until_coupled", false);
+        p.tugTest = l.getBool("tug_test", false);
+        p.pauseSeconds = l.get("pause_s", 0.0);
         out.push_back(p);
     }
     return out;
 }
 
-double AutoDriver::pursuitSteer(const Vehicle& v, double& distToEnd) {
+Vec3 AutoDriver::lookahead(const Vec3& ref, double Ld, double& distToEnd) {
     const auto& P = plan_.path;
-    distToEnd = 0;
-    if (P.empty()) return 0;
-    bool rev = plan_.reverse;
-    // Pure pursuit on the rear (non-steered) axle; when reversing the lookahead point lies behind.
-    Vec3 ref = v.bodyToWorld({v.rearAxleX(), 0, 0});
-    // advance target index past points that are behind / close
-    while (target_ + 1 < P.size()) {
-        Vec3 d = P[target_] - ref; d.z = 0;
-        Vec3 seg = P[target_ + 1] - P[target_]; seg.z = 0;
-        if (d.length() < 2.0 || d.dot(seg) < 0) ++target_; else break;
-    }
-    double speed = std::fabs(v.telemetry().forwardSpeed);
-    double Ld = clamp(3.0 + 0.6 * speed, 3.5, 20.0);
     // Lookahead point: furthest intersection of the lookahead circle with the path, searching
     // forward from the current segment. Falls back to the path end.
     Vec3 look = P.back();
@@ -77,9 +68,55 @@ double AutoDriver::pursuitSteer(const Vehicle& v, double& distToEnd) {
         double along = (r0 - b).dot(dir);
         look = b + dir * (std::max(0.0, along) + Ld);
     }
-    // distance to the end of the path
     Vec3 dd = P.back() - ref; dd.z = 0;
     distToEnd = dd.length();
+    return look;
+}
+
+double AutoDriver::trailerReverseSteer(const Vehicle& v, double& distToEnd) {
+    // Reversing an articulated vehicle: pure pursuit for the trailer's axle group (the kingpin is
+    // its "steering"), giving a wanted articulation angle, which the tractor steering holds.
+    const auto& P = plan_.path;
+    const Vehicle& tr = *v.trailer();
+    Vec3 ref = tr.bodyToWorld({tr.axleGroupX(), 0, 0});
+    while (target_ + 1 < P.size()) {
+        Vec3 d = P[target_] - ref; d.z = 0;
+        Vec3 seg = P[target_ + 1] - P[target_]; seg.z = 0;
+        if (d.length() < 2.0 || d.dot(seg) < 0) ++target_; else break;
+    }
+    double speed = std::fabs(v.telemetry().forwardSpeed);
+    double Ld = clamp(5.0 + 1.0 * speed, 5.5, 12.0);
+    Vec3 look = lookahead(ref, Ld, distToEnd);
+    Vec3 lb = tr.frame().transposeMul(look - ref);
+    double alphaTravel = std::atan2(-lb.y, std::max(0.1, -lb.x));     // in the travel (rearward) frame
+    double kappa = 2.0 * std::sin(alphaTravel) / Ld;
+    double L = std::max(1.0, tr.profile().coupling.kingpinX - tr.axleGroupX());
+    double phiDes = clamp(std::asin(clamp(-L * kappa, -0.95, 0.95)), deg2rad(-45.0), deg2rad(45.0));
+    double phi = v.hitch().articulation;
+    double wb = v.frontAxleX() - v.rearAxleX();
+    double delta = std::atan(wb * (std::sin(phi) / L - 0.6 * (phiDes - phi)));
+    const auto& S = v.profile().steering;
+    double ratio = (S.lockToLockDeg / 2) / S.maxRoadWheelDeg;
+    return clamp(rad2deg(delta) * ratio, -S.lockToLockDeg / 2, S.lockToLockDeg / 2);
+}
+
+double AutoDriver::pursuitSteer(const Vehicle& v, double& distToEnd) {
+    const auto& P = plan_.path;
+    distToEnd = 0;
+    if (P.empty()) return 0;
+    bool rev = plan_.reverse;
+    if (rev && v.trailer() && v.hitch().coupled) return trailerReverseSteer(v, distToEnd);
+    // Pure pursuit on the rear (non-steered) axle; when reversing the lookahead point lies behind.
+    Vec3 ref = v.bodyToWorld({v.rearAxleX(), 0, 0});
+    // advance target index past points that are behind / close
+    while (target_ + 1 < P.size()) {
+        Vec3 d = P[target_] - ref; d.z = 0;
+        Vec3 seg = P[target_ + 1] - P[target_]; seg.z = 0;
+        if (d.length() < 2.0 || d.dot(seg) < 0) ++target_; else break;
+    }
+    double speed = std::fabs(v.telemetry().forwardSpeed);
+    double Ld = clamp(3.0 + 0.6 * speed, 3.5, 20.0);
+    Vec3 look = lookahead(ref, Ld, distToEnd);
     Vec3 lb = v.frame().transposeMul(look - ref);
     double alpha = std::atan2(lb.y, std::max(0.1, rev ? -lb.x : lb.x));
     double wb = v.frontAxleX() - v.rearAxleX();
@@ -102,6 +139,13 @@ DriverInputs AutoDriver::update(const Vehicle& v, double dt) {
 
     switch (phase_) {
         case Phase::Start:
+            if (timer_ < pause_ || plan_.path.empty()) {
+                if (plan_.path.empty() && timer_ >= pause_) { phase_ = Phase::Done; break; }   // a wait-only leg
+                // parked wait before this leg (lets trailer legs wind, gives the trainee time to observe)
+                out_.handbrake = 1; out_.brake = 0.3; out_.throttle = 0; out_.clutch = manual ? 1.0 : 0.0;
+                out_.ignition = true; out_.starter = false;
+                break;
+            }
             out_ = DriverInputs{};
             out_.handbrake = 1; out_.brake = 0.3; out_.clutch = 1; out_.seatbelt = plan_.doProcedure;
             out_.ignition = true;
@@ -121,8 +165,24 @@ DriverInputs AutoDriver::update(const Vehicle& v, double dt) {
             if (manual) out_.gear = driveGear;
             else if (timer_ > 0.2) out_.autoSelector = plan_.reverse ? 'R' : 'D';
             if (timer_ > 1.5) { out_.handbrake = 0; }
-            if (timer_ > 2.0) { phase_ = Phase::Launch; timer_ = 0; integ_ = 0; }
+            if (timer_ > 2.0) { phase_ = plan_.tugTest ? Phase::Tug : Phase::Launch; timer_ = 0; integ_ = 0; }
             break;
+        case Phase::Tug: {
+            // Tug test: bring the clutch up gently against the trailer brake; the combination must
+            // not move. Hold the pull for 2 s, then declutch and park.
+            out_.handbrake = 0; out_.brake = 0;
+            double pull = v.trailer() ? v.hitch().forceLong : 0.0;
+            if (manual) {
+                out_.gear = 1;
+                double idle = v.profile().engine.idleRpm;
+                out_.throttle = 0.2;
+                if (ps.engineRpm < 0.75 * idle || pull > 12000) out_.clutch = std::min(1.0, out_.clutch + dt * 1.5);
+                else if (pull < 9000 && ps.engineRpm > 0.85 * idle) out_.clutch = std::max(0.0, out_.clutch - dt * 0.35);
+            } else { out_.autoSelector = timer_ < 0.1 ? 'D' : 0; out_.throttle = 0.15; }
+            if (pull > 6000) integ_ += dt;
+            if (integ_ > 2.0 || speed > 0.3 || timer_ > 12.0) { out_.clutch = 1; out_.throttle = 0; out_.brake = 0.6; phase_ = Phase::Parking; timer_ = 0; }
+            break;
+        }
         case Phase::Launch: {
             out_.handbrake = 0;
             out_.brake = 0;
@@ -152,6 +212,7 @@ DriverInputs AutoDriver::update(const Vehicle& v, double dt) {
             out_.indicatorLeft = false;
             double distEnd;
             out_.steeringWheelDeg = pursuitSteer(v, distEnd);
+            if (plan_.untilCoupled && v.trailer() && v.hitch().coupled) { out_.throttle = 0; out_.brake = 0.6; out_.clutch = 1; phase_ = Phase::Parking; timer_ = 0; break; }
             if (trafficHold_) {
                 // waiting for traffic: hold on the footbrake, move off again once the way is clear
                 if (capMps_ > 2.0) {
@@ -175,6 +236,7 @@ DriverInputs AutoDriver::update(const Vehicle& v, double dt) {
             if (plan_.stopAtEnd) {
                 // distance from the reference axle to the leading bumper in the direction of travel
                 double extra = plan_.reverse ? (v.rearAxleX() + v.profile().length / 2) : (v.profile().length / 2 - v.rearAxleX());
+                if (plan_.reverse && v.trailer() && v.hitch().coupled) extra = v.trailer()->axleGroupX() + v.trailer()->profile().length / 2;
                 endDist = distEnd - extra;
             }
             double stopDist = std::min(stopPointDist, endDist);

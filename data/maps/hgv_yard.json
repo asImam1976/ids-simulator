@@ -1,0 +1,134 @@
+{
+  "name": "Heavy-vehicle training yard (generic)",
+  "description": "Generic off-road yard for articulated-vehicle training: coupling bay with a parked semi-trailer, reversing bay against a loading-dock wall, trailer drop bay and a swept-path course of two tight 90-degree turns on 12 m wide cone-lined lanes. A training area, not a public road: replace or extend with the school's own yard layout.",
+  "extent": 400,
+  "base_surface": "grass",
+  "surface_zones": [
+    {
+      "surface": "concrete",
+      "center": [0, -15],
+      "length": 170,
+      "width": 80,
+      "heading_deg": 0
+    },
+    {
+      "surface": "concrete",
+      "center": [-10, 88],
+      "length": 150,
+      "width": 76,
+      "heading_deg": 0
+    },
+    {
+      "surface": "asphalt",
+      "center": [-10, 37.5],
+      "length": 20,
+      "width": 25,
+      "heading_deg": 0
+    }
+  ],
+  "obstacles": [
+    {
+      "id": "dock_wall",
+      "kind": "box",
+      "center": [0, 4.0],
+      "length": 14,
+      "width": 0.6,
+      "height": 1.3,
+      "heading_deg": 0
+    }
+  ],
+  "cone_rows": [
+    {
+      "id": "bay_left",
+      "from": [-2.3, -13.0],
+      "to": [-2.3, 3.0],
+      "spacing": 2.0
+    },
+    {
+      "id": "bay_right",
+      "from": [2.3, -13.0],
+      "to": [2.3, 3.0],
+      "spacing": 2.0
+    },
+    {
+      "id": "turn1_inner",
+      "from": [-55, 66],
+      "to": [-28, 66],
+      "spacing": 2.5
+    },
+    {
+      "id": "course_west",
+      "from": [-28, 66],
+      "to": [-28, 116],
+      "spacing": 2.5
+    },
+    {
+      "id": "turn1_outer",
+      "from": [-55, 54],
+      "to": [-16, 54],
+      "spacing": 2.5
+    },
+    {
+      "id": "course_east",
+      "from": [-16, 54],
+      "to": [-16, 104],
+      "spacing": 2.5
+    },
+    {
+      "id": "turn2_inner",
+      "from": [-16, 104],
+      "to": [15, 104],
+      "spacing": 2.5
+    },
+    {
+      "id": "turn2_outer",
+      "from": [-28, 116],
+      "to": [15, 116],
+      "spacing": 2.5
+    }
+  ],
+  "markings": [
+    {
+      "kind": "bay",
+      "center": [0, -5.0],
+      "length": 16,
+      "width": 4.6,
+      "heading_deg": 90
+    },
+    {
+      "kind": "bay",
+      "center": [-30, -15],
+      "length": 16,
+      "width": 4.0,
+      "heading_deg": 0
+    },
+    {
+      "kind": "bay",
+      "center": [-30, -40],
+      "length": 16,
+      "width": 4.0,
+      "heading_deg": 0
+    },
+    {
+      "kind": "box",
+      "center": [40, -15],
+      "length": 10,
+      "width": 4.0,
+      "heading_deg": 0
+    },
+    {
+      "kind": "box",
+      "center": [40, -40],
+      "length": 10,
+      "width": 4.0,
+      "heading_deg": 0
+    },
+    {
+      "kind": "box",
+      "center": [40, 110],
+      "length": 22,
+      "width": 5.0,
+      "heading_deg": 0
+    }
+  ]
+}

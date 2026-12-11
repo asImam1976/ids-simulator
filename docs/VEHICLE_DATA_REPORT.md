@@ -81,3 +81,15 @@ The simulated wall-to-wall value comes from the body lattice corners. Mirrors an
 | LPT 1613 King | 99 km/h | 6th / 2,482 | engine speed limit (governor), so gearing-limited |
 
 For the manual vehicles, the result also depends on the reference driver's shift points.
+
+## Update: articulated combination (11 Dec 2026)
+
+Added for heavy-vehicle training (see [ARTICULATED.md](ARTICULATED.md)), both outside the annex and therefore provisional:
+
+| Profile | Basis | Status |
+|---|---|---|
+| tata_lps4018_tractor.json | TATA LPS 4018 4x2 tractor unit, 3,200 mm wheelbase, GCW 40.2 t class, Cummins 5.9 L 180 hp / 700 N·m, 6F+1R, full air | PROVISIONAL: public dealer listings only. Kerb mass and axle split, fifth-wheel height (1.25 m) and lead (1.3 m behind the body centre), gearbox and final-drive ratios are estimates |
+| semitrailer_flatbed_12m_triaxle.json | Generic 40 ft tri-axle flatbed container trailer | GENERIC: kingpin setback 1.2 m, axle group 7.8 m behind the kingpin, 6.5 t tare, landing legs 2.4 m behind the kingpin are representative values |
+
+To confirm on the school's vehicles: tractor variant and identification plate, front and drive axle weights, fifth-wheel height and lead, kingpin setback and axle positions of the trailer actually used, trailer tare, and the combination's turning and swept-path measurements.
+

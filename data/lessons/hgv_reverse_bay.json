@@ -1,0 +1,117 @@
+{
+  "id": "hgv_reverse_bay",
+  "title": "Heavy 4: Reversing an articulated vehicle into a loading bay (TATA tractor)",
+  "level": "heavy",
+  "description": "Drive past the loading bay, then reverse the trailer round to the left (driver's side) into the coned bay and stop with the rear of the trailer close to the dock wall without touching it. Steer the tractor the opposite way to the way you want the trailer to go; small steering inputs, and stop and pull forward if the trailer angle grows too large. Finish with the trailer square in the bay and the parking brake applied.",
+  "map": "maps/hgv_yard.json",
+  "vehicle": "vehicles/tata_lps4018_tractor.json",
+  "start": {
+    "position": [-40.0, -30.0],
+    "heading_deg": 0,
+    "engine_running": true
+  },
+  "trailer": {
+    "vehicle": "vehicles/semitrailer_flatbed_12m_triaxle.json",
+    "coupled": true,
+    "payload_kg": 0
+  },
+  "time_limit_s": 480,
+  "pass_mark": 70,
+  "rules": [
+    {
+      "type": "collision",
+      "name": "collision",
+      "penalty_cone": 8,
+      "penalty_collision": 30,
+      "critical_collision": true
+    },
+    {
+      "type": "coupling",
+      "name": "trailer_checks",
+      "penalty": 10
+    },
+    {
+      "type": "articulation",
+      "name": "articulation",
+      "penalty": 10,
+      "reverse_max_deg": 50
+    },
+    {
+      "type": "park_bay",
+      "name": "trailer_in_bay",
+      "trailer": true,
+      "center": [0, -5.0],
+      "length": 16,
+      "width": 4.6,
+      "heading_deg": 90,
+      "heading_tolerance_deg": 5,
+      "either_direction": true,
+      "penalty": 10
+    },
+    {
+      "type": "speed_limit",
+      "name": "yard_speed",
+      "kph": 10,
+      "tolerance_kph": 2,
+      "penalty": 5
+    },
+    {
+      "type": "stall",
+      "name": "stall",
+      "penalty": 5
+    },
+    {
+      "type": "gear_grind",
+      "name": "gear_selection",
+      "penalty": 2
+    }
+  ],
+  "finish": {
+    "center": [0, -5.0],
+    "length": 16,
+    "width": 4.6,
+    "heading_deg": 90,
+    "handbrake": true,
+    "trailer": true
+  },
+  "autodriver": [
+    {
+      "path": [
+        [-40, -30],
+        [44, -30]
+      ],
+      "cruise_kph": 8,
+      "procedure": true
+    },
+    {
+      "path": [
+        [30, -30],
+        [16, -30],
+        [14.61, -29.94],
+        [13.22, -29.76],
+        [11.86, -29.45],
+        [10.53, -29.04],
+        [9.24, -28.5],
+        [8.0, -27.86],
+        [6.82, -27.11],
+        [5.72, -26.26],
+        [4.69, -25.31],
+        [3.74, -24.28],
+        [2.89, -23.18],
+        [2.14, -22.0],
+        [1.5, -20.76],
+        [0.96, -19.47],
+        [0.55, -18.14],
+        [0.24, -16.78],
+        [0.06, -15.39],
+        [0.0, -14.0],
+        [0, -6],
+        [0, 2.7]
+      ],
+      "cruise_kph": 3,
+      "reverse": true,
+      "procedure": false,
+      "brake_decel": 0.6
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "id": "hgv_uncouple_trailer",
+  "title": "Heavy 2: Parking and uncoupling a semi-trailer (TATA tractor)",
+  "level": "heavy",
+  "description": "Drive the coupled combination forward and stop with the trailer in the drop bay. Apply the tractor parking brake, apply the trailer parking brake, wind the landing legs fully down, disconnect the air lines, then pull the release handle. Drive the tractor out slowly and stop in the box with the parking brake applied. Releasing with the legs up drops the trailer. Trailer controls in the viewer: T legs up/down, Y air lines, P trailer brake, O release handle.",
+  "map": "maps/hgv_yard.json",
+  "vehicle": "vehicles/tata_lps4018_tractor.json",
+  "start": { "position": [-50.0, -40.0], "heading_deg": 0, "engine_running": true },
+  "trailer": { "vehicle": "vehicles/semitrailer_flatbed_12m_triaxle.json", "coupled": true, "payload_kg": 8000 },
+  "time_limit_s": 420,
+  "pass_mark": 70,
+  "rules": [
+    { "type": "coupling", "name": "uncoupling_procedure", "penalty": 10 },
+    { "type": "articulation", "name": "articulation", "penalty": 10 },
+    { "type": "park_bay", "name": "trailer_in_bay", "trailer": true, "center": [-30, -40], "length": 16, "width": 4.0, "heading_deg": 0, "heading_tolerance_deg": 4, "either_direction": false, "penalty": 10 },
+    { "type": "collision", "name": "collision", "penalty_cone": 5, "penalty_collision": 30, "critical_collision": true },
+    { "type": "speed_limit", "name": "yard_speed", "kph": 10, "tolerance_kph": 2, "penalty": 5 },
+    { "type": "stall", "name": "stall", "penalty": 5 },
+    { "type": "gear_grind", "name": "gear_selection", "penalty": 2 }
+  ],
+  "finish": { "center": [40, -40], "length": 10, "width": 4.0, "heading_deg": 0, "handbrake": true, "coupled": false },
+  "autodriver": [
+    { "path": [[-50, -40], [-20.8, -40]], "cruise_kph": 7, "procedure": true },
+    { "commands": ["trailer brake on", "trailer legs down"], "pause_s": 4.0, "path": [] },
+    { "commands": ["trailer lines disconnect", "trailer release"], "pause_s": 1.5, "path": [[-23, -40], [44.2, -40]], "cruise_kph": 8, "procedure": true }
+  ]
+}

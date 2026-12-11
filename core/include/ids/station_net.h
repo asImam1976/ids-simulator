@@ -53,11 +53,12 @@ struct WorldSnapshotHeader {
     std::uint16_t pedestrians;   // pedestrian records after those
 };
 
-struct SnapshotVehicle {         // 24 bytes
+struct SnapshotVehicle {         // 28 bytes
     std::uint16_t id;
-    std::uint8_t kind;           // 0 car, 1 minibus, 2 tricycle, 3 truck
+    std::uint8_t kind;           // 0 car, 1 minibus, 2 tricycle, 3 truck, 4 articulated truck
     std::uint8_t flags;          // bit 0 crashed, bit 1 braking, bits 4-7 colour
     float x, y, z, yaw, speed;
+    float trailerYaw;            // articulated truck: semi-trailer heading (rad)
 };
 
 struct SnapshotPedestrian {      // 20 bytes
@@ -76,12 +77,15 @@ struct VehicleStatePacketHeader {
     std::uint16_t nodes;
     std::uint32_t flags;         // bit 0 finished, 1 passed, 2 input fault, 3 ignition, 4 engine running, 5 spring brakes,
                                  // 6 low air, 7 ABS fault, 8 oil warning, 9 overheat, 10 handbrake, 11 seatbelt,
-                                 // 12 indicator L, 13 indicator R, 14 hazard
+                                 // 12 indicator L, 13 indicator R, 14 hazard,
+                                 // 15 trailer coupled, 16 trailer lines connected, 17 trailer parking brake, 18 trailer dropped
     float score, passMark, payloadKg, airPressureBar;
     char autoMode;
     std::uint8_t surface;
-    std::uint8_t pad[2];
-    // followed by TelemetryPacketV1 (160 bytes), nodes * 3 floats (positions), wheels * 3 floats (steer, spin, compression)
+    std::uint8_t legs;           // trailer landing legs 0 (up) .. 255 (down)
+    std::uint8_t pad;
+    // followed by TelemetryPacketV1 (160 bytes), nodes * 3 floats (positions), wheels * 3 floats (steer, spin, compression);
+    // an articulated vehicle sends the tractor's nodes and wheels followed by the semi-trailer's
 };
 #pragma pack(pop)
 

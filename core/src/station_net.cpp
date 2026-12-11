@@ -57,6 +57,7 @@ std::string encodeWorldSnapshot(const Session& s, int receiverSlot, std::uint32_
         v.id = static_cast<std::uint16_t>(c.id); v.kind = static_cast<std::uint8_t>(c.kind);
         v.flags = static_cast<std::uint8_t>((c.crashed ? 1 : 0) | (c.accel < -1.0 ? 2 : 0) | ((c.colour & 15) << 4));
         v.x = float(c.pos.x); v.y = float(c.pos.y); v.z = float(c.pos.z); v.yaw = float(c.yaw); v.speed = float(c.speed);
+        v.trailerYaw = float(c.trailerYaw);
         cars.push_back(v);
     }
     for (auto& p : s.traffic.pedestrians()) {
@@ -84,12 +85,16 @@ std::string encodeVehicleState(const Session& s, int slot, std::uint32_t seq) {
     std::memcpy(h.magic, "IDSB", 4);
     h.sequence = seq; h.generation = static_cast<std::uint32_t>(s.generation());
     h.slot = static_cast<std::uint8_t>(slot);
-    h.wheels = static_cast<std::uint8_t>(v.wheels().size());
-    h.nodes = static_cast<std::uint16_t>(v.body().nodes.size());
-    bool f[15] = {a.finished(), a.passed(), s.inputFaultOf(slot), ps.ignition, ps.running, ps.springBrakesApplied, ps.lowAirWarning,
+    const Vehicle* tr = v.trailer();
+    h.wheels = static_cast<std::uint8_t>(v.wheels().size() + (tr ? tr->wheels().size() : 0));
+    h.nodes = static_cast<std::uint16_t>(v.body().nodes.size() + (tr ? tr->body().nodes.size() : 0));
+    const HitchState& hs = v.hitch();
+    bool f[19] = {a.finished(), a.passed(), s.inputFaultOf(slot), ps.ignition, ps.running, ps.springBrakesApplied, ps.lowAirWarning,
                   v.faults().absFailure, v.faults().oilPressureWarning, v.faults().overheatWarning, in.handbrake > 0.5, in.seatbelt,
-                  in.indicatorLeft, in.indicatorRight, in.hazard};
-    for (int i = 0; i < 15; ++i) if (f[i]) h.flags |= 1u << i;
+                  in.indicatorLeft, in.indicatorRight, in.hazard,
+                  tr && hs.coupled, tr && hs.linesConnected, tr && hs.trailerBrake, tr && hs.dropped};
+    for (int i = 0; i < 19; ++i) if (f[i]) h.flags |= 1u << i;
+    h.legs = static_cast<std::uint8_t>(std::lround(clamp(hs.legs, 0.0, 1.0) * 255));
     h.score = float(a.score()); h.passMark = float(s.lessonOf(slot).passMark);
     h.payloadKg = float(v.payload()); h.airPressureBar = float(ps.airPressureBar);
     h.autoMode = ps.autoMode;
@@ -99,7 +104,9 @@ std::string encodeVehicleState(const Session& s, int slot, std::uint32_t seq) {
     out.reserve(sizeof h + sizeof tel + v.body().nodes.size() * 12 + v.wheels().size() * 12);
     put(out, h); put(out, tel);
     for (auto& n : v.body().nodes) { put(out, float(n.pos.x)); put(out, float(n.pos.y)); put(out, float(n.pos.z)); }
+    if (tr) for (auto& n : tr->body().nodes) { put(out, float(n.pos.x)); put(out, float(n.pos.y)); put(out, float(n.pos.z)); }
     for (auto& w : v.wheels()) { put(out, float(w.steerAngle)); put(out, float(std::fmod(w.spinAngle, 2 * kPi))); put(out, float(w.compression)); }
+    if (tr) for (auto& w : tr->wheels()) { put(out, float(w.steerAngle)); put(out, float(std::fmod(w.spinAngle, 2 * kPi))); put(out, float(w.compression)); }
     return out;
 }
 
@@ -171,7 +178,7 @@ bool StationClient::poll(Session& mirror) {
                 SnapshotVehicle sv; std::memcpy(&sv, p, sizeof sv);
                 TrafficVehicle c; TrafficSystem::setKind(c, sv.kind);
                 c.id = sv.id; c.active = true; c.crashed = sv.flags & 1; c.accel = (sv.flags & 2) ? -2.0 : 0.0; c.colour = sv.flags >> 4;
-                c.pos = {sv.x, sv.y, sv.z}; c.yaw = sv.yaw; c.speed = sv.speed;
+                c.pos = {sv.x, sv.y, sv.z}; c.yaw = sv.yaw; c.speed = sv.speed; c.trailerYaw = sv.trailerYaw;
                 cars.push_back(c);
             }
             for (int i = 0; i < h.pedestrians; ++i, p += sizeof(SnapshotPedestrian)) {
@@ -193,7 +200,9 @@ bool StationClient::poll(Session& mirror) {
             std::size_t need = sizeof h + sizeof(TelemetryPacketV1) + h.nodes * 12u + h.wheels * 12u;
             if (static_cast<std::size_t>(n) < need) continue;
             Vehicle& v = *mirror.world.vehicles[h.slot];
-            if (h.nodes != v.body().nodes.size() || h.wheels != v.wheels().size()) continue;   // different vehicle data on this PC
+            std::size_t wantNodes = v.body().nodes.size() + (v.trailer() ? v.trailer()->body().nodes.size() : 0);
+            std::size_t wantWheels = v.wheels().size() + (v.trailer() ? v.trailer()->wheels().size() : 0);
+            if (h.nodes != wantNodes || h.wheels != wantWheels) continue;   // different vehicle data on this PC
             TelemetryPacketV1 t; std::memcpy(&t, b + sizeof h, sizeof t);
             const char* p = b + sizeof h + sizeof t;
             std::vector<Vec3> nodes(h.nodes);
@@ -220,6 +229,11 @@ bool StationClient::poll(Session& mirror) {
             ps.ignition = (h.flags >> 3) & 1u; ps.running = (h.flags >> 4) & 1u; ps.springBrakesApplied = (h.flags >> 5) & 1u;
             ps.lowAirWarning = (h.flags >> 6) & 1u; ps.airPressureBar = h.airPressureBar;
             v.faults().absFailure = (h.flags >> 7) & 1u; v.faults().oilPressureWarning = (h.flags >> 8) & 1u; v.faults().overheatWarning = (h.flags >> 9) & 1u;
+            if (v.trailer()) {
+                HitchState& hs = v.hitch();
+                hs.coupled = (h.flags >> 15) & 1u; hs.linesConnected = (h.flags >> 16) & 1u; hs.trailerBrake = (h.flags >> 17) & 1u;
+                hs.dropped = (h.flags >> 18) & 1u; hs.legs = hs.legsTarget = h.legs / 255.0;
+            }
             if (h.slot < slotStatus_.size()) { slotStatus_[h.slot].score = h.score; slotStatus_[h.slot].passMark = h.passMark; slotStatus_[h.slot].flags = h.flags; payload_[h.slot] = h.payloadKg; }
             if (h.slot == slot_) mirror.setInputFault(h.slot, (h.flags >> 2) & 1u);
             any = true;

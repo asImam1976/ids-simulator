@@ -67,14 +67,15 @@ public:
     void resetClock() { time_ = 0; ticks_ = 0; knocked_.clear(); events_.clear(); for (auto& m : dynContact_) m.clear(); }
 
 private:
-    void collideObstacles(Vehicle& v, int vi);
+    // `body` is a trainee vehicle or its semi-trailer; `vi` is the trainee (events are theirs).
+    void collideObstacles(Vehicle& body, int vi, bool trailer);
     void collideVehicles();
-    void collideDynamics(Vehicle& v, int vi, double tOffset);
+    void collideDynamics(Vehicle& body, int vi, double tOffset, bool trailer);
     double time_ = 0;
     long long ticks_ = 0;
     std::vector<SimEvent> events_;
     std::set<std::string> knocked_;
-    std::vector<std::set<std::string>> boxContact_;
+    std::vector<std::set<std::string>> boxContact_, trailerContact_;
     std::vector<std::map<std::string, double>> dynContact_;   // dynamic body -> last contact time
 };
 
