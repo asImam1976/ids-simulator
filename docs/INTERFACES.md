@@ -19,7 +19,8 @@ Start a station with `--instructor-port N` (the viewer uses 9100 by default). Se
 | `fault assist_loss` / `fault abs_failure` | removes power steering assist / disables ABS | yes |
 | `fault oil_warning` / `fault overheat` | dashboard warning lamps | yes |
 | `clear_faults` | repairs all faults | yes |
-| `wet on` / `wet off` | wet surface everywhere | yes |
+| `wet on` / `wet off` | wet surface everywhere (same as `weather wet` / `weather dry`) | yes |
+| `weather <settings>` | time of day, rain, fog, harmattan haze and road wetness, e.g. `weather night rain`, `weather time 21:30 fog 120` (see [WEATHER.md](WEATHER.md) §3); the reply carries `environment` | yes |
 | `payload <kg>` | changes the load | yes |
 | `penalty <points> <reason>` | instructor-awarded penalty | yes |
 | `critical <reason>` | instructor-declared critical error (fail) | yes |
@@ -33,7 +34,7 @@ These commands support `ids_instructor` (see [INSTRUCTOR.md](INSTRUCTOR.md)). No
 
 | Command | Reply |
 |---|---|
-| `info` | lesson id, title, level, pass mark and time limit; vehicle id, name and validation status; trainee; time, paused, e-stop, input fault, finished, finish reason, score, passed; wet, payload; active faults (`faults`: `brake_fade`, `assist_loss`, `abs_failure`, `oil_warning`, `overheat`, `punctured[]`); `generation` (increments on every load or reset); `log_size` |
+| `info` | lesson id, title, level, pass mark and time limit; vehicle id, name and validation status; trainee; time, paused, e-stop, input fault, finished, finish reason, score, passed; wet, payload; `environment` (time of day, rain, fog, haze, wetness, visibility, daylight, `headlights_required`, `summary`); active faults (`faults`: `brake_fade`, `assist_loss`, `abs_failure`, `oil_warning`, `overheat`, `punctured[]`); `generation` (increments on every load or reset); `log_size` |
 | `lessons` | `lessons[]`: `id`, `title`, `level`, `vehicle` for every file in the station's `data/lessons` |
 | `load <lesson id>` | loads `data/lessons/<id>.json` and starts a new session and recording. Only plain ids are accepted, never paths. The lesson and its vehicle are checked first, and a failed load leaves the running session untouched |
 | `trainee <service no> [name]` | tags the session with a trainee, kept across restarts and written into the recording as `trainee_id` and `trainee_name`. `trainee -` clears it |
@@ -45,7 +46,7 @@ The `report` reply also carries `trainee_id` and `trainee_name`.
 
 ### 1.2 Shared sessions (several driver slots)
 
-A shared lesson (see [MULTIDRIVER.md](MULTIDRIVER.md)) has one driver slot per station. The host listens on the base port for slot 0 and on base + N for slot N (9100, 9101, ...). Every command above applies to the slot of the port it arrives on, except `pause`, `resume`, `estop` and `wet`, which apply to the whole session. A command prefixed with `@N ` applies to slot N whichever port it arrives on, and recordings store slot commands that way.
+A shared lesson (see [MULTIDRIVER.md](MULTIDRIVER.md)) has one driver slot per station. The host listens on the base port for slot 0 and on base + N for slot N (9100, 9101, ...). Every command above applies to the slot of the port it arrives on, except `pause`, `resume`, `estop`, `wet` and `weather`, which apply to the whole session. A command prefixed with `@N ` applies to slot N whichever port it arrives on, and recordings store slot commands that way.
 
 | Command | Reply |
 |---|---|
@@ -55,7 +56,7 @@ A shared lesson (see [MULTIDRIVER.md](MULTIDRIVER.md)) has one driver slot per s
 | `join` | a driver station claims the slot. Replies with the `info` fields plus `lesson_id` (the lesson the station loads to draw the world), or `ok: false` if another station used the slot in the last 2 s |
 | `leave` | frees the slot |
 
-Driver stations also exchange binary packets on the slot's port: `IDSI` inputs (station to host, every frame) and, every tick, `IDSW` world snapshots and `IDSB` vehicle states (host to station). The layouts are in `core/include/ids/station_net.h`. A station that goes quiet for 0.5 s gets an input fault (controlled stop), and after 10 s its slot is free again.
+Driver stations also exchange binary packets on the slot's port: `IDSI` inputs (station to host, every frame) and, every tick, `IDSW` world snapshots and `IDSB` vehicle states (host to station). The layouts are in `core/include/ids/station_net.h`. `IDSI` carries the headlight, main beam, fog lamp and wiper controls; `IDSW` carries the session's weather and light; `IDSB` carries each vehicle's lights and wipers (so other stations draw them). A station that goes quiet for 0.5 s gets an input fault (controlled stop), and after 10 s its slot is free again.
 
 ## 2. Telemetry (UDP, binary, 100 Hz)
 
@@ -110,12 +111,13 @@ The main keys are listed below. See `toyota_hilux.json` for a full example.
 * `events[]`: `id`, `command` (any instructor command), and either `at_time` or `area`
 * `finish`: a rect, plus `handbrake: true|false`
 * `autodriver[]`: reference-driver legs: `path`, optional `arc` with `path_before`, `cruise_kph`, `stop_point`, `stop_hold_s`, `reverse`, `procedure`, `brake_decel`, `hazard_when_stopped`
+* `environment`, `conditions`: time of day, rain, fog and haze, and the scoring of lights, wipers and speed for the conditions (see [WEATHER.md](WEATHER.md) §4)
 * `traffic`, `interaction`: optional AI traffic, pedestrians and interaction scoring (see [MULTIDRIVER.md](MULTIDRIVER.md))
 * Shared lessons replace `map`/`vehicle`/`start`/`rules` with `drivers[]` (`lesson`, `label`, optional `vehicle`), one per slot; every driver lesson must use the same map
 
 ## 5. Map schema (`data/maps/*.json`)
 
-`extent`, `base_surface`, `wet`, `surface_zones[]` (rect, `surface`, `wet`), `ramps[]` (rect, `grade_percent`, `up_length`, `top_length`, `down_length`), `lanes[]` (`id`, `width`, `speed_limit_kph`, `points`), `obstacles[]` (`kind` cone or box), `cone_rows[]`, and `markings[]` (visual only: stop_line, bay, box, brake_marker).
+`extent`, `base_surface`, `wet`, `surface_zones[]` (rect, `surface`, `wet`), `ramps[]` (rect, `grade_percent`, `up_length`, `top_length`, `down_length`), `lanes[]` (`id`, `width`, `speed_limit_kph`, `points`), `obstacles[]` (`kind` cone or box), `cone_rows[]`, `street_lights[]` (`[x, y]` or `[x, y, height]`, from OpenStreetMap `highway=street_lamp`), roads may carry `"lit": true` (OpenStreetMap `lit=yes`), and `markings[]` (visual only: stop_line, bay, box, brake_marker).
 
 ## 6. Calibration profiles (`data/devices/*.json`)
 

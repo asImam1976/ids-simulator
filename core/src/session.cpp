@@ -62,6 +62,9 @@ bool Session::load(const std::string& path, const std::string& dir, std::string*
         sharedTitle = isShared ? j["title"].str(sharedId) : std::string();
         trafficCfg_ = TrafficConfig::fromJson(j["traffic"]);
         interactionRules_ = InteractionRules::fromJson(j["interaction"]);
+        sharedEnv_ = isShared ? j["environment"] : Json();
+        sharedCond_ = isShared ? j["conditions"] : Json();
+        Environment::fromJson(isShared && sharedEnv_.isObject() ? sharedEnv_ : lesson.environment);   // validate before use
         controlRules_ = ControlRules::fromJson(j["controls"]);
         reset();
         return true;
@@ -80,7 +83,9 @@ void Session::reset() {
     ExternalPhysics* external = world.external;   // survives reloads; re-attached once the start state is built
     world = World{};
     world.terrain.load(lesson.map);
-    if (lesson.wet) world.terrain.setGlobalWet(true);
+    env = Environment::fromJson(sharedEnv_.isObject() ? sharedEnv_ : lesson.environment);
+    if (lesson.wet || world.terrain.globalWet()) { env.wetness = 1.0; env.roadDries = false; }   // fixed wet-pad lessons and maps
+    applyEnvironmentToWorld();
     std::vector<VehicleProfile> profs;
     for (int i = 0; i < N; ++i) {
         const Lesson& L = lessonOf(i);
@@ -123,6 +128,12 @@ void Session::reset() {
     if (trafficCfg_.enabled) traffic.init(trafficCfg_, world); else traffic.clear();
     interact_.assign(static_cast<std::size_t>(N), InteractionAssessor{});
     for (int i = 0; i < N; ++i) interact_[static_cast<std::size_t>(i)].begin(interactionRules_, i);
+    cond_.assign(static_cast<std::size_t>(N), ConditionsAssessor{});
+    condRules_.clear();
+    for (int i = 0; i < N; ++i) {
+        condRules_.push_back(ConditionsRules::fromJson(sharedCond_.isObject() ? sharedCond_ : lessonOf(i).conditions));
+        cond_[static_cast<std::size_t>(i)].begin(condRules_.back(), i);
+    }
     controlMon_.assign(static_cast<std::size_t>(N), ControlMonitor{});
     for (int i = 0; i < N; ++i) controlMon_[static_cast<std::size_t>(i)].begin(controlRules_, i);
     paused = false; emergencyStop = false; inputFault = false;
@@ -141,6 +152,7 @@ void Session::reset() {
     } else {
         logLine(0, "lesson '" + lesson.id + "' loaded with vehicle '" + profs[0].id + "' (" + profs[0].validationStatus.substr(0, 40) + ")");
     }
+    if (!env.isDefault()) logLine(0, "conditions: " + env.summary());
     if (!world.terrain.controls().empty()) {
         const auto& tc = world.terrain.controls();
         logLine(0, "road controls: " + std::to_string(tc.count(ControlKind::Signal)) + " signal heads in " + std::to_string(tc.groups().size()) +
@@ -155,6 +167,29 @@ void Session::reset() {
 bool Session::finished() const {
     for (int i = 0; i < slots(); ++i) if (!assessorOf(i).finished()) return false;
     return true;
+}
+
+// Pushes the environment into the physics (grip, standing water) and the AI traffic.
+void Session::applyEnvironmentToWorld() {
+    world.terrain.setWetness(env.wetness);
+    world.terrain.setWaterFilm(env.waterFilmMm());
+    TrafficConditions tc;
+    double vis = env.visibilityM(), day = env.daylight();
+    double seeing = vis;
+    if (day < 0.4) { double k = day / 0.4; seeing = std::min(seeing, 70.0 + (2000.0 - 70.0) * k * k); }   // dipped headlights
+    double w = clamp(env.wetness * 1.25, 0.0, 1.0);
+    if (seeing < 5000) tc.maxSpeed = Environment::stoppingSpeedKph(seeing, lerp(6.0, 4.0, w), 1.2) / 3.6;
+    tc.speedScale = 1.0 - 0.18 * clamp(env.rain, 0.0, 1.0);
+    tc.headwayScale = 1.0 + 0.5 * w + (vis < 300 ? 0.5 : 0.0);
+    tc.cornerScale = 1.0 - 0.3 * w;
+    tc.decelScale = 1.0 - 0.2 * w;
+    tc.headlights = env.headlightsRequired() || day < 0.6 || vis < 1000;
+    traffic.setConditions(tc);
+}
+
+DriverConditions Session::driverConditions(int slot) const {
+    if (slot < 0 || slot >= slots() || condRules_.empty()) return DriverConditions{};
+    return ConditionsAssessor::recommended(conditionsRulesOf(slot), env, world, slot);
 }
 
 void Session::logLine(double t, const std::string& s) {
@@ -211,6 +246,8 @@ void Session::tickAll(const std::vector<DriverInputs>& rawIn) {
     }
 
     applyScripted();
+    env.step(World::kControlDt);
+    applyEnvironmentToWorld();
     traffic.update(world);
     world.tick(in);
     auto ev = world.drainEvents();
@@ -225,6 +262,11 @@ void Session::tickAll(const std::vector<DriverInputs>& rawIn) {
         bool wasFinished = a.finished();
         std::size_t before = a.events().size();
         a.update(world, ev);
+        if (interactions) {
+            interact_[static_cast<std::size_t>(i)].setHeadwayScale(ConditionsAssessor::headwayScale(condRules_[static_cast<std::size_t>(i)], env));
+            interact_[static_cast<std::size_t>(i)].update(world, traffic, notices, a);
+        }
+        cond_[static_cast<std::size_t>(i)].update(world, traffic, env, a);
         if (interactions) interact_[static_cast<std::size_t>(i)].update(world, traffic, notices, a);
         controlMon_[static_cast<std::size_t>(i)].update(world, a);
         for (std::size_t k = before; k < a.events().size(); ++k) {
@@ -296,7 +338,12 @@ Json Session::commandForSlot(const std::string& rawCmd, int slot) {
         else { r["ok"] = false; r["error"] = "unknown fault " + f; }
     }
     else if (c == "clear_faults") v.repair();
-    else if (c == "wet") { std::string on; is >> on; world.terrain.setGlobalWet(on != "off"); }
+    else if (c == "wet") { std::string on; is >> on; env.applyPreset(on != "off" ? "wet" : "dry"); applyEnvironmentToWorld(); }
+    else if (c == "weather") {
+        std::string rest, e; std::getline(is, rest);
+        if (!env.apply(rest, &e)) { r["ok"] = false; r["error"] = e; }
+        else { applyEnvironmentToWorld(); r["environment"] = env.toJson(); }
+    }
     else if (c == "signals") {
         // signals auto|off|flashing : instructor override for every traffic signal (signal failure drills)
         std::string m; is >> m;
@@ -329,12 +376,13 @@ Json Session::commandForSlot(const std::string& rawCmd, int slot) {
     else { r["ok"] = false; r["error"] = "unknown command"; affectsSim = false; }
 
     if (r["ok"].boolean() && c != "status") {
-        bool global = c == "pause" || c == "resume" || c == "estop" || c == "wet";
+        bool global = c == "pause" || c == "resume" || c == "estop" || c == "wet" || c == "weather";
         std::string tag = shared && !global ? "[" + slotLabel(slot) + "] " : std::string();
         logLine(t, tag + (scripted ? "event " : (c == "trailer" ? "control " : "instructor ")) + cmdLine);
         std::string rec = slot > 0 ? "@" + std::to_string(slot) + " " + cmdLine : cmdLine;
         if (!scripted && affectsSim) recCommands_.push_back({world.tickCount(), rec});
         if (!scripted && c == "note") recCommands_.push_back({world.tickCount(), rec});
+        if (c == "weather" || c == "wet") logLine(t, "conditions now: " + env.summary());
     }
     const auto& tel = v.telemetry();
     r["time"] = std::round(t * 100) / 100; r["paused"] = paused; r["speed_kph"] = std::round(tel.speedKph * 10) / 10; r["score"] = as.score();
@@ -363,6 +411,7 @@ Json Session::stationCommand(const std::string& cmdLine, const std::string& c, s
         r["finished"] = as.finished(); r["finish_reason"] = as.finishReason();
         r["score"] = as.score(); r["passed"] = as.passed();
         r["wet"] = world.terrain.globalWet(); r["payload_kg"] = v.payload();
+        r["environment"] = env.toJson();
         Json f = Json::object();
         f["brake_fade"] = v.faults().brakeFade; f["assist_loss"] = v.faults().steeringAssistLoss;
         f["abs_failure"] = v.faults().absFailure; f["oil_warning"] = v.faults().oilPressureWarning;
@@ -688,11 +737,12 @@ void Session::pollNetwork() {
 
 std::uint64_t Session::stateHash() const {
     if (world.vehicles.empty()) return 0;
-    if (world.vehicles.size() == 1 && !traffic.enabled()) return world.vehicles[0]->stateHash();
+    if (world.vehicles.size() == 1 && !traffic.enabled() && env.isDefault()) return world.vehicles[0]->stateHash();
     std::uint64_t h = 1469598103934665603ULL;
     auto mix = [&](std::uint64_t u) { for (int i = 0; i < 8; ++i) { h ^= (u >> (i * 8)) & 0xFF; h *= 1099511628211ULL; } };
     for (auto& v : world.vehicles) mix(v->stateHash());
     if (traffic.enabled()) mix(traffic.stateHash());
+    if (!env.isDefault()) mix(env.hash());
     return h;
 }
 

@@ -55,6 +55,8 @@ public:
     // Traffic-aware speed cap [m/s] for the next update (AI traffic, pedestrians, give way).
     // The driver stops and holds when the cap drops to zero and moves off again when it lifts.
     void setSpeedCap(double mps, bool urgent = false) { capMps_ = mps; capUrgent_ = urgent; capUsed_ = true; }
+    // Lights, wipers and the speed for the conditions (night, rain, fog) for the next updates.
+    void setConditions(bool headlights, bool fogLights, int wipers, double maxKph) { condLights_ = headlights; condFog_ = fogLights; condWipers_ = wipers; condMaxKph_ = maxKph; }
     const AutoDriverPlan& plan() const { return plan_; }
     std::size_t targetIndex() const { return target_; }
 
@@ -75,6 +77,9 @@ private:
     double capMps_ = 1e9, capRamp_ = 1e9;
     bool capUrgent_ = false, capUsed_ = false;
     bool trafficHold_ = false;
+    bool condLights_ = false, condFog_ = false;
+    int condWipers_ = 0;
+    double condMaxKph_ = 1e9;
 };
 
 }  // namespace ids

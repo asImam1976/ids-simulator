@@ -2,12 +2,15 @@
 // control + telemetry. Both the 3D viewer and the headless runner drive a Session, so the
 // behaviour (and score) of a lesson is identical in either.
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <sstream>
 #include <string>
 #include <vector>
 #include <memory>
 #include "ids/assessment.h"
+#include "ids/conditions.h"
+#include "ids/environment.h"
 #include "ids/controls.h"
 #include "ids/interaction.h"
 #include "ids/net.h"
@@ -72,6 +75,7 @@ public:
     std::string traineeId, traineeName;         // set by the instructor; stored in the recording
 
     World world;
+    Environment env;                            // time of day, rain, fog, haze, road wetness (instructor "weather ...")
     Lesson lesson;                              // slot 0 (the only slot of a single-driver lesson)
     Assessor assessor;                          // slot 0
     bool paused = false, emergencyStop = false, inputFault = false;
@@ -90,6 +94,10 @@ public:
     std::string traineeIdOf(int slot) const { return slot <= 0 ? traineeId : extra_[static_cast<std::size_t>(slot - 1)]->traineeId; }
     std::string traineeNameOf(int slot) const { return slot <= 0 ? traineeName : extra_[static_cast<std::size_t>(slot - 1)]->traineeName; }
     std::string slotLabel(int slot) const;
+    // Lights, wipers and speed for the conditions that a careful driver would use now (reference
+    // drivers in ids_headless, ids_viewer --auto and the tests).
+    DriverConditions driverConditions(int slot) const;
+    const ConditionsRules& conditionsRulesOf(int slot) const { return condRules_[static_cast<std::size_t>(std::max(0, std::min(slot, static_cast<int>(condRules_.size()) - 1)))]; }
     bool inputFaultOf(int slot) const { return slot <= 0 ? inputFault : extra_[static_cast<std::size_t>(slot - 1)]->inputFault; }
     const DriverInputs& lastInputsOf(int slot) const { return lastIn_[static_cast<std::size_t>(slot)]; }
     // Inputs from a driver station joined over the network (ids_viewer --join). True while the
@@ -133,6 +141,10 @@ private:
     std::vector<std::unique_ptr<DriverSlot>> extra_;      // slots 1..N-1
     std::vector<std::string> slotLabels_;
     std::vector<InteractionAssessor> interact_;            // every slot
+    std::vector<ConditionsAssessor> cond_;                 // every slot
+    std::vector<ConditionsRules> condRules_;               // every slot
+    Json sharedEnv_, sharedCond_;                          // shared lesson's own "environment" / "conditions"
+    void applyEnvironmentToWorld();
     InteractionRules interactionRules_;
     std::vector<ControlMonitor> controlMon_;               // every slot: signals and signs
     ControlRules controlRules_;

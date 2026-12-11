@@ -27,6 +27,8 @@ struct InteractionRules {
 class InteractionAssessor {
 public:
     void begin(const InteractionRules& rules, int vehicle);
+    // Following distance in force: the dry two-second gap times this (longer on wet roads and in fog).
+    void setHeadwayScale(double k) { headwayScale_ = k; }
     // After World::tick: score the trainee vehicle `vehicle` against traffic and other trainees.
     void update(const World& world, const TrafficSystem& traffic, const std::vector<TrafficNotice>& notices, Assessor& assessor);
 
@@ -36,6 +38,7 @@ public:
 private:
     InteractionRules r_;
     int vehicle_ = 0;
+    double headwayScale_ = 1.0;
     double belowTimer_ = 0, clearTimer_ = 0;
     bool followActive_ = false;
     double minHeadway_ = 1e9, timeBelow_ = 0;

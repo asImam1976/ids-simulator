@@ -29,6 +29,9 @@ No third-party or commercial assets are used, and no manufacturer logos or badge
 * Sky dome with sun disc, distance haze, ACES tone mapping.
 * Terrain and roads get procedural colour variation; on wet lessons the asphalt turns glossy and
   reflects the sky.
+* Time of day, night lighting (headlights, main beam, fog lamps, street lamps and other vehicles'
+  lights as local lights, with glare), rain streaks, tyre spray, windscreen drops and wipers, fog and
+  harmattan haze: see [WEATHER.md](WEATHER.md).
 
 ## Quality and performance
 
