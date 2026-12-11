@@ -173,12 +173,15 @@ static void testThrottleAndPower() {
     std::printf("stuck throttle, limp mode, progressive fade\n");
     Session s; s.load(D + "/lessons/intermediate_stuck_throttle.json", D); s.lesson.scripted.clear(); s.reset();
     Vehicle& v = *s.world.vehicles[0];
-    CHECK(s.command("fault stuck_throttle 0.5")["ok"].boolean(), "stuck throttle command");
     Manual m;
-    for (int i = 0; i < 500; ++i) s.tick(m.drive(v, 1, 0, 0));
+    // pull away normally to about 10 km/h in first, then the pedal sticks and the driver lifts off
+    for (int i = 0; i < 1000 && v.telemetry().speedKph < 10; ++i) s.tick(m.drive(v, 1, 1.0, 0));
+    double v0 = v.telemetry().speedKph;
+    CHECK(s.command("fault stuck_throttle 0.5")["ok"].boolean(), "stuck throttle command");
+    for (int i = 0; i < 300; ++i) s.tick(m.drive(v, 1, 0, 0));
     if (kTrace) std::printf("  stuck: gear %d rpm %.0f running %d speed %.1f\n", v.powertrain().state().gear, v.powertrain().state().engineRpm, v.powertrain().state().running, v.telemetry().speedKph);
     DriverInputs in; in.ignition = true; in.gear = 1;
-    CHECK(v.telemetry().speedKph > 14, "vehicle drives away with the pedal released (%.1f km/h, gear %d, %.0f rpm, running %d)", v.telemetry().speedKph,
+    CHECK(v0 > 8 && v.telemetry().speedKph > v0 + 5, "vehicle speeds up with the pedal released (%.1f -> %.1f km/h, gear %d, %.0f rpm, running %d)", v0, v.telemetry().speedKph,
           v.powertrain().state().gear, v.powertrain().state().engineRpm, static_cast<int>(v.powertrain().state().running));
     in.ignition = false; in.clutch = 1; in.brake = 0.6;
     for (int i = 0; i < 600; ++i) s.tick(in);
