@@ -1,0 +1,43 @@
+{
+  "format": "ids-syllabus-1",
+  "id": "nasst_driver",
+  "title": "NASST driver training (draft)",
+  "description": "Draft syllabus built from the lessons shipped with IDS. Pass criteria, pass counts and order are placeholders for the school to confirm.",
+  "default": true,
+  "pass_criteria": {
+    "min_score": -1,
+    "passes_required": 1,
+    "consecutive": false,
+    "max_critical_errors": 0,
+    "require_signoff": true,
+    "require_verified_replay": false
+  },
+  "levels": [
+    {
+      "id": "basic",
+      "title": "Basic",
+      "require_signoff": true,
+      "pass_criteria": { "passes_required": 2, "consecutive": true },
+      "lessons": [
+        { "lesson": "basic_moveoff_stop" },
+        { "lesson": "basic_hill_start", "requires": ["basic_moveoff_stop"] },
+        { "lesson": "basic_reverse_park", "requires": ["basic_moveoff_stop"] }
+      ]
+    },
+    {
+      "id": "intermediate",
+      "title": "Intermediate",
+      "require_signoff": true,
+      "pass_criteria": { "min_score": 75 },
+      "lessons": [
+        { "lesson": "intermediate_wet_loaded_braking" },
+        { "lesson": "intermediate_fault_response", "requires": ["intermediate_wet_loaded_braking"] },
+        { "lesson": "route_kaduna_unguwar_sarki" },
+        { "lesson": "route_kaduna_ali_akilu", "requires": ["route_kaduna_unguwar_sarki"] },
+        { "lesson": "traffic_kaduna_unguwar_sarki", "requires": ["route_kaduna_unguwar_sarki"], "pass_criteria": { "min_score": 70 } },
+        { "lesson": "route_kaduna_ali_akilu_north", "optional": true },
+        { "lesson": "route_kaduna_waziri_pategi", "optional": true }
+      ]
+    }
+  ]
+}

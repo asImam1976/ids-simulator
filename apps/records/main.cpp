@@ -1,21 +1,66 @@
 // ids_records - trainee records from the command line: add trainees, import sessions saved by a
 // driver station, list history and progress, export CSV/HTML/PDF and verify stored replays.
 // The graphical instructor station (ids_instructor) uses the same records folder.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <iostream>
 #include <string>
 #include <vector>
 #include "ids/records.h"
 #include "ids/replay_player.h"
+#ifdef _WIN32
+#include <conio.h>
+#else
+#include <termios.h>
+#include <unistd.h>
+#endif
 
 using namespace ids;
+
+static bool gPasswordStdin = false;
+
+// Read a password without echoing it (or one line from stdin with --password-stdin, for scripts).
+static std::string readPassword(const char* prompt) {
+    std::string pw;
+    if (gPasswordStdin) { std::getline(std::cin, pw); if (!pw.empty() && pw.back() == '\r') pw.pop_back(); return pw; }
+    std::fprintf(stderr, "%s", prompt); std::fflush(stderr);
+#ifdef _WIN32
+    for (int c; (c = _getch()) != '\r' && c != '\n' && c != EOF;) {
+        if (c == 8) { if (!pw.empty()) pw.pop_back(); } else if (c == 3) { std::fprintf(stderr, "\n"); std::exit(1); } else pw += static_cast<char>(c);
+    }
+#else
+    termios old{}; bool tty = tcgetattr(STDIN_FILENO, &old) == 0;
+    if (tty) { termios n = old; n.c_lflag &= ~static_cast<tcflag_t>(ECHO); tcsetattr(STDIN_FILENO, TCSANOW, &n); }
+    std::getline(std::cin, pw);
+    if (tty) tcsetattr(STDIN_FILENO, TCSANOW, &old);
+#endif
+    std::fprintf(stderr, "\n");
+    return pw;
+}
+
+static std::string newPassword() {
+    for (;;) {
+        std::string a = readPassword("New password: ");
+        if (a.size() < kMinPasswordLength) {
+            std::fprintf(stderr, "error: a password needs at least %zu characters\n", kMinPasswordLength);
+            if (gPasswordStdin) std::exit(1);
+            continue;
+        }
+        if (gPasswordStdin) return a;
+        if (readPassword("Repeat new password: ") == a) return a;
+        std::fprintf(stderr, "the passwords differ; try again\n");
+    }
+}
 
 static void usage() {
     std::puts(
         "ids_records - IDS trainee records\n"
         "\n"
-        "  ids_records [--db DIR] [--data DIR] COMMAND ...      (defaults: --db records --data data)\n"
+        "  ids_records [--db DIR|ids://HOST[:PORT]] [--data DIR] [--user NAME] [--password-stdin] COMMAND ...\n"
+        "                          (defaults: --db records --data data). Once accounts exist, every change\n"
+        "                          needs --user; the password is asked for (or read from stdin).\n"
         "\n"
         "  add-trainee ID [--rank R] [--name N] [--unit U] [--course C] [--level L] [--notes T]\n"
         "                          add or update a trainee (ID = service number)\n"
@@ -27,16 +72,32 @@ static void usage() {
         "  export-csv FILE [--trainee ID]          one row per session\n"
         "  export-events FILE [--trainee ID]       every scoring event and instructor note\n"
         "  export-html ID FILE                     printable trainee record\n"
-        "  export-pdf ID FILE                      trainee record as PDF\n");
+        "  export-pdf ID FILE                      trainee record as PDF\n"
+        "\n"
+        "Accounts (roles: instructor, chief_instructor, admin):\n"
+        "  add-user NAME --role R [--rank R] [--name N]   the first account must be an admin (no --user needed)\n"
+        "  users                   list accounts\n"
+        "  set-user NAME [--role R] [--rank R] [--name N] [--disable|--enable]\n"
+        "  passwd [NAME]           change your own password, or (admin) reset someone else's\n"
+        "  audit [N]               last N audit log entries (chief instructor, admin)\n"
+        "\n"
+        "Sign-off and syllabus:\n"
+        "  queue                   passed sessions awaiting chief instructor sign-off\n"
+        "  signoff SESSION_ID approve|reject [--comment T]\n"
+        "  syllabus ID             syllabus progress of a trainee (lesson states, level sign-offs)\n"
+        "  signoff-level ID LEVEL [--comment T]          sign a completed level off; moves the trainee up\n"
+        "  override ID LESSON --reason T                 allow a lesson whose prerequisites are not met\n");
 }
 
 int main(int argc, char** argv) {
-    std::string dbDir = "records", dataDir = "data";
+    std::string dbDir = "records", dataDir = "data", user;
     std::vector<std::string> args;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         if (a == "--db" && i + 1 < argc) dbDir = argv[++i];
         else if (a == "--data" && i + 1 < argc) dataDir = argv[++i];
+        else if (a == "--user" && i + 1 < argc) user = argv[++i];
+        else if (a == "--password-stdin") gPasswordStdin = true;
         else if (a == "-h" || a == "--help") { usage(); return 0; }
         else args.push_back(a);
     }
@@ -45,18 +106,113 @@ int main(int argc, char** argv) {
         for (std::size_t i = 0; i + 1 < args.size(); ++i) if (args[i] == name) return args[i + 1];
         return def;
     };
+    auto flag = [&](const std::string& name) { return std::find(args.begin(), args.end(), name) != args.end(); };
     RecordsDb db;
     std::string err;
     if (!db.open(dbDir, &err)) { std::fprintf(stderr, "error: %s\n", err.c_str()); return 1; }
+    db.loadSyllabi(dataDir);
+    if (!user.empty() && !db.needsSetup()) {
+        if (!db.login(user, readPassword(("Password for " + user + ": ").c_str()), &err)) { std::fprintf(stderr, "error: %s\n", err.c_str()); return 1; }
+    }
     const std::string cmd = args[0];
+    auto fail = [&](const std::string& e) {
+        std::fprintf(stderr, "error: %s%s\n", e.c_str(), e == "log in first" ? " (add --user NAME)" : "");
+        return 1;
+    };
     try {
+        if (cmd == "add-user" && args.size() >= 2) {
+            UserAccount u; u.username = args[1]; u.role = opt("--role", db.needsSetup() ? "admin" : "instructor");
+            u.rank = opt("--rank"); u.name = opt("--name");
+            if (!validRole(u.role)) return fail("role must be instructor, chief_instructor or admin");
+            if (!db.needsSetup() && !db.can(Perm::ManageUsers)) return fail(db.currentUser() ? "only an administrator may add accounts" : "log in first");
+            Credentials c = Credentials::derive(newPassword());
+            if (!db.addUser(u, c, &err)) return fail(err);
+            std::printf("added %s (%s)\n", u.username.c_str(), roleTitle(u.role));
+            return 0;
+        }
+        if (cmd == "users") {
+            std::printf("%-16s %-18s %-26s %-8s %s\n", "User", "Role", "Name", "Active", "Last log-in");
+            for (auto& u : db.users())
+                std::printf("%-16s %-18s %-26s %-8s %s\n", u.username.c_str(), roleTitle(u.role), u.displayName().c_str(), u.active ? "yes" : "NO", u.lastLogin.c_str());
+            if (db.needsSetup()) std::printf("(no accounts yet: create the first administrator with add-user NAME --role admin)\n");
+            return 0;
+        }
+        if (cmd == "set-user" && args.size() >= 2) {
+            const UserAccount* e = db.findUser(args[1]);
+            if (!e) return fail("no user " + args[1]);
+            UserAccount u = *e;
+            u.role = opt("--role", u.role); u.rank = opt("--rank", u.rank); u.name = opt("--name", u.name);
+            if (flag("--disable")) u.active = false;
+            if (flag("--enable")) u.active = true;
+            if (!db.updateUser(u, &err)) return fail(err);
+            std::printf("updated %s: %s, %s\n", u.username.c_str(), roleTitle(u.role), u.active ? "active" : "disabled");
+            return 0;
+        }
+        if (cmd == "passwd") {
+            std::string target = args.size() >= 2 ? args[1] : user;
+            if (target.empty()) return fail("name the account (or use --user)");
+            const UserAccount* tu = db.findUser(target);
+            if (!tu) return fail("no user " + target);
+            bool self = db.currentUser() && db.currentUser()->username == tu->username;
+            std::string current = self ? readPassword("Current password: ") : "";
+            if (!db.setPassword(target, Credentials::derive(newPassword()), current, &err)) return fail(err);
+            std::printf("password changed for %s\n", target.c_str());
+            return 0;
+        }
+        if (cmd == "audit") {
+            std::size_t n = args.size() >= 2 ? static_cast<std::size_t>(std::max(1, std::atoi(args[1].c_str()))) : 50;
+            auto log = db.auditLog(n, &err);
+            if (!err.empty()) return fail(err);
+            for (auto& e : log)
+                std::printf("%s  %-12s %-16s %-24s %s\n", e.get("at", "").c_str(), e.get("user", "").c_str(), e.get("action", "").c_str(), e.get("target", "").c_str(), e.get("detail", "").c_str());
+            return 0;
+        }
+        if (cmd == "queue") {
+            auto q = db.awaitingSignoff();
+            for (auto* s : q)
+                std::printf("%s  %-10s %-28s %5.1f  by %-16s [%s]\n", s->startedAt.c_str(), s->traineeId.c_str(), s->lesson.c_str(), s->score, s->instructor.c_str(), s->id.c_str());
+            std::printf("%zu session(s) awaiting sign-off\n", q.size());
+            return 0;
+        }
+        if (cmd == "signoff" && args.size() >= 3) {
+            if (args[2] != "approve" && args[2] != "reject") return fail("say approve or reject");
+            if (!db.signOffSession(args[1], args[2] == "approve", opt("--comment"), &err)) return fail(err);
+            std::printf("%s %s\n", args[1].c_str(), args[2] == "approve" ? "approved" : "rejected");
+            return 0;
+        }
+        if (cmd == "syllabus" && args.size() >= 2) {
+            const Trainee* t = db.findTrainee(args[1]);
+            if (!t) return fail("no trainee " + args[1]);
+            TraineeProgress P = db.syllabusProgress(t->id);
+            if (P.levels.empty()) return fail("no syllabus found in " + dataDir + "/syllabus");
+            std::printf("%s  syllabus: %s  level: %s\n", t->displayName().c_str(), P.syllabusTitle.c_str(), t->level.c_str());
+            for (std::size_t i = 0; i < P.levels.size(); ++i) {
+                auto& L = P.levels[i];
+                std::printf("\n%s: %s\n", L.title.c_str(), L.credited ? "credited on entry" : L.signedOff ? ("signed off by " + L.signedOffBy + " " + L.signedOffAt).c_str()
+                            : P.readyForLevelSignoff(static_cast<int>(i)) ? "READY FOR LEVEL SIGN-OFF" : L.unlocked ? "open" : "locked");
+                for (auto& l : L.lessons)
+                    std::printf("  %-34s %-18s passes %d/%d%s  best %5.1f  %s%s\n", l.lesson.c_str(), lessonStateName(l.state), l.approved, l.needed,
+                                l.optional ? " (optional)" : "", l.bestScore, l.reason.c_str(), l.overridden ? "  [override]" : "");
+            }
+            return 0;
+        }
+        if (cmd == "signoff-level" && args.size() >= 3) {
+            if (!db.signOffLevel(args[1], args[2], opt("--comment"), &err)) return fail(err);
+            std::printf("level %s signed off for %s; level now %s\n", args[2].c_str(), args[1].c_str(), db.findTrainee(args[1])->level.c_str());
+            return 0;
+        }
+        if (cmd == "override" && args.size() >= 3) {
+            if (!db.overrideLesson(args[1], args[2], opt("--reason"), &err)) return fail(err);
+            std::printf("override recorded: %s may take %s\n", args[1].c_str(), args[2].c_str());
+            return 0;
+        }
         if (cmd == "add-trainee" && args.size() >= 2) {
             Trainee t;
             if (const Trainee* e = db.findTrainee(args[1])) t = *e;
             t.id = args[1];
             t.rank = opt("--rank", t.rank); t.name = opt("--name", t.name); t.unit = opt("--unit", t.unit);
             t.course = opt("--course", t.course); t.level = opt("--level", t.level); t.notes = opt("--notes", t.notes);
-            if (!db.saveTrainee(t, &err)) { std::fprintf(stderr, "error: %s\n", err.c_str()); return 1; }
+            if (!db.saveTrainee(t, &err)) return fail(err);
             std::printf("saved %s\n", t.displayName().c_str());
         } else if (cmd == "list") {
             std::printf("%-16s %-6s %-28s %-16s %-12s %s\n", "ID", "Rank", "Name", "Unit", "Level", "Sessions (passed)");
@@ -103,7 +259,7 @@ int main(int argc, char** argv) {
             SessionRecord r = SessionRecord::fromReport(report, recording, info);
             r.traineeId = trainee; r.instructor = opt("--instructor"); r.remarks = opt("--remarks"); r.station = "imported";
             std::string id = db.addSession(r, recording, &err);
-            if (id.empty()) { std::fprintf(stderr, "error: %s\n", err.c_str()); return 1; }
+            if (id.empty()) return fail(err);
             std::printf("imported %s (score %.1f, %s)%s\n", id.c_str(), r.score, r.passed ? "PASS" : "FAIL", recording.isObject() ? " with replay" : "");
         } else if (cmd == "verify" && args.size() >= 2) {
             int bad = 0;

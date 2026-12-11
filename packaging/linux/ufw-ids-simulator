@@ -1,4 +1,4 @@
 [IDS Simulator]
 title=IDS driving simulator
-description=Instructor control and shared-drive stations (UDP 9100-9115, one port per slot) and telemetry (UDP 9200)
-ports=9100:9115/udp|9200/udp
+description=Instructor control and shared-drive stations (UDP 9100-9115, one port per slot) telemetry (UDP 9200) and the shared records server (TCP 9300)
+ports=9100:9115/udp|9200/udp|9300/tcp
