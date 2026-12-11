@@ -863,12 +863,14 @@ int main(int argc, char** argv) {
         // ---- this station's status (from the host when joined)
         bool ownFault = s.inputFaultOf(own), ownFinished = s.assessorOf(own).finished(), ownPassed = s.assessorOf(own).passed();
         double ownScore = s.assessorOf(own).score(), ownPass = s.lessonOf(own).passMark;
+        bool ownExam = !s.examOf(own).empty();   // driving test: no score or scored events on the trainee display
         if (joined) {
             const auto& st = client.slotStatus();
             if (own < static_cast<int>(st.size())) {
                 ownScore = st[static_cast<std::size_t>(own)].score; ownPass = st[static_cast<std::size_t>(own)].passMark;
                 ownFinished = st[static_cast<std::size_t>(own)].flags & 1u; ownPassed = st[static_cast<std::size_t>(own)].flags & 2u;
                 ownFault = st[static_cast<std::size_t>(own)].flags & 4u;
+                ownExam = st[static_cast<std::size_t>(own)].flags & (1u << 25);
             }
         }
 
@@ -929,11 +931,19 @@ int main(int argc, char** argv) {
             if (joined && !client.connected()) title = "NO CONNECTION TO HOST " + joinHost + " - " + title;
             DrawText(title.substr(0, 60).c_str(), px, py, 18, joined && !client.connected() ? RED : RAYWHITE);
         }
-        std::snprintf(buf, sizeof buf, "time %.1f s   score %.0f / pass %.0f   %s%s", shownTime, ownScore, ownPass,
-                      ownFinished ? (ownPassed ? "PASSED" : "NOT PASSED") : "in progress", s.paused ? "   [PAUSED]" : "");
-        DrawText(buf, px, py + 26, 18, ownFinished ? (ownPassed ? GREEN : RED) : GOLD);
-        int ly = py + 54;
-        for (auto& l : recentLog) { DrawText(l.substr(0, 64).c_str(), px, ly, 15, LIGHTGRAY); ly += 22; }
+        if (ownExam) {
+            // Test conditions: the examiner gives the result; the trainee sees neither score nor faults.
+            std::snprintf(buf, sizeof buf, "DRIVING TEST   time %.1f s   %s%s", shownTime,
+                          ownFinished ? "part complete - wait for the examiner" : "in progress", s.paused ? "   [PAUSED]" : "");
+            DrawText(buf, px, py + 26, 18, SKYBLUE);
+            DrawText("Drive as you would on the road. Your examiner will give you the result.", px, py + 54, 15, LIGHTGRAY);
+        } else {
+            std::snprintf(buf, sizeof buf, "time %.1f s   score %.0f / pass %.0f   %s%s", shownTime, ownScore, ownPass,
+                          ownFinished ? (ownPassed ? "PASSED" : "NOT PASSED") : "in progress", s.paused ? "   [PAUSED]" : "");
+            DrawText(buf, px, py + 26, 18, ownFinished ? (ownPassed ? GREEN : RED) : GOLD);
+            int ly = py + 54;
+            for (auto& l : recentLog) { DrawText(l.substr(0, 64).c_str(), px, ly, 15, LIGHTGRAY); ly += 22; }
+        }
         DrawText(veh.profile().name.substr(0, 60).c_str(), px, py + 214, 14, GRAY);
 
         if (help) {
