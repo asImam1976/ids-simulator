@@ -229,7 +229,7 @@ static void testAbujaLagosRoutes() {
             for (auto& c : d.takeCommands()) s.command(c);
             s.tickAll({d.update(*s.world.vehicles[0], World::kControlDt)}); ++ticks;   // the same call as ids_headless
         }
-        Json rep = s.assessor.report();
+        const Json rep = s.assessor.report();   // const: rep["events"][0] is ambiguous on a non-const Json under MSVC
         bool critical = false;
         for (std::size_t i = 0; i < rep["events"].size(); ++i) critical = critical || rep["events"][i]["critical"].boolean();
         CHECK(s.finished() && s.assessor.finishReason() == "completed" && rep["passed"].boolean() && !critical && rep["score"].num() >= 95,
