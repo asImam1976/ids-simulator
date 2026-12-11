@@ -74,6 +74,9 @@ public:
     // Instructor-station support (see docs/INTERFACES.md). None of these change the simulation.
     std::uint64_t generation() const { return generation_; }  // increments on every reset/load
     std::string traineeId, traineeName;         // set by the instructor; stored in the recording
+    // Driving test in progress at this station ("exam <label>"): the trainee display hides the score and the
+    // scored-event log until the examiner clears it. Never changes the simulation.
+    std::string examLabel;
 
     World world;
     Environment env;                            // time of day, rain, fog, haze, road wetness (instructor "weather ...")
@@ -95,6 +98,7 @@ public:
     const Assessor& assessorOf(int slot) const { return slot <= 0 ? assessor : extra_[static_cast<std::size_t>(slot - 1)]->assessor; }
     std::string traineeIdOf(int slot) const { return slot <= 0 ? traineeId : extra_[static_cast<std::size_t>(slot - 1)]->traineeId; }
     std::string traineeNameOf(int slot) const { return slot <= 0 ? traineeName : extra_[static_cast<std::size_t>(slot - 1)]->traineeName; }
+    std::string examOf(int slot) const { return slot <= 0 ? examLabel : extra_[static_cast<std::size_t>(slot - 1)]->exam; }
     std::string slotLabel(int slot) const;
     // Lights, wipers and speed for the conditions that a careful driver would use now (reference
     // drivers in ids_headless, ids_viewer --auto and the tests).
@@ -127,7 +131,7 @@ private:
     struct DriverSlot {
         Lesson lesson;
         Assessor assessor;
-        std::string traineeId, traineeName, label;
+        std::string traineeId, traineeName, label, exam;
         bool inputFault = false;
     };
     struct StationClient { std::string host; int port = 0; double lastSeen = 0; DriverInputs in; std::uint32_t seq = 0; bool hasInput = false; };

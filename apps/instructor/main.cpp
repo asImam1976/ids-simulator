@@ -479,6 +479,8 @@ struct App {
     Num envHour{21}, envMinute{30}, envFogM{150}, envRainPct{45};
     Num convoyKph{30}, convoyMinGap{25}, convoyMaxGap{60};
     Field penaltyReason, noteText, remarks;
+    int testSel = 0;               // driving test picked in the live view
+    Field testReason;              // reason for abandoning a test
     bool autosave = true;
     bool confirmSave = false;
 
@@ -526,6 +528,50 @@ struct App {
 
 static const char* kLevels[] = {"basic", "intermediate", "advanced", "protected"};
 
+// ----------------------------------------------------------------------------- driving tests
+
+// Station text while a test runs: the trainee display shows it in place of the score.
+static std::string examLabel(const TestDefinition& td, int part) {
+    return "DRIVING TEST: " + td.title + " - part " + std::to_string(part + 1) + " of " + std::to_string(td.parts.size());
+}
+
+// Put the station under test conditions and load the given part.
+static void loadTestPart(App& app, StationLink& link, const TestDefinition& td, int part) {
+    if (part < 0 || part >= static_cast<int>(td.parts.size())) return;
+    std::string lesson = td.parts[static_cast<std::size_t>(part)].lesson, title = td.title;
+    link.request("exam " + examLabel(td, part));
+    link.request("load " + lesson, [&app, lesson, title, part](bool ok, const Json& r) {
+        app.say(ok ? title + ": part " + std::to_string(part + 1) + " loaded (" + lesson + ")" : "Load failed: " + r.get("error", "no reply"), ok ? kAccent : kBad);
+    });
+}
+
+// After a session is saved: if it is the next part of the trainee's open test, add it, then load the
+// next part or announce the automatic result.
+static void afterSessionSaved(App& app, StationLink& link, const SessionRecord& r, const std::string& sessionId) {
+    const TestAttempt* ta = r.traineeId.empty() ? nullptr : app.db.openTestAttempt(r.traineeId);
+    if (!ta) return;
+    const TestDefinition* td = app.db.findTest(ta->testId);
+    if (!td) { app.say("Saved, but test " + ta->testId + " is not loaded on this screen", kWarn); return; }
+    std::size_t part = ta->sessions.size();
+    if (part >= td->parts.size() || td->parts[part].lesson != r.lesson) {
+        app.say("Saved as practice: the next part of the " + td->title + " is " + (part < td->parts.size() ? td->parts[part].lesson : std::string("none")), kWarn);
+        return;
+    }
+    std::string e, attempt = ta->id;
+    if (!app.db.recordTestPart(attempt, sessionId, &e)) { app.say("Saved, but not added to the test: " + e, kBad); return; }
+    const TestAttempt* na = app.db.findTestAttempt(attempt);
+    if (!na) return;
+    if (na->decided()) {
+        link.request("exam -");
+        bool pass = na->status == "passed";
+        app.say(td->title + " for " + r.traineeId + ": " + (pass ? std::string("PASS") : na->result.get("summary", "FAIL")), pass ? kGood : kBad);
+    } else {
+        int next = static_cast<int>(na->sessions.size());
+        app.say(td->title + ": part " + std::to_string(part + 1) + " recorded; loading part " + std::to_string(next + 1), kAccent);
+        loadTestPart(app, link, *td, next);
+    }
+}
+
 // ----------------------------------------------------------------------------- saving sessions
 
 static void saveStationSession(App& app, StationLink& link, StationUi& sui, bool automatic) {
@@ -536,7 +582,7 @@ static void saveStationSession(App& app, StationLink& link, StationUi& sui, bool
     app.say(std::string(automatic ? "Lesson finished: " : "") + "saving session from " + station + " ...", kAccent);
     link.request("report", [&app, &link, &sui, info, gen, instructor, remarks, station, started](bool ok, const Json& report) {
         if (!ok || !report.has("score")) { app.say("Save failed: no report from " + station, kBad); return; }
-        link.fetchRecording([&app, &sui, report, info, gen, instructor, remarks, station, started](bool ok2, const Json& rec, const std::string& err) {
+        link.fetchRecording([&app, &link, &sui, report, info, gen, instructor, remarks, station, started](bool ok2, const Json& rec, const std::string& err) {
             if (!ok2) app.say("Recording download failed (" + err + "): saving the report without replay", kWarn);
             SessionRecord r = SessionRecord::fromReport(report, ok2 ? rec : Json(), info);
             if (ok2) for (auto& e : app.db.sessions())
@@ -550,6 +596,7 @@ static void saveStationSession(App& app, StationLink& link, StationUi& sui, bool
             if (id.empty()) { app.say("Save failed: " + e, kBad); return; }
             sui.savedGeneration = gen;
             app.say("Saved " + id + (r.traineeId.empty() ? "  (no trainee assigned)" : ""), kGood);
+            afterSessionSaved(app, link, r, id);
         });
     });
 }
@@ -904,6 +951,50 @@ static void drawLive(App& app, int W, int H) {
         numbox(r4[1], app.envFogM, 0, 5000);
         if (button(r4[2], fog > 0 ? "Fog: ON" : "Fog", fog > 0 ? on : BLANK)) weather("fog " + std::to_string(fog > 0 && app.envFogM.v == static_cast<int>(fog) ? 0 : app.envFogM.v));
         if (button(r4[3], wet >= 0.5 ? "Road: wet" : wet > 0.1 ? "Road: damp" : "Road: dry", wet >= 0.5 ? on : BLANK)) weather(wet >= 0.5 ? "dry" : "wet");
+    }
+    sectionTitle(r, "DRIVING TEST");
+    {
+        Col& col = r;
+        const TestAttempt* ta = stTrainee.empty() || !app.db.findTrainee(stTrainee) ? nullptr : app.db.openTestAttempt(stTrainee);
+        const auto& tests = app.db.tests();
+        if (ta) {
+            const TestDefinition* td = app.db.findTest(ta->testId);
+            TestResult tr = app.db.gradeAttempt(*ta);
+            int n = td ? static_cast<int>(td->parts.size()) : 0;
+            T(col.x, col.y, 15, kAccent, "%s", clip(ta->testTitle + ": " + tr.summary(), 15, col.w).c_str()); col.y += 20;
+            if (td && tr.nextPart < n) {
+                T(col.x, col.y, 14, kDim, "%s", clip("Next: " + td->parts[static_cast<std::size_t>(tr.nextPart)].title + (info.get("exam", "").empty() ? "   (station not under test conditions)" : ""), 14, col.w).c_str());
+                col.y += 19;
+            }
+            auto rr = col.row(28);
+            if (button({rr.x, rr.y, 120, 28}, td && tr.nextPart < n ? TextFormat("Load part %d", tr.nextPart + 1) : "Load part", {40, 80, 130, 255}) && td && tr.nextPart < n)
+                loadTestPart(app, s, *td, tr.nextPart);
+            field({rr.x + 126, rr.y, rr.width - 126 - 86, 28}, app.testReason);
+            if (button({rr.x + rr.width - 80, rr.y, 80, 28}, "Abandon", {140, 30, 30, 255})) {
+                std::string e;
+                if (app.db.abandonTest(ta->id, app.testReason.str(), &e)) { app.testReason.set(""); s.request("exam -"); app.say("Test abandoned: no result recorded", kWarn); }
+                else app.say("Cannot abandon: " + e + (app.testReason.str().empty() ? "  (type the reason in the box first)" : ""), kBad);
+            }
+        } else if (tests.empty()) {
+            T(col.x, col.y, 14, kDim, "No tests in data/tests"); col.y += 19;
+        } else {
+            app.testSel = std::max(0, std::min(app.testSel, static_cast<int>(tests.size()) - 1));
+            const TestDefinition& td = tests[static_cast<std::size_t>(app.testSel)];
+            auto rr = col.row(28);
+            if (button({rr.x, rr.y, 28, 28}, "<")) app.testSel = (app.testSel + static_cast<int>(tests.size()) - 1) % static_cast<int>(tests.size());
+            T(rr.x + 36, rr.y + 6, 15, kText, "%s", clip(td.title + "  (" + std::to_string(td.parts.size()) + " parts)", 15, rr.width - 36 - 150).c_str());
+            if (button({rr.x + rr.width - 144, rr.y, 28, 28}, ">")) app.testSel = (app.testSel + 1) % static_cast<int>(tests.size());
+            std::string why;
+            bool ok = !stTrainee.empty() && app.db.testEligible(stTrainee, td.id, &why);
+            if (button({rr.x + rr.width - 110, rr.y, 110, 28}, "Start test", ok ? Color{40, 110, 60, 255} : BLANK)) {
+                std::string e, id;
+                if (stTrainee.empty()) app.say("Assign a trainee to the station first", kWarn);
+                else if ((id = app.db.startTest(stTrainee, td.id, s.label(), &e)).empty()) app.say("Cannot start: " + e, kBad);
+                else { app.say("Started " + td.title + " for " + stTrainee + " (" + id + ")", kGood); loadTestPart(app, s, td, 0); }
+            }
+            T(col.x, col.y, 14, ok ? kGood : kDim, "%s", clip(stTrainee.empty() ? std::string("Assign a trainee to run a test") : ok ? "May be taken now" + std::string(td.placeholder() ? " (criteria not yet confirmed by the Army)" : "") : "Not now: " + why, 14, col.w).c_str());
+            col.y += 19;
+        }
     }
     sectionTitle(r, "EVENT LOG");
     {
@@ -1558,7 +1649,7 @@ static std::string exportBase(App& app, const std::string& name) {
 
 static void drawDashboard(App& app, Col r, int H) {
     ReportFilter f = reportFilter(app);
-    std::string key = app.repTrainee + "|" + f.from + "|" + f.to + "|" + std::to_string(app.db.sessions().size());
+    std::string key = app.repTrainee + "|" + f.from + "|" + f.to + "|" + std::to_string(app.db.sessions().size()) + "|" + std::to_string(app.db.testAttempts().size());
     double now = GetTime();
     if (key != app.dashKey || now - app.dashAt > 3) { app.dash = buildTraineeDashboard(app.db, app.repTrainee, f); app.dashKey = key; app.dashAt = now; }
     const TraineeDashboard& d = app.dash;
@@ -1608,6 +1699,20 @@ static void drawDashboard(App& app, Col r, int H) {
         if (d.awaitingSignoff) T(b.x, b.y, 15, kWarn, "%d lesson(s) awaiting chief instructor sign-off", d.awaitingSignoff);
         b.y += 22;
         T(b.x, b.y, 14, kDim, "%.1f h and %.1f km in the simulator, %d critical errors, %d fault events", d.hours, d.km, d.criticalErrors, d.faultEvents);
+        b.y += 22;
+    }
+    sectionTitle(b, "DRIVING TESTS");
+    if (d.tests.empty()) { T(b.x, b.y, 15, kDim, "No driving test taken"); b.y += 22; }
+    for (std::size_t i = 0; i < d.tests.size() && i < 3; ++i) {
+        const TestLine& tl = d.tests[i];
+        Color col = tl.status == "passed" ? kGood : tl.status == "failed" ? kBad : kWarn;
+        T(b.x, b.y, 15, col, "%s", clip(ddmm(tl.date) + "  " + tl.title + ": " + tl.summary, 15, b.w - 110).c_str());
+        if (button({b.x + b.w - 100, b.y - 4, 100, 24}, "Result PDF")) {
+            std::string p = exportBase(app, d.traineeId + "_" + tl.testId) + ".pdf";
+            bool ok = app.db.exportTestPdf(tl.attemptId, p);
+            app.say(ok ? "Wrote " + p : "Export failed", ok ? kGood : kBad);
+        }
+        b.y += 26;
     }
 }
 
@@ -1972,6 +2077,7 @@ int main(int argc, char** argv) {
     {
         std::vector<std::string> problems;
         app.db.loadSyllabi(gDataDir, &problems);
+        app.db.loadTests(gDataDir, &problems);
         for (auto& p : problems) std::fprintf(stderr, "syllabus problem: %s\n", p.c_str());
     }
     app.loginUser.set(loginUser);

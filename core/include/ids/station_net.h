@@ -87,7 +87,7 @@ struct VehicleStatePacketHeader {
                                  // 6 low air, 7 ABS fault, 8 oil warning, 9 overheat, 10 handbrake, 11 seatbelt,
                                  // 12 indicator L, 13 indicator R, 14 hazard,
                                  // 15 trailer coupled, 16 trailer lines connected, 17 trailer parking brake, 18 trailer dropped
-                                 // 19 headlights, 20 high beam, 21 fog lights, 22-23 wipers, 24 horn
+                                 // 19 headlights, 20 high beam, 21 fog lights, 22-23 wipers, 24 horn, 25 driving test (hide score)
     float score, passMark, payloadKg, airPressureBar;
     char autoMode;
     std::uint8_t surface;
