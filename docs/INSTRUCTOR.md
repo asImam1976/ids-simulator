@@ -102,6 +102,7 @@ records/
   audit.jsonl                   one line per log-in, session saved, sign-off, override and account change
   sessions/<session id>.json    one per assessed session: report, events, metrics, notes, remarks, instructor, station
   replays/<session id>.json     the replay recording for that session
+  tests/<attempt id>.json       one per driving test attempt: parts driven, examiner, frozen result (docs/DRIVING_TEST.md)
   exports/                      PDF, HTML and CSV exports
 ```
 
@@ -122,7 +123,7 @@ Once accounts exist, every command that changes the records needs `--user NAME`;
 
 ## 6. Protocol additions
 
-The instructor station uses the existing UDP command set (docs/INTERFACES.md §1) plus these commands, which never change the running simulation: `info`, `lessons`, `load <lesson id>`, `trainee <service no> [name]`, `log <from>`, `fetch_recording <offset>`, and `subscribe` / `unsubscribe <port>`. A recording is downloaded in 8 KB chunks over the same UDP port, with retries, so no shared folder is needed between PCs. They are documented in INTERFACES.md §1.1.
+The instructor station uses the existing UDP command set (docs/INTERFACES.md §1) plus these commands, which never change the running simulation: `info`, `lessons`, `load <lesson id>`, `trainee <service no> [name]`, `exam <text>` (driving test conditions, docs/DRIVING_TEST.md), `log <from>`, `fetch_recording <offset>`, and `subscribe` / `unsubscribe <port>`. A recording is downloaded in 8 KB chunks over the same UDP port, with retries, so no shared folder is needed between PCs. They are documented in INTERFACES.md §1.1.
 
 ## 7. Log-ins and roles
 

@@ -119,7 +119,7 @@ can be demonstrated and are covered by the tests (`ids_blackout_tests`, 43 check
 The blackout switch and the night-vision device are driver inputs: they are recorded (`"bo"`, `"nvg"`,
 written only when used, so older recordings are unchanged) and a replay reproduces the same score and
 state hash. Joined driver stations send them in the input packet (`IDSI` byte 37, which was
-padding), the host sends every vehicle's in its vehicle packet (`IDSB` flag bits 25 and 26), and the
+padding), the host sends every vehicle's in its vehicle packet (`IDSB` flag bits 26 and 27), and the
 moonlight travels in the world snapshot (`IDSW`, the former padding byte). Packet sizes are
 unchanged, and older stations simply send zeros.
 

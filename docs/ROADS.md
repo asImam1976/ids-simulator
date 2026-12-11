@@ -53,6 +53,30 @@ The reference driver passes the first two with no penalties (this is checked by 
 
 ![Kaduna route 1 in the viewer](images/kaduna_route.png)
 
+## Shipped Abuja and Lagos routes
+
+Both maps are built from real OpenStreetMap exports that the training team downloaded from openstreetmap.org (about 1 km square each, plus the full length of every road that crosses the box). Elevation comes from SRTM 1 arc-second tiles (AWS Terrain Tiles), averaged over 150 m as for Kaduna.
+
+**Abuja, Wuse 2** (`data/maps/abuja_wuse2.json`, source `data/maps/osm/abuja_wuse2.osm`, bounds 9.0760–9.0850 N, 7.4660–7.4760 E). Aminu Kano Crescent (dual carriageway), Ahmadu Bello Way and Kashim Ibrahim Way (dual carriageways), and the Wuse 2 side streets: Monrovia, Embu, Dar es Salaam, Oda, Agadez and Alexandria. It includes 7 traffic-signal groups. Roads range from 463 m to 506 m above sea level.
+
+**Lagos, Ikeja** (`data/maps/lagos_ikeja_allen.json`, source `data/maps/osm/lagos_ikeja_allen.osm`, bounds 6.5960–6.6050 N, 3.3500–3.3600 E). Allen Avenue and Toyin Street (both dual carriageways), the Allen roundabout signals, and the residential streets of Ikeja east of Allen Avenue. Roads range from 8 m to 40 m above sea level.
+
+| Lesson | Route | Vehicle |
+|---|---|---|
+| `route_abuja_aminu_kano` | Aminu Kano Crescent north-east, then right into Monrovia Street. About 910 m. | Hilux |
+| `route_abuja_embu_oda` | Embu Street onto Aminu Kano Crescent, across Ahmadu Bello Way, then Dar es Salaam Street to Oda Crescent. About 990 m with several junction turns. | Hiace |
+| `route_abuja_ahmadu_bello_south` | Ahmadu Bello Way south-east through the Kashim Ibrahim Way junction (80 km/h). About 1.0 km. | TATA LPT 1618 |
+| `route_lagos_adeboye_solanke` | Allen Avenue, then right into Adeboye Solanke Avenue and Dotun JolaOsho Close. About 720 m. | Hilux |
+| `route_lagos_toyin_allen` | Toyin Street east, through the Allen roundabout signals, then the full length of Allen Avenue north-west. About 2.0 km. | Hiace |
+| `route_lagos_allen_ogundana` | Allen Avenue north-west, then right into Ogundana Street. About 990 m. | Coaster |
+
+The reference driver passes all six with `ids_headless --auto` (scores 97 to 100). `ids_roadnet_tests` checks five of them. Speed limits come from the defaults table because these OSM ways have no `maxspeed` tags, so the dual carriageways are 80 km/h and the side streets 50 km/h. Confirm them before you use these routes for assessment.
+
+Known limits of these maps:
+* In Abuja, the west end of Aminu Kano Crescent, where its south-west carriageway meets Ahmadu Bello Way, makes the reference driver leave its lane. No shipped route uses that turn.
+* Turns across the median of Allen Avenue are only possible where OSM joins the side street to both carriageways.
+* The SRTM tiles used (`N09E007.hgt`, `N06E003.hgt`) are not in the repository, because the heights are already stored in the maps. To re-import or edit these maps in the Road Studio with heights, download the tile from `https://elevation-tiles-prod.s3.amazonaws.com/skadi/N09/N09E007.hgt.gz` (or `N06/N06E003`), unzip it and put it in `data/elevation/`.
+
 ## Quick start
 
 ```bash

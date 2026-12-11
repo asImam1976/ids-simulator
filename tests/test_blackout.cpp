@@ -91,7 +91,7 @@ static void testInputsAndProtocol() {
     CHECK(hdr.moon == 128, "snapshot carries the moonlight (%d)", hdr.moon);
     std::string veh = encodeVehicleState(host, 0, 1);
     VehicleStatePacketHeader vh; std::memcpy(&vh, veh.data(), sizeof vh);
-    CHECK(((vh.flags >> 25) & 1u) && ((vh.flags >> 26) & 1u) && !((vh.flags >> 19) & 1u), "IDSB: blackout and NVG on, headlights off");
+    CHECK(((vh.flags >> 26) & 1u) && ((vh.flags >> 27) & 1u) && !((vh.flags >> 19) & 1u), "IDSB: blackout and NVG on, headlights off");
 }
 
 static void testSeeingDistance() {

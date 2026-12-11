@@ -116,6 +116,7 @@ Json SessionRecord::toJson() const {
     Json so = Json::object();
     so["status"] = signoff; so["by"] = signoffBy; so["by_name"] = signoffName; so["at"] = signoffAt; so["comment"] = signoffComment;
     j["signoff"] = so;
+    if (!testAttempt.empty()) j["test_attempt"] = testAttempt;
     return j;
 }
 
@@ -138,6 +139,7 @@ SessionRecord SessionRecord::fromJson(const Json& j) {
     const Json& so = j["signoff"];
     r.signoff = so.get("status", ""); r.signoffBy = so.get("by", ""); r.signoffName = so.get("by_name", "");
     r.signoffAt = so.get("at", ""); r.signoffComment = so.get("comment", "");
+    r.testAttempt = j.get("test_attempt", "");
     return r;
 }
 
@@ -250,11 +252,12 @@ bool RecordsDb::isServerUrl(const std::string& s) { return s.rfind("ids://", 0) 
 
 bool RecordsDb::open(const std::string& dir, std::string* error) {
     dir_ = dir; trainees_.clear(); sessions_.clear(); users_.clear(); actor_.clear(); closeRemote();
-    traineeRev_.clear(); sessionRev_.clear();
+    traineeRev_.clear(); sessionRev_.clear(); attempts_.clear(); attemptRev_.clear();
     if (isServerUrl(dir)) return openRemote(dir, error);
     std::error_code ec;
     fs::create_directories(fs::path(dir) / "sessions", ec);
     fs::create_directories(fs::path(dir) / "replays", ec);
+    fs::create_directories(fs::path(dir) / "tests", ec);
     if (!fs::is_directory(fs::path(dir) / "sessions")) { if (error) *error = "cannot create records folder " + dir; return false; }
     try {
         fs::path tp = fs::path(dir) / "trainees.json";
@@ -273,6 +276,14 @@ bool RecordsDb::open(const std::string& dir, std::string* error) {
         std::sort(files.begin(), files.end());
         for (auto& f : files) {
             try { sessions_.push_back(SessionRecord::fromJson(Json::loadFile(f.string()))); }
+            catch (const std::exception& ex) { std::fprintf(stderr, "records: skipping %s: %s\n", f.string().c_str(), ex.what()); }
+        }
+        files.clear();
+        for (auto& e : fs::directory_iterator(fs::path(dir) / "tests", ec))
+            if (e.path().extension() == ".json") files.push_back(e.path());
+        std::sort(files.begin(), files.end());
+        for (auto& f : files) {
+            try { attempts_.push_back(TestAttempt::fromJson(Json::loadFile(f.string()))); }
             catch (const std::exception& ex) { std::fprintf(stderr, "records: skipping %s: %s\n", f.string().c_str(), ex.what()); }
         }
     } catch (const std::exception& ex) {
@@ -551,6 +562,7 @@ std::string RecordsDb::addSession(SessionRecord rec, const Json& recording, std:
     rec.instructorId = actor_;
     if (rec.instructor.empty()) if (const UserAccount* u = currentUser()) rec.instructor = u->displayName();
     rec.signoff.clear(); rec.signoffBy.clear(); rec.signoffName.clear(); rec.signoffAt.clear(); rec.signoffComment.clear();
+    rec.testAttempt.clear();   // set only by recordTestPart
     if (rec.id.empty() || findSession(rec.id) || rec.id.find_first_of("/\\.") != std::string::npos) {
         std::string stamp;
         for (char c : rec.savedAt) if (std::isdigit(static_cast<unsigned char>(c))) stamp += c;
@@ -584,6 +596,7 @@ bool RecordsDb::updateSession(const SessionRecord& rec, std::string* error) {
         // fields nobody may change through an update
         n.signoff = s.signoff; n.signoffBy = s.signoffBy; n.signoffName = s.signoffName; n.signoffAt = s.signoffAt; n.signoffComment = s.signoffComment;
         n.instructorId = s.instructorId; n.replayFile = s.replayFile; n.stateHash = s.stateHash; n.savedAt = s.savedAt;
+        n.testAttempt = s.testAttempt;
         SessionRecord onlyVerified = s; onlyVerified.verified = n.verified;
         bool verifyOnly = onlyVerified.toJson().dump() == n.toJson().dump();
         if (!verifyOnly) {
@@ -655,6 +668,10 @@ bool RecordsDb::signOffLevel(const std::string& traineeId, const std::string& le
         if (error) *error = !L.unlocked ? "level " + L.title + " is not unlocked" : L.credited ? "level " + L.title + " was credited on entry" : "not complete: " + missing;
         return false;
     }
+    for (auto& td : tests_) {
+        if (!td.requiredForSignoff || td.level != levelId || (!td.syllabus.empty() && td.syllabus != syl->id)) continue;
+        if (!testPassed(traineeId, td.id)) { if (error) *error = "the trainee must pass the " + td.title + " first"; return false; }
+    }
     Trainee n = *t;
     Json so = Json::object();
     so["level"] = levelId; so["by"] = me->username; so["by_name"] = me->displayName(); so["at"] = nowLocal(); so["comment"] = comment;
@@ -717,23 +734,27 @@ TraineeProgress RecordsDb::syllabusProgress(const std::string& traineeId) const 
     if (!t) return {};
     const Syllabus* syl = syllabusFor(*t);
     if (!syl) return {};
-    return evaluateSyllabus(*syl, *t, sessionsFor(traineeId));
+    // Driving test parts are graded by the test, not counted as lesson passes.
+    std::vector<const SessionRecord*> lessonSessions;
+    for (auto* s : sessionsFor(traineeId)) if (s->testAttempt.empty()) lessonSessions.push_back(s);
+    return evaluateSyllabus(*syl, *t, lessonSessions);
 }
 
 std::vector<const SessionRecord*> RecordsDb::awaitingSignoff() const {
     std::vector<const SessionRecord*> out;
-    for (auto* s : sessionsFor("")) if (s->signoff.empty() && s->finished && s->passed) out.push_back(s);
+    for (auto* s : sessionsFor("")) if (s->signoff.empty() && s->finished && s->passed && s->testAttempt.empty()) out.push_back(s);
     return out;
 }
 
 Json RecordsDb::changesSince(std::uint64_t since) const {
     Json j = Json::object();
     j["rev"] = static_cast<double>(rev_);
-    Json tr = Json::array(), se = Json::array(), us = Json::array();
+    Json tr = Json::array(), se = Json::array(), us = Json::array(), ta = Json::array();
     for (auto& t : trainees_) { auto it = traineeRev_.find(t.id); if (since == 0 || (it != traineeRev_.end() && it->second > since)) tr.push(t.toJson()); }
     for (auto& s : sessions_) { auto it = sessionRev_.find(s.id); if (since == 0 || (it != sessionRev_.end() && it->second > since)) se.push(s.toJson()); }
+    for (auto& a : attempts_) { auto it = attemptRev_.find(a.id); if (since == 0 || (it != attemptRev_.end() && it->second > since)) ta.push(a.toJson()); }
     for (auto& u : users_) us.push(u.toJson(false));
-    j["trainees"] = tr; j["sessions"] = se; j["users"] = us;
+    j["trainees"] = tr; j["sessions"] = se; j["users"] = us; j["tests"] = ta;
     j["full"] = since == 0;
     return j;
 }
@@ -1049,6 +1070,279 @@ bool RecordsDb::exportPdf(const std::string& traineeId, const std::string& path)
     d.need(90); d.y += 50;
     double cw = (PdfWriter::kWidth - 2 * d.margin) / 3;
     const char* sig[] = {"Instructor signature / date", "Trainee signature / date", "Chief instructor"};
+    for (int i = 0; i < 3; ++i) {
+        d.w.line(d.margin + i * cw, d.y, d.margin + i * cw + cw - 20, d.y, 0.6);
+        d.w.text(d.margin + i * cw, d.y + 11, 8, sig[i]);
+    }
+    d.y += 24;
+    d.para(kDisclaimer, 7.5, false, 0.4, 0.4, 0.4);
+    return d.w.save(path);
+}
+
+// ------------------------------------------------------------------ driving tests
+
+void RecordsDb::loadTests(const std::string& dataDir, std::vector<std::string>* problems) {
+    tests_ = TestDefinition::loadFolder((fs::path(dataDir) / "tests").string(), problems);
+    for (auto& td : tests_)   // display titles from the lesson files; report parts whose lesson is missing
+        for (auto& p : td.parts) {
+            fs::path lp = fs::path(dataDir) / "lessons" / (p.lesson + ".json");
+            if (!fs::exists(lp)) { if (problems) problems->push_back("test " + td.id + ": lesson " + p.lesson + " not found"); continue; }
+            if (p.title.empty()) { try { p.title = Json::loadFile(lp.string()).get("title", ""); } catch (const std::exception&) {} }
+        }
+}
+
+const TestDefinition* RecordsDb::findTest(const std::string& id) const {
+    for (auto& t : tests_) if (t.id == id) return &t;
+    return nullptr;
+}
+
+std::vector<const TestAttempt*> RecordsDb::testAttemptsFor(const std::string& traineeId) const {
+    std::vector<const TestAttempt*> out;
+    for (auto it = attempts_.rbegin(); it != attempts_.rend(); ++it)
+        if (traineeId.empty() || it->traineeId == traineeId) out.push_back(&*it);
+    return out;
+}
+
+const TestAttempt* RecordsDb::findTestAttempt(const std::string& id) const {
+    for (auto& a : attempts_) if (a.id == id) return &a;
+    return nullptr;
+}
+
+const TestAttempt* RecordsDb::openTestAttempt(const std::string& traineeId) const {
+    for (auto& a : attempts_) if (a.traineeId == traineeId && a.open()) return &a;
+    return nullptr;
+}
+
+bool RecordsDb::testPassed(const std::string& traineeId, const std::string& testId) const {
+    for (auto& a : attempts_) if (a.traineeId == traineeId && a.testId == testId && a.status == "passed") return true;
+    return false;
+}
+
+bool RecordsDb::testEligible(const std::string& traineeId, const std::string& testId, std::string* why) const {
+    const Trainee* t = findTrainee(traineeId);
+    if (!t) { if (why) *why = "no such trainee " + traineeId; return false; }
+    const TestDefinition* td = findTest(testId);
+    if (!td) { if (why) *why = "no such test " + testId; return false; }
+    return ids::testEligible(*td, *t, syllabusProgress(traineeId), testAttemptsFor(traineeId), nowLocal(), why);
+}
+
+TestResult RecordsDb::gradeAttempt(const TestAttempt& a) const {
+    const TestDefinition* td = findTest(a.testId);
+    if (!td) { TestResult r; r.reasons.push_back("test definition " + a.testId + " is not loaded"); return r; }
+    std::vector<const SessionRecord*> ss;
+    for (auto& id : a.sessions) if (const SessionRecord* s = findSession(id)) ss.push_back(s);
+    return gradeTest(*td, a.sessions, ss);
+}
+
+bool RecordsDb::writeAttempt(const TestAttempt& a, std::string* error) {
+    return atomicWrite((fs::path(dir_) / "tests" / (a.id + ".json")).string(), a.toJson().dump(2), error);
+}
+
+std::string RecordsDb::startTest(const std::string& traineeId, const std::string& testId, const std::string& station, std::string* error) {
+    if (isRemote()) {
+        Json req = Json::object(); req["op"] = "start_test"; req["trainee"] = traineeId; req["test"] = testId; req["station"] = station;
+        Json rep;
+        if (!remoteCall(req, &rep, error)) return "";
+        sync(nullptr);
+        return rep.get("id", "");
+    }
+    if (!require(Perm::RunSessions, error)) return "";
+    std::string why;
+    if (!testEligible(traineeId, testId, &why)) { if (error) *error = "not eligible: " + why; return ""; }
+    const TestDefinition* td = findTest(testId);
+    if (td->criteria.independentExaminer && !actor_.empty())
+        for (auto& s : sessions_)
+            if (s.traineeId == traineeId && s.testAttempt.empty() && s.instructorId == actor_) {
+                if (error) *error = "the test needs an independent examiner: you have instructed this trainee (session " + s.id + ")";
+                return "";
+            }
+    TestAttempt a;
+    a.testId = td->id; a.testTitle = td->title; a.traineeId = traineeId; a.station = station;
+    a.startedAt = nowLocal(); a.examinerId = actor_;
+    if (const UserAccount* u = currentUser()) a.examiner = u->displayName();
+    std::string stamp;
+    for (char c : a.startedAt) if (std::isdigit(static_cast<unsigned char>(c))) stamp += c;
+    if (stamp.size() >= 14) stamp = stamp.substr(0, 8) + "_" + stamp.substr(8, 6);
+    std::string base = stamp + "_" + safeToken(traineeId) + "_" + safeToken(td->id);
+    a.id = base;
+    for (int n = 2; findTestAttempt(a.id); ++n) a.id = base + "_" + std::to_string(n);
+    a.result = gradeAttempt(a).toJson();
+    if (!writeAttempt(a, error)) return "";
+    attempts_.push_back(a);
+    std::stable_sort(attempts_.begin(), attempts_.end(), [](const TestAttempt& x, const TestAttempt& y) { return x.id < y.id; });
+    touchAttempt(a.id);
+    audit("start_test", a.id, traineeId + " " + td->id);
+    return a.id;
+}
+
+bool RecordsDb::recordTestPart(const std::string& attemptId, const std::string& sessionId, std::string* error) {
+    if (isRemote()) {
+        Json req = Json::object(); req["op"] = "test_part"; req["id"] = attemptId; req["session"] = sessionId;
+        return remoteCall(req, nullptr, error) && sync(error);
+    }
+    if (!require(Perm::RunSessions, error)) return false;
+    auto it = std::find_if(attempts_.begin(), attempts_.end(), [&](const TestAttempt& a) { return a.id == attemptId; });
+    if (it == attempts_.end()) { if (error) *error = "no such test attempt " + attemptId; return false; }
+    if (!it->open()) { if (error) *error = "test attempt " + attemptId + " is already " + it->status; return false; }
+    const TestDefinition* td = findTest(it->testId);
+    if (!td) { if (error) *error = "test definition " + it->testId + " is not loaded"; return false; }
+    auto sit = std::find_if(sessions_.begin(), sessions_.end(), [&](const SessionRecord& s) { return s.id == sessionId; });
+    if (sit == sessions_.end()) { if (error) *error = "no such session " + sessionId; return false; }
+    if (sit->traineeId != it->traineeId) { if (error) *error = "session " + sessionId + " belongs to another trainee"; return false; }
+    if (!sit->testAttempt.empty()) { if (error) *error = "session " + sessionId + " is already part of test " + sit->testAttempt; return false; }
+    if (sit->startedAt < it->startedAt) { if (error) *error = "session " + sessionId + " was driven before the test started"; return false; }
+    std::size_t part = it->sessions.size();
+    if (part >= td->parts.size()) { if (error) *error = "all parts of the test are already driven"; return false; }
+    if (sit->lesson != td->parts[part].lesson) {
+        if (error) *error = "part " + std::to_string(part + 1) + " of the test is " + td->parts[part].lesson + ", not " + sit->lesson;
+        return false;
+    }
+    TestAttempt n = *it;
+    n.sessions.push_back(sessionId);
+    TestResult r = gradeAttempt(n);
+    n.result = r.toJson();
+    if (r.decided) { n.status = r.passed ? "passed" : "failed"; n.finishedAt = nowLocal(); }
+    SessionRecord sn = *sit;
+    sn.testAttempt = n.id;
+    if (!writeSession(sn, error)) return false;
+    *sit = sn;
+    touchSession(sn.id);
+    if (!writeAttempt(n, error)) return false;
+    *it = n;
+    touchAttempt(n.id);
+    audit("test_part", n.id, sessionId + " part " + std::to_string(part + 1) + (r.decided ? std::string(" -> ") + (r.passed ? "PASS" : "FAIL") : ""));
+    return true;
+}
+
+bool RecordsDb::abandonTest(const std::string& attemptId, const std::string& reason, std::string* error) {
+    if (isRemote()) {
+        Json req = Json::object(); req["op"] = "abandon_test"; req["id"] = attemptId; req["reason"] = reason;
+        return remoteCall(req, nullptr, error) && sync(error);
+    }
+    if (!require(Perm::RunSessions, error)) return false;
+    auto it = std::find_if(attempts_.begin(), attempts_.end(), [&](const TestAttempt& a) { return a.id == attemptId; });
+    if (it == attempts_.end()) { if (error) *error = "no such test attempt " + attemptId; return false; }
+    if (!it->open()) { if (error) *error = "test attempt " + attemptId + " is already " + it->status; return false; }
+    if (reason.empty()) { if (error) *error = "give a reason for abandoning the test"; return false; }
+    if (!it->examinerId.empty() && it->examinerId != actor_ && !can(Perm::SignOffSessions)) {
+        if (error) *error = "only the examiner who started this test, or a chief instructor, may abandon it";
+        return false;
+    }
+    // A test that can only end in FAIL is graded, not abandoned.
+    TestResult r = gradeAttempt(*it);
+    if (!r.reasons.empty()) { if (error) *error = "the test has already been failed (" + r.reasons.front() + ") and cannot be abandoned"; return false; }
+    TestAttempt n = *it;
+    n.status = "abandoned"; n.abandonReason = reason; n.finishedAt = nowLocal();
+    n.result = r.toJson();
+    if (!writeAttempt(n, error)) return false;
+    *it = n;
+    touchAttempt(n.id);
+    audit("abandon_test", n.id, reason);
+    return true;
+}
+
+bool RecordsDb::exportTestsCsv(const std::string& path, const std::string& traineeId) const {
+    std::ofstream o(path, std::ios::binary);
+    if (!o) return false;
+    o << "attempt_id,test,test_title,trainee_id,rank,name,course,started_at,finished_at,status,parts_driven,parts_total,"
+         "critical,serious,minor,average_score,reasons,examiner,station,sessions,abandon_reason\n";
+    for (auto& a : attempts_) {
+        if (!traineeId.empty() && a.traineeId != traineeId) continue;
+        const Trainee* t = findTrainee(a.traineeId);
+        const Json& r = a.result;
+        std::string reasons, ss;
+        for (auto& x : r["reasons"].items()) reasons += (reasons.empty() ? "" : "; ") + x.str();
+        for (auto& x : a.sessions) ss += (ss.empty() ? "" : " ") + x;
+        o << csvField(a.id) << ',' << csvField(a.testId) << ',' << csvField(a.testTitle) << ',' << csvField(a.traineeId) << ','
+          << csvField(t ? t->rank : "") << ',' << csvField(t ? t->name : "") << ',' << csvField(t ? t->course : "") << ','
+          << csvField(a.startedAt) << ',' << csvField(a.finishedAt) << ',' << (a.status == "passed" ? "PASS" : a.status == "failed" ? "FAIL" : a.status) << ','
+          << a.sessions.size() << ',' << r["parts"].size() << ','
+          << r.get("critical", 0.0) << ',' << r.get("serious", 0.0) << ',' << r.get("minor", 0.0) << ',' << fmt("%.1f", r.get("average_score", 0.0)) << ','
+          << csvField(reasons) << ',' << csvField(a.examiner) << ',' << csvField(a.station) << ',' << csvField(ss) << ',' << csvField(a.abandonReason) << '\n';
+    }
+    return static_cast<bool>(o);
+}
+
+bool RecordsDb::exportTestPdf(const std::string& attemptId, const std::string& path) const {
+    const TestAttempt* a = findTestAttempt(attemptId);
+    if (!a) return false;
+    const Trainee* t = findTrainee(a->traineeId);
+    const TestDefinition* td = findTest(a->testId);
+    TestResult r = gradeAttempt(*a);
+    const Json& stored = a->result;
+    PdfDoc d;
+    d.footer = "IDS driving test result " + a->id + "  |  generated " + nowLocal();
+    d.start();
+    d.w.text(d.margin, d.y + 16, 16, "Indigenous Driving Simulator", true, 0.12, 0.16, 0.35);
+    d.y += 22;
+    d.w.text(d.margin, d.y + 12, 12, "Driving test result: " + (a->testTitle.empty() ? a->testId : a->testTitle), false, 0.2, 0.2, 0.2);
+    d.y += 26;
+
+    // the result banner
+    bool pass = a->status == "passed", fail = a->status == "failed";
+    std::string banner = pass ? "PASS" : fail ? "FAIL" : a->status == "abandoned" ? "ABANDONED (no result)" : "IN PROGRESS (no result yet)";
+    double br = pass ? 0.86 : fail ? 0.98 : 0.93, bg = pass ? 0.95 : fail ? 0.87 : 0.93, bb = pass ? 0.88 : fail ? 0.85 : 0.93;
+    d.w.box(d.margin, d.y, PdfWriter::kWidth - 2 * d.margin, 34, br, bg, bb);
+    d.w.text(d.margin + 12, d.y + 23, 18, banner, true, pass ? 0.0 : fail ? 0.65 : 0.3, pass ? 0.42 : fail ? 0.0 : 0.3, pass ? 0.18 : 0.0);
+    d.y += 44;
+
+    d.heading("Candidate and test");
+    d.table({0.2, 0.3, 0.2, 0.3}, {"Service number", a->traineeId, "Rank", t ? t->rank : ""},
+            {{"Name", t ? t->name : "", "Unit", t ? t->unit : ""},
+             {"Course", t ? t->course : "", "Test", a->testId},
+             {"Started", a->startedAt.substr(0, 16), "Finished", a->finishedAt.substr(0, 16)},
+             {"Examiner", a->examiner, "Station", a->station}});
+
+    d.heading("Result by part");
+    std::vector<std::vector<std::string>> rows;
+    const Json& parts = stored["parts"];
+    for (auto& p : parts.items())
+        rows.push_back({p.get("title", ""), p.getBool("driven", false) ? fmt("%.1f", p.get("score", 0.0)) + "/" + fmt("%.0f", p.get("required", 0.0)) : "-",
+                        p.getBool("driven", false) ? fmt("%.0f", p.get("critical", 0.0)) : "", p.getBool("driven", false) ? fmt("%.0f", p.get("serious", 0.0)) : "",
+                        p.getBool("driven", false) ? fmt("%.0f", p.get("minor", 0.0)) : "",
+                        !p.getBool("driven", false) ? (fail ? "not driven (stopped)" : "not driven") : p.getBool("passed", false) ? "PASS" : "FAIL"});
+    d.table({0.42, 0.14, 0.1, 0.1, 0.1, 0.14}, {"Part", "Score", "Critical", "Serious", "Minor", "Part result"}, rows, 5);
+    d.para("Totals: " + fmt("%.0f", stored.get("critical", 0.0)) + " critical, " + fmt("%.0f", stored.get("serious", 0.0)) + " serious, " +
+           fmt("%.0f", stored.get("minor", 0.0)) + " minor faults; average score " + fmt("%.1f", stored.get("average_score", 0.0)) + ".", 9.5, true);
+    if (fail) {
+        d.heading("Why the test was failed");
+        for (auto& x : stored["reasons"].items()) d.para("- " + x.str(), 9.5, false, 0.6, 0.0, 0.0);
+    }
+    if (a->status == "abandoned") d.para("Abandoned: " + a->abandonReason, 9.5, true);
+    if (stored.get("summary", "") != r.summary() && td)
+        d.para("Note: a re-grade with the test definition loaded now gives \"" + r.summary() + "\". The result above is the one recorded when the test ended.", 8.5, false, 0.5, 0.3, 0.0);
+
+    if (td) {
+        d.heading("Pass criteria");
+        const TestCriteria& c = td->criteria;
+        d.para("Each part: " + std::string(c.minPartScore >= 0 ? "score at least " + fmt("%.0f", c.minPartScore) : "the lesson's own pass mark") +
+               ", no more than " + std::to_string(c.maxCritical) + " critical errors in the whole test. Whole test: at most " + std::to_string(c.maxSerious) +
+               " serious faults (an event costing " + fmt("%.0f", c.seriousPenalty) + " points or more) and at most " + std::to_string(c.maxMinor) + " minor faults" +
+               (c.minAverageScore >= 0 ? ", average score at least " + fmt("%.0f", c.minAverageScore) : std::string()) + ".", 9);
+        if (!td->criteriaSource.empty()) d.para("Basis: " + td->criteriaSource, 8.5);
+        if (!td->criteriaStatus.empty()) d.para(td->criteriaStatus, 8.5, true, td->placeholder() ? 0.6 : 0.0, td->placeholder() ? 0.35 : 0.42, 0.0);
+    }
+
+    d.heading("Faults recorded");
+    for (std::size_t i = 0; i < a->sessions.size(); ++i) {
+        const SessionRecord* s = findSession(a->sessions[i]);
+        if (!s) continue;
+        rows.clear();
+        double sp = td ? td->criteria.seriousPenalty : 15;
+        for (auto& e : s->events.items()) {
+            double pen = e.get("penalty", 0.0);
+            bool crit = e.getBool("critical", false);
+            if (!crit && pen <= 0) continue;
+            rows.push_back({fmt("%.1f", e.get("t", 0.0)), e.get("rule", ""), e.get("message", ""), crit ? "CRITICAL" : pen >= sp ? "serious" : "minor"});
+        }
+        d.para("Part " + std::to_string(i + 1) + ": " + (s->lessonTitle.empty() ? s->lesson : s->lessonTitle) + "  (session " + s->id + ")", 9.5, true);
+        if (!rows.empty()) d.table({0.1, 0.2, 0.55, 0.15}, {"Time (s)", "Rule", "Event", "Class"}, rows);
+        else d.para("No faults.", 9);
+    }
+
+    d.need(90); d.y += 50;
+    double cw = (PdfWriter::kWidth - 2 * d.margin) / 3;
+    const char* sig[] = {"Examiner signature / date", "Candidate signature / date", "Chief instructor"};
     for (int i = 0; i < 3; ++i) {
         d.w.line(d.margin + i * cw, d.y, d.margin + i * cw + cw - 20, d.y, 0.6);
         d.w.text(d.margin + i * cw, d.y + 11, 8, sig[i]);

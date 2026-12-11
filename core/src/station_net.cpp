@@ -111,8 +111,9 @@ std::string encodeVehicleState(const Session& s, int slot, std::uint32_t seq) {
     if (lamps.fogLights) h.flags |= 1u << 21;
     h.flags |= static_cast<std::uint32_t>(std::max(0, std::min(3, in.wipers))) << 22;
     if (in.horn) h.flags |= 1u << 24;
-    if (in.blackout) h.flags |= 1u << 25;
-    if (in.nightVision) h.flags |= 1u << 26;
+    if (!s.examOf(slot).empty()) h.flags |= 1u << 25;
+    if (in.blackout) h.flags |= 1u << 26;
+    if (in.nightVision) h.flags |= 1u << 27;
     h.score = float(a.score()); h.passMark = float(s.lessonOf(slot).passMark);
     h.payloadKg = float(v.payload()); h.airPressureBar = float(ps.airPressureBar);
     h.autoMode = ps.autoMode;
@@ -248,7 +249,7 @@ bool StationClient::poll(Session& mirror) {
             in.indicatorLeft = (h.flags >> 12) & 1u; in.indicatorRight = (h.flags >> 13) & 1u; in.hazard = (h.flags >> 14) & 1u;
             in.headlights = (h.flags >> 19) & 1u; in.highBeam = (h.flags >> 20) & 1u; in.fogLights = (h.flags >> 21) & 1u;
             in.wipers = static_cast<int>((h.flags >> 22) & 3u); in.horn = (h.flags >> 24) & 1u;
-            in.blackout = (h.flags >> 25) & 1u; in.nightVision = (h.flags >> 26) & 1u;
+            in.blackout = (h.flags >> 26) & 1u; in.nightVision = (h.flags >> 27) & 1u;
             v.applyRemoteState(nodes, wheels, vt, in);
             auto& ps = v.powertrain().state();
             ps.engineRpm = t.engineRpm; ps.gear = t.gear; ps.autoMode = h.autoMode;
