@@ -11,6 +11,7 @@
 #include "ids/assessment.h"
 #include "ids/conditions.h"
 #include "ids/environment.h"
+#include "ids/hazards.h"
 #include "ids/controls.h"
 #include "ids/convoy.h"
 #include "ids/interaction.h"
@@ -97,6 +98,7 @@ public:
     // shared sessions and traffic
     TrafficSystem traffic;
     ConvoySystem convoy;                        // shared lesson with a "convoy" block (docs/CONVOY.md)
+    HazardSystem hazards;                       // lesson "hazards" and instructor "hazard ..." (docs/HAZARDS.md)
     bool shared = false;                        // loaded from a lesson with "drivers"
     std::string sharedId, sharedTitle;          // the shared lesson (lesson/assessor hold slot 0's own lesson)
     int slots() const { return 1 + static_cast<int>(extra_.size()); }

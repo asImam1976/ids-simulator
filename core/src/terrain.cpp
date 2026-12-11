@@ -306,8 +306,9 @@ double Terrain::height(double x, double y) const {
 double WaterBody::dipAt(double x, double y) const {
     if (!area.contains(x, y)) return 0;
     double s, t; area.toLocal(x, y, s, t);
-    double in = std::min(area.length * 0.5 - std::fabs(s), area.width * 0.5 - std::fabs(t));   // distance in from the edge
-    double k = clamp(in / bank, 0.0, 1.0);
+    // entry/exit banks `bank` long; the sides are steeper on a narrow crossing so the bed keeps its full depth
+    double sideBank = std::min(bank, area.width * 0.25);
+    double k = std::min(clamp((area.length * 0.5 - std::fabs(s)) / bank, 0.0, 1.0), clamp((area.width * 0.5 - std::fabs(t)) / sideBank, 0.0, 1.0));
     return depth * k * k * (3 - 2 * k);
 }
 

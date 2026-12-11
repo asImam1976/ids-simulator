@@ -68,7 +68,7 @@ void Vehicle::waterControl(double dt) {
     if (water_.brakeWet > 0 && !water_.inWater) {
         // light braking on the move dries the linings (heat); they also dry slowly on their own
         double speed = std::fabs(body_.averageVelocity().dot(frame_.c0));
-        double dry = 0.004 + 0.06 * clamp(ps.brakePressure, 0.0, 1.0) * std::min(speed, 10.0);
+        double dry = 0.004 + 0.4 * clamp(ps.brakePressure, 0.0, 1.0) * std::min(speed, 10.0);
         water_.brakeWet = std::max(0.0, water_.brakeWet - dry * dt);
     }
 }

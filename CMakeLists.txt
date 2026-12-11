@@ -115,6 +115,11 @@ if(IDS_BUILD_TESTS)
   target_link_libraries(ids_motion_tests PRIVATE idscore)
   target_compile_definitions(ids_motion_tests PRIVATE IDS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
   add_test(NAME ids_motion_tests COMMAND ids_motion_tests)
+  # off-road surfaces, water crossings, potholes and hazard perception
+  add_executable(ids_hazard_tests tests/test_hazards.cpp)
+  target_link_libraries(ids_hazard_tests PRIVATE idscore)
+  target_compile_definitions(ids_hazard_tests PRIVATE IDS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+  add_test(NAME ids_hazard_tests COMMAND ids_hazard_tests)
 endif()
 
 # trainee records command-line tool (import, list, export, verify)

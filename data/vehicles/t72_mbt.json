@@ -32,6 +32,7 @@
     "cd": 1.0,
     "frontal_area": 6.8
   },
+  "fording": { "depth_m": 1.2, "status": "PROVISIONAL - widely published unprepared fording depth of the T-72 (5 m with snorkel, not simulated)" },
   "tyre_default": {
     "radius": 0.375,
     "width": 0.58,

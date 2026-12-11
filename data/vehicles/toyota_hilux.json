@@ -41,6 +41,7 @@
     "cd": 0.45,
     "frontal_area": 2.9
   },
+  "fording": { "depth_m": 0.7, "status": "PROVISIONAL - Toyota quotes a 700 mm wading depth for the current Hilux; confirm for the fleet variant" },
   "tyre_default": {
     "radius": 0.355,
     "width": 0.205,
