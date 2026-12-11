@@ -1,0 +1,21 @@
+{
+  "name": "Generic 6-DOF (Stewart) platform, small travel",
+  "tuning_status": "PLACEHOLDER - no platform chosen yet; retune limits and gains on the real platform (docs/MOTION.md)",
+  "notes": "Vendor-neutral starting point. Limits are deliberately small. Pose: surge/sway/heave in m, roll/pitch/yaw in deg; roll + right side down, pitch + nose up, yaw + nose left.",
+  "slot": 0,
+  "rate_hz": 100,
+  "axes": {
+    "surge": { "enabled": true, "limit_m": 0.10, "scale": 0.5, "hp_omega": 2.5, "hp_zeta": 1.0, "return_omega": 0.4 },
+    "sway":  { "enabled": true, "limit_m": 0.10, "scale": 0.5, "hp_omega": 2.5, "hp_zeta": 1.0, "return_omega": 0.4 },
+    "heave": { "enabled": true, "limit_m": 0.08, "scale": 0.5, "hp_omega": 4.0, "hp_zeta": 1.0, "return_omega": 1.0 },
+    "roll":  { "enabled": true, "limit_deg": 15, "scale": 0.5, "hp_omega": 1.0, "hp_zeta": 1.0 },
+    "pitch": { "enabled": true, "limit_deg": 15, "scale": 0.5, "hp_omega": 1.0, "hp_zeta": 1.0 },
+    "yaw":   { "enabled": true, "limit_deg": 15, "scale": 0.3, "hp_omega": 1.0, "hp_zeta": 1.0 }
+  },
+  "tilt_coordination": { "enabled": true, "scale": 0.5, "omega": 5.0, "zeta": 1.0, "rate_limit_deg_s": 3.0, "max_deg": 10 },
+  "input": { "lowpass_hz": 10, "clamp_g": 1.0, "road_feel": 0.5 },
+  "safety": { "start_ramp_s": 3.0, "stop_ramp_s": 1.5, "settle_s": 1.0, "soft_limit": 0.9 },
+  "outputs": [
+    { "format": "idsm", "host": "127.0.0.1", "port": 4123 }
+  ]
+}

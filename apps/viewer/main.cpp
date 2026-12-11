@@ -274,6 +274,7 @@ int main(int argc, char** argv) {
     int joinSlot = 0;
     std::string weatherArg;      // --weather "night rain": conditions at the start (as the instructor command)
     bool othersParked = false;   // local shared lesson: other trainee vehicles parked instead of reference drivers
+    std::vector<std::string> motionPaths;   // --motion: motion platform cueing + UDP output (docs/MOTION.md)
     std::string beamngPath;      // --beamng: optional BeamNG.tech vehicle physics (docs/BEAMNG.md)
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
@@ -297,6 +298,7 @@ int main(int argc, char** argv) {
         else if (a == "--slot") joinSlot = std::atoi(next().c_str());
         else if (a == "--others-parked") othersParked = true;
         else if (a == "--beamng") beamngPath = next();
+        else if (a == "--motion") motionPaths.push_back(next());
         else if (a == "--bench") benchFrames = std::atoi(next().c_str());
         else if (a == "--weather") weatherArg = next();
         else if (a == "--quality") { std::string q = next(); quality = q == "low" ? 0 : (q == "medium" ? 1 : 2); }
@@ -304,7 +306,7 @@ int main(int argc, char** argv) {
         else { std::printf("usage: ids_viewer [--lesson FILE] [--data DIR] [--devices CAL.json] [--telemetry HOST:PORT]\n"
                            "                  [--instructor-port N] [--fullscreen] [--size W H] [--list-devices] [--auto]\n"
                            "                  [--others-parked] [--quality low|medium|high] [--orbit YAW PITCH DIST] [--no-hud]\n"
-                           "                  [--bench FRAMES] [--beamng BRIDGE.json]\n"
+                           "                  [--bench FRAMES] [--beamng BRIDGE.json] [--motion PLATFORM.json]\n"
                            "                  [--weather \"night rain\" | \"time 21:30 fog 120\"]\n"
                            "       ids_viewer --join HOST_IP --slot N [--instructor-port BASE] [--data DIR] [--devices CAL.json] ...\n"
                            "  --join: drive slot N (0 = Station 1) of a shared session hosted by ids_headless --serve on\n"
@@ -312,7 +314,9 @@ int main(int argc, char** argv) {
                            "  --others-parked: with a shared lesson run locally, park the other trainee vehicles\n"
                            "          instead of giving them reference drivers.\n"
                            "  --beamng: use a running, separately licensed BeamNG.tech for the vehicle physics\n"
-                           "          (docs/BEAMNG.md; example settings in data/beamng/bridge.json).\n"); return 0; }
+                           "          (docs/BEAMNG.md; example settings in data/beamng/bridge.json).\n"
+                           "  --motion: drive a motion platform (washout cueing + UDP output, docs/MOTION.md;\n"
+                           "          example data/motion/generic_6dof.json). Repeatable.\n"); return 0; }
     }
 
     DeviceManager devices;
@@ -378,6 +382,15 @@ int main(int argc, char** argv) {
         if (!weatherArg.empty()) {
             Json r = s.command("weather " + weatherArg);
             if (!r["ok"].boolean()) { std::fprintf(stderr, "error: --weather: %s\n", r["error"].str().c_str()); return 1; }
+        }
+    }
+    if (!motionPaths.empty()) {
+        if (joined) { std::fprintf(stderr, "error: --motion belongs on the host at a shared session (ids_headless --serve --motion CONFIG with \"slot\": N), not on a joined station\n"); return 1; }
+        for (auto& mp : motionPaths) {
+            err.clear();
+            MotionConfig mc = MotionConfig::loadFile(mp, &err);
+            if (!err.empty() || !s.addMotion(mc, &err)) { std::fprintf(stderr, "error: --motion %s: %s\n", mp.c_str(), err.c_str()); return 1; }
+            std::printf("motion platform \"%s\" (tuning %s) follows slot %d, %zu output(s)\n", mc.name.c_str(), mc.tuningStatus.c_str(), mc.slot, mc.outputs.size());
         }
     }
     std::unique_ptr<BeamngBridge> beamng;

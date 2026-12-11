@@ -1,0 +1,22 @@
+{
+  "name": "Generic 2-DOF (pitch + roll) seat mover",
+  "tuning_status": "PLACEHOLDER - no platform chosen yet; retune on the real platform (docs/MOTION.md)",
+  "notes": "Pitch and roll only. Sustained acceleration and braking come from tilt coordination; onsets from the vehicle's own pitch and roll rates. Also sends a text line for controllers that read comma-separated values.",
+  "slot": 0,
+  "rate_hz": 100,
+  "axes": {
+    "surge": { "enabled": false },
+    "sway":  { "enabled": false },
+    "heave": { "enabled": false },
+    "roll":  { "enabled": true, "limit_deg": 12, "scale": 0.6, "hp_omega": 1.0, "hp_zeta": 1.0 },
+    "pitch": { "enabled": true, "limit_deg": 12, "scale": 0.6, "hp_omega": 1.0, "hp_zeta": 1.0 },
+    "yaw":   { "enabled": false }
+  },
+  "tilt_coordination": { "enabled": true, "scale": 0.7, "omega": 4.0, "zeta": 1.0, "rate_limit_deg_s": 4.0, "max_deg": 10 },
+  "input": { "lowpass_hz": 8, "clamp_g": 1.0, "road_feel": 0 },
+  "safety": { "start_ramp_s": 3.0, "stop_ramp_s": 1.5, "settle_s": 1.0, "soft_limit": 0.9 },
+  "outputs": [
+    { "format": "idsm", "host": "127.0.0.1", "port": 4123 },
+    { "format": "text", "host": "127.0.0.1", "port": 4124, "fields": ["pitch_n", "roll_n", "status"], "separator": ",", "prefix": "", "suffix": "\n", "decimals": 3 }
+  ]
+}

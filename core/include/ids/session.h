@@ -13,6 +13,7 @@
 #include "ids/environment.h"
 #include "ids/controls.h"
 #include "ids/interaction.h"
+#include "ids/motion.h"
 #include "ids/net.h"
 #include "ids/traffic.h"
 #include "ids/world.h"
@@ -63,6 +64,13 @@ public:
     bool enableTelemetry(const std::string& host, int port);
     bool enableInstructorPort(int port);        // shared sessions also listen on port+1 .. port+N-1 (one per slot)
     void pollNetwork();                         // apply queued instructor commands, send telemetry, serve driver stations
+
+    // motion platform output (docs/MOTION.md); off unless a platform is added. pollNetwork steps it in
+    // real time; stepMotion advances it by dt directly (tests, offline tuning).
+    bool addMotion(const MotionConfig& cfg, std::string* error = nullptr);
+    void stepMotion(double dt);
+    const std::vector<std::unique_ptr<MotionLink>>& motionLinks() const { return motion_; }
+    MotionFrame motionFrame(int slot) const;
 
     // recording / replay
     Json recording(int slot = 0) const;
@@ -165,6 +173,10 @@ private:
     std::vector<StationClient> stations_;                 // joined driver stations, by slot (port 0 = none)
     double netClock_ = 0;                       // wall-independent counter of pollNetwork calls (s)
     std::vector<std::string> recordingCache_;
+    struct MotionTrack { std::uint64_t generation = 0; Vec3 lastPos; double settle = 0; bool started = false; };
+    std::vector<std::unique_ptr<MotionLink>> motion_;
+    std::vector<MotionTrack> motionTrack_;
+    double motionWall_ = -1, motionAccum_ = 0;
     std::uint64_t generation_ = 0;
 };
 

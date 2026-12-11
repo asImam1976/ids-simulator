@@ -563,6 +563,50 @@ bool Session::enableTelemetry(const std::string& host, int port) {
     return telemetrySock_.open();
 }
 
+bool Session::addMotion(const MotionConfig& cfg, std::string* error) {
+    if (cfg.slot >= slots()) { if (error) *error = "motion config follows driver slot " + std::to_string(cfg.slot) + " but the lesson has " + std::to_string(slots()); return false; }
+    auto link = std::make_unique<MotionLink>(cfg);
+    if (!link->open(error)) return false;
+    motion_.push_back(std::move(link));
+    motionTrack_.emplace_back();
+    return true;
+}
+
+MotionFrame Session::motionFrame(int slot) const {
+    MotionFrame f;
+    if (slot < 0 || slot >= slots() || static_cast<std::size_t>(slot) >= world.vehicles.size()) return f;
+    const Vehicle& v = *world.vehicles[static_cast<std::size_t>(slot)];
+    const auto& t = v.telemetry();
+    f.status = (paused ? 1u : 0u) | (emergencyStop ? 2u : 0u) | (assessorOf(slot).finished() ? 4u : 0u) | (inputFaultOf(slot) ? 8u : 0u);
+    f.time = world.time();
+    f.input.specificForce[0] = t.accelBody.x; f.input.specificForce[1] = t.accelBody.y; f.input.specificForce[2] = t.accelBody.z;
+    f.input.angularVelocity[0] = t.angVelBody.x; f.input.angularVelocity[1] = t.angVelBody.y; f.input.angularVelocity[2] = t.angVelBody.z;
+    double c = 0; std::size_t n = 0;
+    for (const auto& w : v.wheels()) { c += w.compression; ++n; }
+    f.input.suspension = n ? c / static_cast<double>(n) : 0.0;
+    f.attitude[0] = t.roll; f.attitude[1] = t.pitch; f.attitude[2] = t.yaw;
+    f.speed = t.speed; f.engineRpm = v.powertrain().state().engineRpm; f.gear = v.powertrain().state().gear;
+    return f;
+}
+
+void Session::stepMotion(double dt) {
+    for (std::size_t i = 0; i < motion_.size(); ++i) {
+        MotionLink& m = *motion_[i];
+        MotionTrack& tr = motionTrack_[i];
+        int slot = m.config().slot;
+        MotionFrame f = motionFrame(slot);
+        bool haveVehicle = slot < slots() && static_cast<std::size_t>(slot) < world.vehicles.size();
+        Vec3 pos = haveVehicle ? world.vehicles[static_cast<std::size_t>(slot)]->position() : Vec3{};
+        // A lesson load/reset or a teleport (instructor move) settles the vehicle on its suspension:
+        // hold the platform at neutral until that has passed.
+        if (!tr.started || tr.generation != generation_ || (pos - tr.lastPos).length() > 3.0) tr.settle = m.config().settleS;
+        tr.started = true; tr.generation = generation_; tr.lastPos = pos;
+        if (tr.settle > 0) tr.settle -= dt;
+        bool active = haveVehicle && !paused && !emergencyStop && !inputFaultOf(slot) && tr.settle <= 0;
+        m.step(dt, f, active);
+    }
+}
+
 bool Session::enableInstructorPort(int port) {
     instructorPort_ = port;
     slotSocks_.clear();
@@ -722,6 +766,14 @@ void Session::pollNetwork() {
             }
         }
         sendStationSnapshots();
+    }
+    if (!motion_.empty()) {
+        // the cueing runs at a fixed 100 Hz in wall-clock time, also while the lesson is paused
+        double now = steadyNow();
+        if (motionWall_ < 0) motionWall_ = now;
+        motionAccum_ = std::min(motionAccum_ + (now - motionWall_), 0.1);
+        motionWall_ = now;
+        while (motionAccum_ >= World::kControlDt) { stepMotion(World::kControlDt); motionAccum_ -= World::kControlDt; }
     }
     bool toMotion = telemetrySock_.valid() && telPort_ > 0;
     if (toMotion || !subscribers_.empty()) {
