@@ -67,7 +67,7 @@ void InteractionAssessor::update(const World& world, const TrafficSystem& traffi
     double speed = std::max(0.0, v.telemetry().forwardSpeed), kph = speed * 3.6;
 
     // 1. following distance (time gap to the vehicle ahead in the same lane)
-    double need = v.profile().curbMass + v.payload() > r_.heavyMassKg ? r_.heavyHeadway : r_.minHeadway;
+    double need = (v.profile().curbMass + v.payload() > r_.heavyMassKg ? r_.heavyHeadway : r_.minHeadway) * headwayScale_;
     double gap, ls; std::string who;
     bool have = leader(world, traffic, vehicle_, gap, ls, who);
     double headway = have && speed > 0.5 ? gap / speed : 1e9;
@@ -76,7 +76,7 @@ void InteractionAssessor::update(const World& world, const TrafficSystem& traffi
         minHeadway_ = std::min(minHeadway_, headway);
         if (!followActive_ && belowTimer_ >= r_.followMinDuration) {
             followActive_ = true; ++followCount_;
-            char b[160]; std::snprintf(b, sizeof b, "following too closely: %.1f s gap to %s at %.0f km/h (keep at least %.0f s)", headway, who.c_str(), kph, need);
+            char b[160]; std::snprintf(b, sizeof b, "following too closely: %.1f s gap to %s at %.0f km/h (keep at least %g s)", headway, who.c_str(), kph, std::round(need * 10) / 10);
             a.addEvent(t, "following_distance", b, r_.followPenalty, false);
         }
     } else {

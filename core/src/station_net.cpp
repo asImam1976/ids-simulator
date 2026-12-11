@@ -1,4 +1,5 @@
 #include "ids/station_net.h"
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <thread>
@@ -18,10 +19,11 @@ StationInputPacket encodeInputs(const DriverInputs& in, std::uint32_t seq, std::
     p.gear = static_cast<std::int8_t>(in.gear);
     p.autoSelector = in.autoSelector;
     std::uint16_t b = 0;
-    bool bits[13] = {in.shiftUp, in.shiftDown, in.ignition, in.starter, in.indicatorLeft, in.indicatorRight, in.horn, in.hazard,
-                     in.seatbelt, in.mirrorCheckLeft, in.mirrorCheckRight, in.mirrorCheckCentre, in.headlights};
-    for (int i = 0; i < 13; ++i) if (bits[i]) b |= static_cast<std::uint16_t>(1u << i);
+    bool bits[15] = {in.shiftUp, in.shiftDown, in.ignition, in.starter, in.indicatorLeft, in.indicatorRight, in.horn, in.hazard,
+                     in.seatbelt, in.mirrorCheckLeft, in.mirrorCheckRight, in.mirrorCheckCentre, in.headlights, in.highBeam, in.fogLights};
+    for (int i = 0; i < 15; ++i) if (bits[i]) b |= static_cast<std::uint16_t>(1u << i);
     p.buttons = b;
+    p.wipers = static_cast<std::uint8_t>(std::max(0, std::min(3, in.wipers)));
     return p;
 }
 
@@ -37,6 +39,7 @@ DriverInputs decodeInputs(const StationInputPacket& p) {
     in.shiftUp = bit(0); in.shiftDown = bit(1); in.ignition = bit(2); in.starter = bit(3);
     in.indicatorLeft = bit(4); in.indicatorRight = bit(5); in.horn = bit(6); in.hazard = bit(7);
     in.seatbelt = bit(8); in.mirrorCheckLeft = bit(9); in.mirrorCheckRight = bit(10); in.mirrorCheckCentre = bit(11); in.headlights = bit(12);
+    in.highBeam = bit(13); in.fogLights = bit(14); in.wipers = std::min<int>(p.wipers, 3);
     return in;
 }
 
@@ -68,6 +71,10 @@ std::string encodeWorldSnapshot(const Session& s, int receiverSlot, std::uint32_
         peds.push_back(q);
     }
     h.vehicles = static_cast<std::uint16_t>(cars.size()); h.pedestrians = static_cast<std::uint16_t>(peds.size());
+    const Environment& e = s.env;
+    h.timeOfDay = float(e.timeOfDay); h.rain = float(e.rain); h.fogM = float(e.fogM); h.hazeM = float(e.hazeM);
+    h.wetness = float(e.wetness); h.waterFilmMm = float(e.waterFilmMm()); h.dayOfYear = static_cast<std::uint16_t>(e.dayOfYear);
+    h.envFlags = static_cast<std::uint8_t>((e.streetLights ? 1 : 0) | (s.traffic.headlightsOn() ? 2 : 0));
     std::string out;
     out.reserve(sizeof h + cars.size() * sizeof(SnapshotVehicle) + peds.size() * sizeof(SnapshotPedestrian));
     put(out, h);
@@ -95,6 +102,11 @@ std::string encodeVehicleState(const Session& s, int slot, std::uint32_t seq) {
                   tr && hs.coupled, tr && hs.linesConnected, tr && hs.trailerBrake, tr && hs.dropped};
     for (int i = 0; i < 19; ++i) if (f[i]) h.flags |= 1u << i;
     h.legs = static_cast<std::uint8_t>(std::lround(clamp(hs.legs, 0.0, 1.0) * 255));
+    if (in.headlights) h.flags |= 1u << 19;
+    if (in.highBeam) h.flags |= 1u << 20;
+    if (in.fogLights) h.flags |= 1u << 21;
+    h.flags |= static_cast<std::uint32_t>(std::max(0, std::min(3, in.wipers))) << 22;
+    if (in.horn) h.flags |= 1u << 24;
     h.score = float(a.score()); h.passMark = float(s.lessonOf(slot).passMark);
     h.payloadKg = float(v.payload()); h.airPressureBar = float(ps.airPressureBar);
     h.autoMode = ps.autoMode;
@@ -188,6 +200,11 @@ bool StationClient::poll(Session& mirror) {
                 peds.push_back(q);
             }
             mirror.traffic.setRemote(cars, peds);
+            mirror.traffic.setRemoteHeadlights(h.envFlags & 2u);
+            Environment& e = mirror.env;
+            e.timeOfDay = h.timeOfDay; e.rain = h.rain; e.fogM = h.fogM; e.hazeM = h.hazeM; e.wetness = h.wetness;
+            e.dayOfYear = h.dayOfYear; e.streetLights = h.envFlags & 1u;
+            mirror.world.terrain.setWetness(h.wetness); mirror.world.terrain.setWaterFilm(h.waterFilmMm);
             mirror.paused = h.status & 3u;
             mirror.emergencyStop = h.status & 2u;
             mirror.world.terrain.controls().setMode(static_cast<SignalMode>(std::min<std::uint32_t>((h.status >> 3) & 3u, 2u)));
@@ -223,6 +240,8 @@ bool StationClient::poll(Session& mirror) {
             in.throttle = t.throttle; in.brake = t.brake; in.clutch = t.clutch;
             in.handbrake = (h.flags >> 10) & 1u ? 1.0 : 0.0; in.seatbelt = (h.flags >> 11) & 1u;
             in.indicatorLeft = (h.flags >> 12) & 1u; in.indicatorRight = (h.flags >> 13) & 1u; in.hazard = (h.flags >> 14) & 1u;
+            in.headlights = (h.flags >> 19) & 1u; in.highBeam = (h.flags >> 20) & 1u; in.fogLights = (h.flags >> 21) & 1u;
+            in.wipers = static_cast<int>((h.flags >> 22) & 3u); in.horn = (h.flags >> 24) & 1u;
             v.applyRemoteState(nodes, wheels, vt, in);
             auto& ps = v.powertrain().state();
             ps.engineRpm = t.engineRpm; ps.gear = t.gear; ps.autoMode = h.autoMode;

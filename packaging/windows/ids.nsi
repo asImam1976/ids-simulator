@@ -128,6 +128,7 @@ Section "Driver station (3D simulator, wheel/pedals/shifter, network station)" S
   CreateShortCut "${SMDIR}\IDS Shared Drive - host on this PC.lnk" "$INSTDIR\ids_shared.cmd" "host" "$INSTDIR\ids_headless.exe" 0
   CreateShortCut "${SMDIR}\Edit shared drive settings.lnk" "$WINDIR\notepad.exe" '"$INSTDIR\shared_drive.txt"'
   CreateShortCut "${SMDIR}\IDS Driving in traffic (this PC).lnk" "$INSTDIR\ids_viewer.exe" '--lesson data\lessons\traffic_kaduna_unguwar_sarki.json --devices data\devices\station.json' "$INSTDIR\ids_viewer.exe" 0
+  CreateShortCut "${SMDIR}\IDS Night drive in rain (this PC).lnk" "$INSTDIR\ids_viewer.exe" '--lesson data\lessons\night_rain_kaduna_unguwar_sarki.json --devices data\devices\station.json' "$INSTDIR\ids_viewer.exe" 0
   CreateShortCut "$DESKTOP\IDS Driver Station.lnk" "$INSTDIR\ids_viewer.exe" '--devices data\devices\station.json' "$INSTDIR\ids_viewer.exe" 0
 SectionEnd
 

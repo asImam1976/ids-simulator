@@ -23,7 +23,10 @@ struct DriverInputs {
     bool indicatorLeft = false, indicatorRight = false, horn = false, hazard = false;
     bool seatbelt = false;
     bool mirrorCheckLeft = false, mirrorCheckRight = false, mirrorCheckCentre = false;  // observation cues
-    bool headlights = false;
+    bool headlights = false;       // dipped beam (side and tail lamps)
+    bool highBeam = false;         // main beam (lights only with headlights on)
+    bool fogLights = false;        // front and rear fog lamps
+    int wipers = 0;                // 0 off, 1 intermittent, 2 normal, 3 fast
 
     Json toJson() const;
     static DriverInputs fromJson(const Json& j);
