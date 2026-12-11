@@ -1,0 +1,16 @@
+{
+  "name": "Three 27 inch 16:9 monitors, side monitors turned in 45 degrees",
+  "notes": "Measure your rig and change the numbers (docs/DISPLAYS.md). Copy to data/display/station.json to make it this station's default.",
+  "mode": "triple",
+  "screen_width_mm": 597.9,
+  "screen_height_mm": 336.3,
+  "bezel_mm": 10,
+  "eye_distance_mm": 650,
+  "side_angle_deg": 45,
+  "eye_height_mm": 0,
+  "eye_right_mm": 0,
+  "look_down_deg": 0,
+  "window": "span",
+  "mirrors": "world",
+  "hud_screen": "centre"
+}

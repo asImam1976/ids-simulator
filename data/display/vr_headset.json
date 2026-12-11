@@ -1,0 +1,7 @@
+{
+  "name": "VR headset through OpenXR (SteamVR, Meta Quest Link, Windows Mixed Reality, Pimax, Varjo)",
+  "notes": "Start the headset's OpenXR runtime first. Home key re-centres the seat. The desktop window shows the left eye for the instructor.",
+  "mode": "vr",
+  "mirrors": "world",
+  "vr_supersample_percent": 100
+}

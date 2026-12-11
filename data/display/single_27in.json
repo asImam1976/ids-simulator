@@ -1,0 +1,11 @@
+{
+  "name": "One 27 inch 16:9 monitor, true field of view",
+  "notes": "Draws the world at its real size for the driver's eye distance (narrower than the built-in 65 degree view).",
+  "mode": "single",
+  "screen_width_mm": 597.9,
+  "screen_height_mm": 336.3,
+  "eye_distance_mm": 650,
+  "eye_height_mm": 0,
+  "window": "normal",
+  "mirrors": "overlay"
+}
