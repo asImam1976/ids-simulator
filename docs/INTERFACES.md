@@ -84,6 +84,8 @@ Start a station with `--telemetry HOST:PORT`. Each datagram is one `TelemetryPac
 | 140 | float[4] | suspension compression [m] |
 | 156 | float | current score |
 
+For a motion platform, prefer `--motion CONFIG.json`: the station runs the washout cueing itself and sends a platform-ready pose (`IDSM` packet). See [MOTION.md](MOTION.md).
+
 **Motion safety contract:** when bit 0 or 1 is set, the packet already carries neutral cues. If no packet arrives for 100 ms, receivers must wash out to neutral themselves (signal-loss behaviour, spec §2 and §4.6).
 
 ## 3. Vehicle profile schema (`data/vehicles/*.json`)

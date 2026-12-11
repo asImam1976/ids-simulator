@@ -26,6 +26,8 @@ static void usage() {
         "  --csv FILE              write 100 Hz telemetry CSV\n"
         "  --log                   print the event log\n"
         "  --telemetry HOST:PORT   stream UDP telemetry packets (motion / dashboards)\n"
+        "  --motion CONFIG         drive a motion platform: washout cueing + UDP output (docs/MOTION.md;\n"
+        "                          example data/motion/generic_6dof.json). Repeat for several platforms\n"
         "  --instructor-port N     accept instructor commands over UDP\n"
         "  --realtime              run at wall-clock speed (for network stations)\n"
         "  --serve                 network station for the instructor screen: realtime, keeps serving after\n"
@@ -205,6 +207,7 @@ int main(int argc, char** argv) {
     bool autoDrive = false, printLog = false, realtime = false, serve = false;
     int instructorPort = 0;
     std::string beamngPath, beamngCheckPath;
+    std::vector<std::string> motionPaths;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -223,6 +226,7 @@ int main(int argc, char** argv) {
         else if (a == "--validate-vehicle") validatePath = next();
         else if (a == "--weather") weatherArg = next();
         else if (a == "--beamng") beamngPath = next();
+        else if (a == "--motion") motionPaths.push_back(next());
         else if (a == "--beamng-check") beamngCheckPath = next();
         else { usage(); return a == "--help" || a == "-h" ? 0 : 2; }
     }
@@ -266,6 +270,13 @@ int main(int argc, char** argv) {
         if (!telemetry.empty()) {
             auto c = telemetry.find(':');
             s.enableTelemetry(telemetry.substr(0, c), std::atoi(telemetry.substr(c + 1).c_str()));
+        }
+        for (auto& mp : motionPaths) {
+            err.clear();
+            MotionConfig mc = MotionConfig::loadFile(mp, &err);
+            if (!err.empty() || !s.addMotion(mc, &err)) { std::fprintf(stderr, "error: --motion %s: %s\n", mp.c_str(), err.c_str()); return 1; }
+            std::fprintf(stderr, "motion platform \"%s\" (tuning %s) follows slot %d, %zu output(s)%s\n", mc.name.c_str(), mc.tuningStatus.c_str(),
+                         mc.slot, mc.outputs.size(), realtime ? "" : " - note: without --realtime or --serve the cueing runs in wall-clock time only");
         }
         if (instructorPort && !s.enableInstructorPort(instructorPort)) std::fprintf(stderr, "warning: cannot bind instructor port %d\n", instructorPort);
         if (!weatherArg.empty()) {

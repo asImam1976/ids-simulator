@@ -13,6 +13,7 @@ This is an original soft-body driving simulation engine for the NDA/NASST Indige
 * Shared driving: several driver stations in one world, AI traffic and pedestrians, interaction scoring: [docs/MULTIDRIVER.md](docs/MULTIDRIVER.md)
 * Convoy driving: trainees and AI vehicles in one convoy behind an AI lead, scored on spacing, speed and position, instructor halt and move controls: [docs/CONVOY.md](docs/CONVOY.md)
 * Traffic signals and road signs (import, Road Studio placement, AI compliance, red-light and STOP scoring): [docs/SIGNALS.md](docs/SIGNALS.md)
+* Motion platform output (washout cueing, vendor-neutral UDP feed, off by default; what to ask for when a platform is bought): [docs/MOTION.md](docs/MOTION.md)
 * Optional BeamNG.tech bridge (BeamNG.tech physics with IDS lessons, scoring and instructor station; needs your own BeamNG.tech licence): [docs/BEAMNG.md](docs/BEAMNG.md)
 * Articulated trucks: tractor + semi-trailer, coupling and uncoupling, swept-path and reversing lessons: [docs/ARTICULATED.md](docs/ARTICULATED.md)
 * Driving test mode: tests made of lessons, test conditions on the station, automatic PASS or FAIL, result sheets: [docs/DRIVING_TEST.md](docs/DRIVING_TEST.md)
