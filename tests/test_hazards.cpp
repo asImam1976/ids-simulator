@@ -31,7 +31,7 @@ static bool hasCritical(const Assessor& a) { for (auto& e : a.events()) if (e.cr
 
 static std::string writeFile(const std::string& name, const Json& j) {
     std::filesystem::create_directories(tmpDir());
-    std::string p = (tmpDir() / name).string();
+    std::string p = (tmpDir() / name).generic_string();   // forward slashes: the path goes inside JSON text
     std::ofstream(p) << j.dump();
     return p;
 }
