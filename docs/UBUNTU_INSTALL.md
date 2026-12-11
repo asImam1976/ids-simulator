@@ -8,7 +8,7 @@ and the same station/instructor roles.
 
 * Ubuntu 24.04 LTS or later, 64-bit (packages for 22.04 can be built with the same script, see §5).
 * An OpenGL 3.3 graphics driver. IDS uses X11; on a Wayland desktop it runs through XWayland automatically.
-* A local network between driver stations and the instructor PC (UDP 9100 for control, 9200 for telemetry).
+* A local network between driver stations and the instructor PC (UDP 9100 for control, 9200 for telemetry; TCP 9300 to a shared records server, if used).
 
 ## 2. Install
 
@@ -29,7 +29,7 @@ the packages directly:
 |---|---|
 | `ids-simulator-common` | data, guides, Road Studio, `ids_roadimport`, launchers, wheel udev rules, ufw profile |
 | `ids-simulator-station` | `ids_viewer`, `ids_headless` and their menu entries |
-| `ids-simulator-instructor` | `ids_instructor`, `ids_records` and their menu entries |
+| `ids-simulator-instructor` | `ids_instructor`, `ids_records`, `ids_records_server` and their menu entries |
 
 ```bash
 sudo apt install ./ids-simulator-common_0.1.0_amd64.deb ./ids-simulator-station_0.1.0_amd64.deb
@@ -90,7 +90,7 @@ On each rig, set `host=` and `slot=` (0, 1, 2, ...) in **IDS Edit shared drive s
 `stations.txt`.
 
 **Firewall.** Ubuntu's firewall (ufw) is off by default. If it is on (`sudo ufw status`), allow the simulator's
-ports (UDP 9100-9115, one per shared-drive slot, and 9200) on every station, the host and the instructor PC with:
+ports (UDP 9100-9115, one per shared-drive slot, 9200, and TCP 9300 for the records server) on every station, the host and the instructor PC with:
 
 ```bash
 sudo ufw allow "IDS Simulator"

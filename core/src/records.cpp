@@ -1,4 +1,6 @@
 #include "ids/records.h"
+#include "ids/crypto.h"
+#include "ids/net.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -75,6 +77,7 @@ Json Trainee::toJson() const {
     Json j = Json::object();
     j["id"] = id; j["rank"] = rank; j["name"] = name; j["unit"] = unit; j["course"] = course;
     j["level"] = level; j["notes"] = notes; j["created_at"] = createdAt; j["active"] = active;
+    j["syllabus"] = syllabus; j["level_signoffs"] = levelSignoffs; j["overrides"] = overrides;
     return j;
 }
 
@@ -83,6 +86,9 @@ Trainee Trainee::fromJson(const Json& j) {
     t.id = j.get("id", ""); t.rank = j.get("rank", ""); t.name = j.get("name", ""); t.unit = j.get("unit", "");
     t.course = j.get("course", ""); t.level = j.get("level", "basic"); t.notes = j.get("notes", "");
     t.createdAt = j.get("created_at", ""); t.active = j.getBool("active", true);
+    t.syllabus = j.get("syllabus", "");
+    if (j["level_signoffs"].isArray()) t.levelSignoffs = j["level_signoffs"];
+    if (j["overrides"].isArray()) t.overrides = j["overrides"];
     return t;
 }
 
@@ -105,6 +111,10 @@ Json SessionRecord::toJson() const {
     j["critical_errors"] = criticalErrors; j["penalty_events"] = penaltyEvents; j["finish_reason"] = finishReason;
     j["events"] = events; j["metrics"] = metrics; j["notes"] = notes; j["remarks"] = remarks;
     j["replay_file"] = replayFile; j["state_hash"] = stateHash; j["verified"] = verified;
+    j["instructor_id"] = instructorId;
+    Json so = Json::object();
+    so["status"] = signoff; so["by"] = signoffBy; so["by_name"] = signoffName; so["at"] = signoffAt; so["comment"] = signoffComment;
+    j["signoff"] = so;
     return j;
 }
 
@@ -123,6 +133,10 @@ SessionRecord SessionRecord::fromJson(const Json& j) {
     if (j["notes"].isArray()) r.notes = j["notes"];
     r.remarks = j.get("remarks", ""); r.replayFile = j.get("replay_file", ""); r.stateHash = j.get("state_hash", "");
     r.verified = static_cast<int>(j.get("verified", -1.0));
+    r.instructorId = j.get("instructor_id", "");
+    const Json& so = j["signoff"];
+    r.signoff = so.get("status", ""); r.signoffBy = so.get("by", ""); r.signoffName = so.get("by_name", "");
+    r.signoffAt = so.get("at", ""); r.signoffComment = so.get("comment", "");
     return r;
 }
 
@@ -169,8 +183,73 @@ bool RecordsDb::validTraineeId(const std::string& id) {
     return std::all_of(id.begin(), id.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '/' || c == '-' || c == '_'; });
 }
 
+// ------------------------------------------------------------------ roles and accounts
+
+const char* const kRoles[3] = {"instructor", "chief_instructor", "admin"};
+
+static int roleRank(const std::string& r) { return r == "admin" ? 2 : r == "chief_instructor" ? 1 : r == "instructor" ? 0 : -1; }
+bool validRole(const std::string& r) { return roleRank(r) >= 0; }
+const char* roleTitle(const std::string& r) { return r == "admin" ? "Administrator" : r == "chief_instructor" ? "Chief instructor" : r == "instructor" ? "Instructor" : "?"; }
+
+bool roleAllows(const std::string& role, Perm p) {
+    int k = roleRank(role);
+    switch (p) {
+        case Perm::RunSessions: case Perm::EditTrainees: return k >= 0;
+        case Perm::SignOffSessions: case Perm::PromoteTrainees: case Perm::OverrideSyllabus: case Perm::ViewAudit: return k >= 1;
+        case Perm::ManageUsers: return k >= 2;
+    }
+    return false;
+}
+
+Credentials Credentials::derive(const std::string& password, int iterations) { return derive(password, toHex(randomBytes(16)), iterations); }
+Credentials Credentials::derive(const std::string& password, const std::string& saltHex, int iterations) {
+    Credentials c; c.salt = saltHex; c.iterations = iterations;
+    c.key = toHex(pbkdf2Sha256(password, fromHex(saltHex), iterations));
+    return c;
+}
+Json Credentials::toJson() const { Json j = Json::object(); j["salt"] = salt; j["key"] = key; j["iterations"] = iterations; return j; }
+Credentials Credentials::fromJson(const Json& j) {
+    Credentials c; c.salt = j.get("salt", ""); c.key = j.get("key", ""); c.iterations = static_cast<int>(j.get("iterations", 0.0)); return c;
+}
+
+static std::string lower(std::string s) { for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); return s; }
+
+bool UserAccount::validUsername(const std::string& u) {
+    if (u.size() < 3 || u.size() > 32) return false;
+    return std::all_of(u.begin(), u.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '.' || c == '-' || c == '_'; });
+}
+
+Json UserAccount::toJson(bool withSecrets) const {
+    Json j = Json::object();
+    j["username"] = username; j["rank"] = rank; j["name"] = name; j["role"] = role; j["active"] = active;
+    j["created_at"] = createdAt; j["created_by"] = createdBy; j["last_login"] = lastLogin;
+    if (withSecrets) { j["credentials"] = cred.toJson(); j["failed_logins"] = failedLogins; j["locked_until"] = static_cast<double>(lockedUntil); }
+    return j;
+}
+
+UserAccount UserAccount::fromJson(const Json& j) {
+    UserAccount u;
+    u.username = lower(j.get("username", "")); u.rank = j.get("rank", ""); u.name = j.get("name", ""); u.role = j.get("role", "instructor");
+    u.active = j.getBool("active", true); u.createdAt = j.get("created_at", ""); u.createdBy = j.get("created_by", ""); u.lastLogin = j.get("last_login", "");
+    u.cred = Credentials::fromJson(j["credentials"]);
+    u.failedLogins = static_cast<int>(j.get("failed_logins", 0.0)); u.lockedUntil = static_cast<long long>(j.get("locked_until", 0.0));
+    return u;
+}
+
+std::string UserAccount::displayName() const {
+    std::string s = rank.empty() ? name : rank + " " + name;
+    return s.empty() ? username : s;
+}
+
+// ------------------------------------------------------------------ RecordsDb: open, permissions, audit
+
+
+bool RecordsDb::isServerUrl(const std::string& s) { return s.rfind("ids://", 0) == 0; }
+
 bool RecordsDb::open(const std::string& dir, std::string* error) {
-    dir_ = dir; trainees_.clear(); sessions_.clear();
+    dir_ = dir; trainees_.clear(); sessions_.clear(); users_.clear(); actor_.clear(); closeRemote();
+    traineeRev_.clear(); sessionRev_.clear();
+    if (isServerUrl(dir)) return openRemote(dir, error);
     std::error_code ec;
     fs::create_directories(fs::path(dir) / "sessions", ec);
     fs::create_directories(fs::path(dir) / "replays", ec);
@@ -180,6 +259,11 @@ bool RecordsDb::open(const std::string& dir, std::string* error) {
         if (fs::exists(tp)) {
             Json j = Json::loadFile(tp.string());
             for (auto& t : j["trainees"].items()) trainees_.push_back(Trainee::fromJson(t));
+        }
+        fs::path up = fs::path(dir) / "users.json";
+        if (fs::exists(up)) {
+            Json j = Json::loadFile(up.string());
+            for (auto& u : j["users"].items()) users_.push_back(UserAccount::fromJson(u));
         }
         std::vector<fs::path> files;
         for (auto& e : fs::directory_iterator(fs::path(dir) / "sessions", ec))
@@ -195,6 +279,197 @@ bool RecordsDb::open(const std::string& dir, std::string* error) {
     }
     return true;
 }
+
+const UserAccount* RecordsDb::findUser(const std::string& username) const {
+    std::string u = lower(username);
+    for (auto& a : users_) if (a.username == u) return &a;
+    return nullptr;
+}
+
+const UserAccount* RecordsDb::currentUser() const { return actor_.empty() ? nullptr : findUser(actor_); }
+
+bool RecordsDb::can(Perm p) const {
+    if (needsSetup()) return true;
+    const UserAccount* u = currentUser();
+    return u && u->active && roleAllows(u->role, p);
+}
+
+bool RecordsDb::require(Perm p, std::string* error) const {
+    if (can(p)) return true;
+    if (error) {
+        const UserAccount* u = currentUser();
+        if (!u) *error = "log in first";
+        else if (!u->active) *error = "account " + u->username + " is disabled";
+        else *error = std::string("a ") + roleTitle(u->role) + " may not do this";
+    }
+    return false;
+}
+
+void RecordsDb::actAs(const std::string& username) { actor_ = lower(username); }
+
+void RecordsDb::audit(const std::string& action, const std::string& target, const std::string& detail) const {
+    if (isRemote()) return;
+    Json j = Json::object();
+    j["at"] = nowLocal(); j["user"] = actor_;
+    if (const UserAccount* u = currentUser()) j["user_name"] = u->displayName();
+    j["action"] = action; j["target"] = target;
+    if (!detail.empty()) j["detail"] = detail;
+    std::ofstream o((fs::path(dir_) / "audit.jsonl").string(), std::ios::app | std::ios::binary);
+    o << j.dump() << "\n";
+}
+
+std::vector<Json> RecordsDb::auditLog(std::size_t maxEntries, std::string* error) const {
+    std::vector<Json> out;
+    if (!require(Perm::ViewAudit, error)) return out;
+    if (isRemote()) {
+        Json req = Json::object(); req["op"] = "audit"; req["max"] = static_cast<double>(maxEntries);
+        Json rep;
+        if (!const_cast<RecordsDb*>(this)->remoteCall(req, &rep, error)) return out;
+        for (auto& e : rep["entries"].items()) out.push_back(e);
+        return out;
+    }
+    std::ifstream in((fs::path(dir_) / "audit.jsonl").string(), std::ios::binary);
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.empty()) continue;
+        try { out.push_back(Json::parse(line)); } catch (const std::exception&) {}
+        if (out.size() > maxEntries * 2) out.erase(out.begin(), out.begin() + static_cast<long>(out.size() - maxEntries));
+    }
+    if (out.size() > maxEntries) out.erase(out.begin(), out.begin() + static_cast<long>(out.size() - maxEntries));
+    return out;
+}
+
+bool RecordsDb::writeUsers(std::string* error) const {
+    Json j = Json::object();
+    j["format"] = "ids-users-1";
+    Json arr = Json::array();
+    for (auto& u : users_) arr.push(u.toJson(true));
+    j["users"] = arr;
+    return atomicWrite((fs::path(dir_) / "users.json").string(), j.dump(2), error);
+}
+
+static long long unixNow() { return static_cast<long long>(std::time(nullptr)); }
+
+bool RecordsDb::loginResult(UserAccount& u, bool ok, std::string* error) {
+    if (ok) {
+        u.failedLogins = 0; u.lockedUntil = 0; u.lastLogin = nowLocal();
+        actor_ = u.username;
+        writeUsers(nullptr);
+        audit("login", u.username);
+        return true;
+    }
+    if (++u.failedLogins >= 5) { u.lockedUntil = unixNow() + 300; u.failedLogins = 0; }
+    writeUsers(nullptr);
+    std::string a = actor_; actor_ = u.username; audit("login_failed", u.username); actor_ = a;
+    if (error) *error = u.lockedUntil > unixNow() ? "too many wrong passwords: account locked for 5 minutes" : "wrong user name or password";
+    return false;
+}
+
+static UserAccount* findMut(std::vector<UserAccount>& v, const std::string& name) {
+    std::string n = lower(name);
+    for (auto& u : v) if (u.username == n) return &u;
+    return nullptr;
+}
+
+bool RecordsDb::login(const std::string& username, const std::string& password, std::string* error) {
+    if (isRemote()) return loginRemote(username, password, error);
+    actor_.clear();
+    if (needsSetup()) { if (error) *error = "no accounts yet: create the first administrator"; return false; }
+    UserAccount* u = findMut(users_, username);
+    if (!u || !u->active) { if (error) *error = "wrong user name or password"; return false; }
+    if (u->lockedUntil > unixNow()) { if (error) *error = "account locked after repeated wrong passwords: try again in a few minutes"; return false; }
+    Credentials c = Credentials::derive(password, u->cred.salt, u->cred.iterations);
+    return loginResult(*u, constantTimeEquals(c.key, u->cred.key), error);
+}
+
+bool RecordsDb::checkLoginProof(const std::string& username, const std::string& nonce, const std::string& proofHex, std::string* error) {
+    actor_.clear();
+    UserAccount* u = findMut(users_, username);
+    if (!u || !u->active) { if (error) *error = "wrong user name or password"; return false; }
+    if (u->lockedUntil > unixNow()) { if (error) *error = "account locked after repeated wrong passwords: try again in a few minutes"; return false; }
+    std::string expect = hmacSha256(fromHex(u->cred.key), nonce);
+    return loginResult(*u, constantTimeEquals(expect, fromHex(proofHex)), error);
+}
+
+void RecordsDb::logout() {
+    if (!actor_.empty()) audit("logout", actor_);
+    if (isRemote()) logoutRemote();
+    actor_.clear();
+}
+
+bool RecordsDb::addUser(const UserAccount& in, const Credentials& c, std::string* error) {
+    if (isRemote()) {
+        Json req = Json::object(); req["op"] = "add_user"; req["user"] = in.toJson(false); req["credentials"] = c.toJson();
+        return remoteCall(req, nullptr, error) && sync(error);
+    }
+    bool bootstrap = needsSetup();
+    if (!bootstrap && !require(Perm::ManageUsers, error)) return false;
+    UserAccount u = in;
+    u.username = lower(u.username);
+    if (!UserAccount::validUsername(u.username)) { if (error) *error = "user name must be 3-32 letters, digits, '.', '-' or '_'"; return false; }
+    if (findUser(u.username)) { if (error) *error = "user " + u.username + " already exists"; return false; }
+    if (!validRole(u.role)) { if (error) *error = "unknown role " + u.role; return false; }
+    if (bootstrap && u.role != "admin") { if (error) *error = "the first account must be an administrator"; return false; }
+    if (!c.valid()) { if (error) *error = "invalid password key"; return false; }
+    u.cred = c; u.active = true; u.failedLogins = 0; u.lockedUntil = 0; u.lastLogin.clear();
+    u.createdAt = nowLocal(); u.createdBy = bootstrap ? "(set-up)" : actor_;
+    users_.push_back(u);
+    std::sort(users_.begin(), users_.end(), [](const UserAccount& a, const UserAccount& b) { return a.username < b.username; });
+    if (!writeUsers(error)) return false;
+    audit("add_user", u.username, u.role);
+    ++rev_;
+    return true;
+}
+
+static int activeAdmins(const std::vector<UserAccount>& v) { int n = 0; for (auto& u : v) if (u.active && u.role == "admin") ++n; return n; }
+
+bool RecordsDb::updateUser(const UserAccount& in, std::string* error) {
+    if (isRemote()) {
+        Json req = Json::object(); req["op"] = "update_user"; req["user"] = in.toJson(false);
+        return remoteCall(req, nullptr, error) && sync(error);
+    }
+    if (!require(Perm::ManageUsers, error)) return false;
+    UserAccount* u = findMut(users_, in.username);
+    if (!u) { if (error) *error = "no such user " + in.username; return false; }
+    if (!validRole(in.role)) { if (error) *error = "unknown role " + in.role; return false; }
+    UserAccount before = *u;
+    u->rank = in.rank; u->name = in.name; u->role = in.role; u->active = in.active;
+    if (activeAdmins(users_) == 0) { *u = before; if (error) *error = "at least one active administrator must remain"; return false; }
+    if (!in.active) u->lockedUntil = 0;
+    if (!writeUsers(error)) { *u = before; return false; }
+    std::string d;
+    if (before.role != u->role) d += "role " + before.role + " -> " + u->role + "; ";
+    if (before.active != u->active) d += u->active ? "enabled; " : "disabled; ";
+    if (before.rank != u->rank || before.name != u->name) d += "name " + u->displayName();
+    audit("update_user", u->username, d);
+    ++rev_;
+    return true;
+}
+
+bool RecordsDb::setPassword(const std::string& username, const Credentials& c, const std::string& currentPassword, std::string* error) {
+    if (isRemote()) return setPasswordRemote(username, c, currentPassword, error);
+    UserAccount* u = findMut(users_, username);
+    if (!u) { if (error) *error = "no such user " + username; return false; }
+    bool self = !actor_.empty() && lower(username) == actor_;
+    bool currentOk = false;
+    if (self) currentOk = constantTimeEquals(Credentials::derive(currentPassword, u->cred.salt, u->cred.iterations).key, u->cred.key);
+    return setPasswordChecked(username, c, currentOk, error);
+}
+
+bool RecordsDb::setPasswordChecked(const std::string& username, const Credentials& c, bool currentOk, std::string* error) {
+    UserAccount* u = findMut(users_, username);
+    if (!u) { if (error) *error = "no such user " + username; return false; }
+    bool self = !actor_.empty() && lower(username) == actor_;
+    if (self) { if (!currentOk) { if (error) *error = "current password is wrong"; return false; } }
+    else if (!require(Perm::ManageUsers, error)) return false;
+    if (!c.valid()) { if (error) *error = "invalid password key"; return false; }
+    u->cred = c; u->failedLogins = 0; u->lockedUntil = 0;
+    if (!writeUsers(error)) return false;
+    audit(self ? "change_password" : "reset_password", u->username);
+    return true;
+}
+
+// ------------------------------------------------------------------ trainees and sessions
 
 const Trainee* RecordsDb::findTrainee(const std::string& id) const {
     for (auto& t : trainees_) if (t.id == id) return &t;
@@ -212,19 +487,36 @@ bool RecordsDb::writeTrainees(std::string* error) const {
 
 bool RecordsDb::saveTrainee(const Trainee& t, std::string* error) {
     if (!validTraineeId(t.id)) { if (error) *error = "service number must be 1-40 letters, digits, '/', '-' or '_'"; return false; }
+    if (isRemote()) {
+        Json req = Json::object(); req["op"] = "save_trainee"; req["trainee"] = t.toJson();
+        return remoteCall(req, nullptr, error) && sync(error);
+    }
+    if (!require(Perm::EditTrainees, error)) return false;
     for (auto& e : trainees_) {
         if (e.id == t.id) {
-            std::string created = e.createdAt;
+            if (e.level != t.level && !can(Perm::PromoteTrainees)) { if (error) *error = "only a chief instructor may change a trainee's level (sign the level off instead)"; return false; }
+            Trainee before = e;
             e = t;
-            if (e.createdAt.empty()) e.createdAt = created;
-            return writeTrainees(error);
+            e.createdAt = before.createdAt.empty() ? t.createdAt : before.createdAt;
+            e.levelSignoffs = before.levelSignoffs; e.overrides = before.overrides;   // changed only through sign-off / override
+            if (!writeTrainees(error)) { e = before; return false; }
+            touchTrainee(e.id);
+            audit("update_trainee", e.id, before.level != e.level ? "level " + before.level + " -> " + e.level : "");
+            return true;
         }
     }
     Trainee n = t;
+    n.levelSignoffs = Json::array(); n.overrides = Json::array();
+    const Syllabus* syl = syllabusFor(n);
+    std::string first = syl && !syl->levels.empty() ? syl->levels.front().id : "basic";
+    if (n.level != first && !can(Perm::PromoteTrainees)) { if (error) *error = "only a chief instructor may enrol a trainee above level " + first; return false; }
     if (n.createdAt.empty()) n.createdAt = nowLocal();
     trainees_.push_back(n);
     std::sort(trainees_.begin(), trainees_.end(), [](const Trainee& a, const Trainee& b) { return a.id < b.id; });
-    return writeTrainees(error);
+    if (!writeTrainees(error)) return false;
+    touchTrainee(n.id);
+    audit("add_trainee", n.id, n.displayName());
+    return true;
 }
 
 std::vector<const SessionRecord*> RecordsDb::sessionsFor(const std::string& traineeId) const {
@@ -239,10 +531,25 @@ const SessionRecord* RecordsDb::findSession(const std::string& id) const {
     return nullptr;
 }
 
+bool RecordsDb::writeSession(const SessionRecord& rec, std::string* error) {
+    return atomicWrite((fs::path(dir_) / "sessions" / (rec.id + ".json")).string(), rec.toJson().dump(2), error);
+}
+
 std::string RecordsDb::addSession(SessionRecord rec, const Json& recording, std::string* error) {
+    if (isRemote()) {
+        Json req = Json::object(); req["op"] = "add_session"; req["session"] = rec.toJson(); req["recording"] = recording;
+        Json rep;
+        if (!remoteCall(req, &rep, error)) return "";
+        sync(nullptr);
+        return rep.get("id", "");
+    }
+    if (!require(Perm::RunSessions, error)) return "";
     if (rec.savedAt.empty()) rec.savedAt = nowLocal();
     if (rec.startedAt.empty()) rec.startedAt = rec.savedAt;
-    if (rec.id.empty()) {
+    rec.instructorId = actor_;
+    if (rec.instructor.empty()) if (const UserAccount* u = currentUser()) rec.instructor = u->displayName();
+    rec.signoff.clear(); rec.signoffBy.clear(); rec.signoffName.clear(); rec.signoffAt.clear(); rec.signoffComment.clear();
+    if (rec.id.empty() || findSession(rec.id) || rec.id.find_first_of("/\\.") != std::string::npos) {
         std::string stamp;
         for (char c : rec.savedAt) if (std::isdigit(static_cast<unsigned char>(c))) stamp += c;
         if (stamp.size() >= 14) stamp = stamp.substr(0, 8) + "_" + stamp.substr(8, 6);
@@ -250,31 +557,193 @@ std::string RecordsDb::addSession(SessionRecord rec, const Json& recording, std:
         rec.id = base;
         for (int n = 2; findSession(rec.id); ++n) rec.id = base + "_" + std::to_string(n);
     }
+    rec.replayFile.clear();
     if (recording.isObject()) {
         rec.replayFile = "replays/" + rec.id + ".json";
         if (rec.stateHash.empty()) rec.stateHash = recording.get("final_state_hash", "");
         if (!atomicWrite((fs::path(dir_) / rec.replayFile).string(), recording.dump(), error)) return "";
     }
-    if (!atomicWrite((fs::path(dir_) / "sessions" / (rec.id + ".json")).string(), rec.toJson().dump(2), error)) return "";
+    if (!writeSession(rec, error)) return "";
     sessions_.push_back(rec);
     std::stable_sort(sessions_.begin(), sessions_.end(), [](const SessionRecord& a, const SessionRecord& b) { return a.id < b.id; });
+    touchSession(rec.id);
+    audit("add_session", rec.id, rec.traineeId + " " + rec.lesson + " " + fmt("%.1f", rec.score) + (rec.passed ? " PASS" : " FAIL"));
     return rec.id;
 }
 
 bool RecordsDb::updateSession(const SessionRecord& rec, std::string* error) {
+    if (isRemote()) {
+        Json req = Json::object(); req["op"] = "update_session"; req["session"] = rec.toJson();
+        return remoteCall(req, nullptr, error) && sync(error);
+    }
     for (auto& s : sessions_) {
-        if (s.id == rec.id) {
-            if (!atomicWrite((fs::path(dir_) / "sessions" / (rec.id + ".json")).string(), rec.toJson().dump(2), error)) return false;
-            s = rec;
-            return true;
-        }
+        if (s.id != rec.id) continue;
+        SessionRecord n = rec;
+        // fields nobody may change through an update
+        n.signoff = s.signoff; n.signoffBy = s.signoffBy; n.signoffName = s.signoffName; n.signoffAt = s.signoffAt; n.signoffComment = s.signoffComment;
+        n.instructorId = s.instructorId; n.replayFile = s.replayFile; n.stateHash = s.stateHash; n.savedAt = s.savedAt;
+        SessionRecord onlyVerified = s; onlyVerified.verified = n.verified;
+        bool verifyOnly = onlyVerified.toJson().dump() == n.toJson().dump();
+        if (!verifyOnly) {
+            if (!require(Perm::RunSessions, error)) return false;
+            if (!s.signoff.empty()) { if (error) *error = "session " + s.id + " has been signed off and can no longer be changed"; return false; }
+            if (!s.instructorId.empty() && s.instructorId != actor_ && !can(Perm::SignOffSessions)) {
+                if (error) *error = "only the instructor who ran this session, or a chief instructor, may change it";
+                return false;
+            }
+        } else if (n.verified == s.verified) return true;
+        if (!writeSession(n, error)) return false;
+        bool remarksChanged = n.remarks != s.remarks;
+        s = n;
+        touchSession(s.id);
+        if (verifyOnly) audit("verify_session", s.id, s.verified == 1 ? "match" : "MISMATCH");
+        else audit("update_session", s.id, remarksChanged ? "remarks" : "");
+        return true;
     }
     if (error) *error = "no such session " + rec.id;
     return false;
 }
 
+bool RecordsDb::signOffSession(const std::string& id, bool approve, const std::string& comment, std::string* error) {
+    if (isRemote()) {
+        Json req = Json::object(); req["op"] = "signoff_session"; req["id"] = id; req["approve"] = approve; req["comment"] = comment;
+        return remoteCall(req, nullptr, error) && sync(error);
+    }
+    if (!require(Perm::SignOffSessions, error)) return false;
+    const UserAccount* me = currentUser();
+    if (!me) { if (error) *error = "sign-off needs a log-in"; return false; }
+    for (auto& s : sessions_) {
+        if (s.id != id) continue;
+        if (!s.signoff.empty()) { if (error) *error = "already " + s.signoff + " by " + s.signoffName; return false; }
+        if (!s.instructorId.empty() && s.instructorId == me->username) { if (error) *error = "you cannot sign off a session you ran yourself"; return false; }
+        if (!approve && comment.empty()) { if (error) *error = "give a reason for rejecting the session"; return false; }
+        SessionRecord n = s;
+        n.signoff = approve ? "approved" : "rejected"; n.signoffBy = me->username; n.signoffName = me->displayName();
+        n.signoffAt = nowLocal(); n.signoffComment = comment;
+        if (!writeSession(n, error)) return false;
+        s = n;
+        touchSession(s.id);
+        audit(approve ? "approve_session" : "reject_session", s.id, comment);
+        return true;
+    }
+    if (error) *error = "no such session " + id;
+    return false;
+}
+
+bool RecordsDb::signOffLevel(const std::string& traineeId, const std::string& levelId, const std::string& comment, std::string* error) {
+    if (isRemote()) {
+        Json req = Json::object(); req["op"] = "signoff_level"; req["trainee"] = traineeId; req["level"] = levelId; req["comment"] = comment;
+        return remoteCall(req, nullptr, error) && sync(error);
+    }
+    if (!require(Perm::PromoteTrainees, error)) return false;
+    const UserAccount* me = currentUser();
+    if (!me) { if (error) *error = "sign-off needs a log-in"; return false; }
+    const Trainee* t = findTrainee(traineeId);
+    if (!t) { if (error) *error = "no such trainee " + traineeId; return false; }
+    const Syllabus* syl = syllabusFor(*t);
+    if (!syl) { if (error) *error = "no syllabus loaded"; return false; }
+    int li = syl->levelIndex(levelId);
+    if (li < 0) { if (error) *error = "level " + levelId + " is not in syllabus " + syl->id; return false; }
+    TraineeProgress P = syllabusProgress(traineeId);
+    const LevelStatus& L = P.levels[static_cast<std::size_t>(li)];
+    if (L.signedOff) { if (error) *error = "level " + L.title + " is already signed off"; return false; }
+    if (!P.readyForLevelSignoff(li)) {
+        std::string missing;
+        for (auto& l : L.lessons) if (!l.optional && l.state != LessonState::Complete) missing += (missing.empty() ? "" : ", ") + l.title + " (" + lessonStateName(l.state) + ")";
+        if (error) *error = !L.unlocked ? "level " + L.title + " is not unlocked" : L.credited ? "level " + L.title + " was credited on entry" : "not complete: " + missing;
+        return false;
+    }
+    Trainee n = *t;
+    Json so = Json::object();
+    so["level"] = levelId; so["by"] = me->username; so["by_name"] = me->displayName(); so["at"] = nowLocal(); so["comment"] = comment;
+    std::string next = li + 1 < static_cast<int>(syl->levels.size()) ? syl->levels[static_cast<std::size_t>(li) + 1].id : "";
+    if (!next.empty()) { so["next_level"] = next; n.level = next; }
+    n.levelSignoffs.push(so);
+    for (auto& e : trainees_) if (e.id == n.id) {
+        Trainee before = e; e = n;
+        if (!writeTrainees(error)) { e = before; return false; }
+    }
+    touchTrainee(n.id);
+    audit("signoff_level", n.id, levelId + (next.empty() ? " (syllabus complete)" : " -> " + next) + (comment.empty() ? "" : ": " + comment));
+    return true;
+}
+
+bool RecordsDb::overrideLesson(const std::string& traineeId, const std::string& lesson, const std::string& reason, std::string* error) {
+    if (isRemote()) {
+        Json req = Json::object(); req["op"] = "override_lesson"; req["trainee"] = traineeId; req["lesson"] = lesson; req["reason"] = reason;
+        return remoteCall(req, nullptr, error) && sync(error);
+    }
+    if (!require(Perm::OverrideSyllabus, error)) return false;
+    const UserAccount* me = currentUser();
+    if (!me) { if (error) *error = "an override needs a log-in"; return false; }
+    if (reason.empty()) { if (error) *error = "give a reason for the override"; return false; }
+    for (auto& e : trainees_) {
+        if (e.id != traineeId) continue;
+        Trainee before = e;
+        Json o = Json::object();
+        o["lesson"] = lesson; o["by"] = me->username; o["by_name"] = me->displayName(); o["at"] = nowLocal(); o["reason"] = reason;
+        e.overrides.push(o);
+        if (!writeTrainees(error)) { e = before; return false; }
+        touchTrainee(e.id);
+        audit("override_lesson", e.id, lesson + ": " + reason);
+        return true;
+    }
+    if (error) *error = "no such trainee " + traineeId;
+    return false;
+}
+
+void RecordsDb::loadSyllabi(const std::string& dataDir, std::vector<std::string>* problems) {
+    syllabi_ = Syllabus::loadFolder((fs::path(dataDir) / "syllabus").string(), problems);
+    for (auto& syl : syllabi_)   // fill in display titles from the lesson files
+        for (auto& L : syl.levels)
+            for (auto& l : L.lessons) {
+                fs::path lp = fs::path(dataDir) / "lessons" / (l.lesson + ".json");
+                if (!fs::exists(lp)) { if (problems) problems->push_back(syl.id + ": lesson " + l.lesson + " not found in " + (fs::path(dataDir) / "lessons").string()); continue; }
+                if (l.title.empty()) { try { l.title = Json::loadFile(lp.string()).get("title", ""); } catch (const std::exception&) {} }
+            }
+}
+void RecordsDb::setSyllabi(std::vector<Syllabus> s) { syllabi_ = std::move(s); }
+
+const Syllabus* RecordsDb::syllabusFor(const Trainee& t) const {
+    for (auto& s : syllabi_) if (!t.syllabus.empty() && s.id == t.syllabus) return &s;
+    for (auto& s : syllabi_) if (s.isDefault) return &s;
+    return syllabi_.empty() ? nullptr : &syllabi_.front();
+}
+
+TraineeProgress RecordsDb::syllabusProgress(const std::string& traineeId) const {
+    const Trainee* t = findTrainee(traineeId);
+    if (!t) return {};
+    const Syllabus* syl = syllabusFor(*t);
+    if (!syl) return {};
+    return evaluateSyllabus(*syl, *t, sessionsFor(traineeId));
+}
+
+std::vector<const SessionRecord*> RecordsDb::awaitingSignoff() const {
+    std::vector<const SessionRecord*> out;
+    for (auto* s : sessionsFor("")) if (s->signoff.empty() && s->finished && s->passed) out.push_back(s);
+    return out;
+}
+
+Json RecordsDb::changesSince(std::uint64_t since) const {
+    Json j = Json::object();
+    j["rev"] = static_cast<double>(rev_);
+    Json tr = Json::array(), se = Json::array(), us = Json::array();
+    for (auto& t : trainees_) { auto it = traineeRev_.find(t.id); if (since == 0 || (it != traineeRev_.end() && it->second > since)) tr.push(t.toJson()); }
+    for (auto& s : sessions_) { auto it = sessionRev_.find(s.id); if (since == 0 || (it != sessionRev_.end() && it->second > since)) se.push(s.toJson()); }
+    for (auto& u : users_) us.push(u.toJson(false));
+    j["trainees"] = tr; j["sessions"] = se; j["users"] = us;
+    j["full"] = since == 0;
+    return j;
+}
+
 Json RecordsDb::loadRecording(const SessionRecord& rec) const {
     if (rec.replayFile.empty()) return Json();
+    if (isRemote()) {
+        Json req = Json::object(); req["op"] = "recording"; req["id"] = rec.id;
+        Json rep;
+        if (!const_cast<RecordsDb*>(this)->remoteCall(req, &rep, nullptr)) return Json();
+        return rep["recording"];
+    }
     fs::path p = fs::path(dir_) / rec.replayFile;
     if (!fs::exists(p)) return Json();
     try { return Json::loadFile(p.string()); } catch (const std::exception&) { return Json(); }
@@ -298,13 +767,19 @@ std::vector<LessonProgress> RecordsDb::progress(const std::string& traineeId) co
     return out;
 }
 
+static std::string signoffText(const SessionRecord& s) {
+    if (s.signoff.empty()) return s.finished && s.passed ? "awaiting sign-off" : "";
+    return std::string(s.signoff == "approved" ? "approved" : "REJECTED") + " by " + s.signoffName + " " + s.signoffAt.substr(0, 16);
+}
+
 // ------------------------------------------------------------------ export: CSV
 
 bool RecordsDb::exportCsv(const std::string& path, const std::string& traineeId) const {
     std::ofstream o(path, std::ios::binary);
     if (!o) return false;
     o << "session_id,started_at,trainee_id,rank,name,unit,course,lesson,lesson_title,level,vehicle,score,pass_mark,result,"
-         "critical_errors,penalty_events,duration_s,distance_m,max_speed_kph,finish_reason,instructor,station,replay_verified,state_hash,remarks\n";
+         "critical_errors,penalty_events,duration_s,distance_m,max_speed_kph,finish_reason,instructor,station,replay_verified,state_hash,remarks,"
+         "instructor_id,signoff,signoff_by,signoff_at,signoff_comment\n";
     for (auto& s : sessions_) {
         if (!traineeId.empty() && s.traineeId != traineeId) continue;
         const Trainee* t = findTrainee(s.traineeId);
@@ -315,7 +790,8 @@ bool RecordsDb::exportCsv(const std::string& path, const std::string& traineeId)
           << s.criticalErrors << ',' << s.penaltyEvents << ',' << fmt("%.1f", s.metrics.get("duration_s", 0.0)) << ','
           << fmt("%.1f", s.metrics.get("distance_m", 0.0)) << ',' << fmt("%.1f", s.metrics.get("max_speed_kph", 0.0)) << ','
           << csvField(s.finishReason) << ',' << csvField(s.instructor) << ',' << csvField(s.station) << ','
-          << (s.verified < 0 ? "not checked" : s.verified ? "match" : "MISMATCH") << ',' << csvField(s.stateHash) << ',' << csvField(s.remarks) << '\n';
+          << (s.verified < 0 ? "not checked" : s.verified ? "match" : "MISMATCH") << ',' << csvField(s.stateHash) << ',' << csvField(s.remarks) << ','
+          << csvField(s.instructorId) << ',' << csvField(s.signoff) << ',' << csvField(s.signoffName) << ',' << csvField(s.signoffAt) << ',' << csvField(s.signoffComment) << '\n';
     }
     return static_cast<bool>(o);
 }
@@ -364,18 +840,30 @@ bool RecordsDb::exportHtml(const std::string& traineeId, const std::string& path
     o << "</table>";
     o << "<h2>Summary</h2><p>" << sess.size() << " assessed sessions, " << passes << " passed"
       << (sess.empty() ? "" : ", average score " + fmt("%.1f", sum / sess.size())) << ".</p>";
+    TraineeProgress sp = syllabusProgress(traineeId);
+    if (!sp.levels.empty()) {
+        o << "<h2>Syllabus: " << html(sp.syllabusTitle) << "</h2><table><tr><th>Level</th><th>Lesson</th><th>Status</th><th>Qualifying passes</th><th>Best</th></tr>";
+        for (auto& L : sp.levels) {
+            std::string lv = L.title + (L.credited ? " (credited on entry)" : L.signedOff ? " (signed off by " + L.signedOffBy + " " + L.signedOffAt.substr(0, 10) + ")" : "");
+            for (auto& l : L.lessons)
+                o << "<tr><td>" << html(lv) << "</td><td>" << html(l.title) << (l.optional ? " (optional)" : "") << "</td><td class=\""
+                  << (l.state == LessonState::Complete ? "pass" : "") << "\">" << html(lessonStateName(l.state)) << (l.overridden ? " (override)" : "") << "</td><td>"
+                  << l.approved << " of " << l.needed << (l.qualifying > l.approved ? " (+" + std::to_string(l.qualifying - l.approved) + " awaiting)" : "") << "</td><td>" << fmt("%.1f", l.bestScore) << "</td></tr>";
+        }
+        o << "</table>";
+    }
     o << "<h2>Lesson progress</h2><table><tr><th>Lesson</th><th>Level</th><th>Attempts</th><th>Passes</th><th>Best</th><th>Latest</th><th>Status</th></tr>";
     for (auto& p : progress(traineeId))
         o << "<tr><td>" << html(p.title.empty() ? p.lesson : p.title) << "</td><td>" << html(p.level) << "</td><td>" << p.attempts << "</td><td>" << p.passes
           << "</td><td>" << fmt("%.1f", p.bestScore) << "</td><td>" << fmt("%.1f", p.lastScore) << " (" << html(p.lastDate) << ")</td><td class=\""
           << (p.passes ? "pass\">PASSED" : "fail\">NOT YET PASSED") << "</td></tr>";
     o << "</table>";
-    o << "<h2>Session history</h2><table><tr><th>Date</th><th>Lesson</th><th>Vehicle</th><th>Score</th><th>Result</th><th>Critical</th><th>Instructor</th><th>Replay</th></tr>";
+    o << "<h2>Session history</h2><table><tr><th>Date</th><th>Lesson</th><th>Vehicle</th><th>Score</th><th>Result</th><th>Critical</th><th>Instructor</th><th>Replay</th><th>Sign-off</th></tr>";
     for (auto* s : sess)
         o << "<tr><td>" << html(s->startedAt) << "</td><td>" << html(s->lessonTitle.empty() ? s->lesson : s->lessonTitle) << "</td><td>" << html(s->vehicleName.empty() ? s->vehicle : s->vehicleName)
           << "</td><td>" << fmt("%.1f", s->score) << " / " << fmt("%.0f", s->passMark) << "</td><td class=\"" << (s->passed ? "pass\">PASS" : "fail\">FAIL")
           << "</td><td>" << s->criticalErrors << "</td><td>" << html(s->instructor) << "</td><td>"
-          << (s->verified < 0 ? "not checked" : s->verified ? "verified" : "MISMATCH") << "</td></tr>";
+          << (s->verified < 0 ? "not checked" : s->verified ? "verified" : "MISMATCH") << "</td><td>" << html(signoffText(*s)) << "</td></tr>";
     o << "</table>";
     for (auto* s : sess) {
         o << "<div class=\"session\"><h2>" << html(s->startedAt) << ": " << html(s->lessonTitle.empty() ? s->lesson : s->lessonTitle) << "</h2>";
@@ -391,6 +879,7 @@ bool RecordsDb::exportHtml(const std::string& traineeId, const std::string& path
         } else o << "<p>No penalties.</p>";
         for (auto& n : s->notes.items()) o << "<p class=muted>Note at " << fmt("%.1f", n.get("t", 0.0)) << " s: " << html(n.get("text", "")) << "</p>";
         if (!s->remarks.empty()) o << "<p><b>Instructor remarks:</b> " << html(s->remarks) << "</p>";
+        if (!s->signoff.empty()) o << "<p><b>Chief instructor sign-off:</b> " << html(signoffText(*s)) << (s->signoffComment.empty() ? "" : ": " + html(s->signoffComment)) << "</p>";
         o << "</div>";
     }
     o << "<div class=sig><div>Instructor signature / date</div><div>Trainee signature / date</div><div>Chief instructor</div></div>";
@@ -566,8 +1055,21 @@ bool RecordsDb::exportPdf(const std::string& traineeId, const std::string& path)
     d.para(std::to_string(sess.size()) + " assessed sessions, " + std::to_string(passes) + " passed" +
            (sess.empty() ? std::string(".") : ", average score " + fmt("%.1f", sum / sess.size()) + "."));
 
-    d.heading("Lesson progress");
     std::vector<std::vector<std::string>> rows;
+    TraineeProgress sp = syllabusProgress(traineeId);
+    if (!sp.levels.empty()) {
+        d.heading("Syllabus: " + sp.syllabusTitle);
+        for (auto& L : sp.levels)
+            for (auto& l : L.lessons)
+                rows.push_back({L.title + (L.credited ? " (credited)" : L.signedOff ? " (signed off)" : ""), l.title + (l.optional ? " (optional)" : ""),
+                                std::string(lessonStateName(l.state)) + (l.overridden ? " (override)" : ""),
+                                std::to_string(l.approved) + " of " + std::to_string(l.needed), fmt("%.1f", l.bestScore)});
+        d.table({0.22, 0.4, 0.18, 0.12, 0.08}, {"Level", "Lesson", "Status", "Passes", "Best"}, rows, 2);
+        for (auto& so : t->levelSignoffs.items())
+            d.para("Level " + so.get("level", "") + " signed off by " + so.get("by_name", "") + " on " + so.get("at", "") + (so.get("comment", "").empty() ? "" : ": " + so.get("comment", "")), 8.5);
+        rows.clear();
+    }
+    d.heading("Lesson progress");
     for (auto& p : progress(traineeId))
         rows.push_back({p.title.empty() ? p.lesson : p.title, p.level, std::to_string(p.attempts), std::to_string(p.passes),
                         fmt("%.1f", p.bestScore), fmt("%.1f", p.lastScore), p.passes ? "PASSED" : "NOT YET PASSED"});
@@ -578,8 +1080,9 @@ bool RecordsDb::exportPdf(const std::string& traineeId, const std::string& path)
     for (auto* s : sess)
         rows.push_back({s->startedAt.substr(0, 16), s->lessonTitle.empty() ? s->lesson : s->lessonTitle, s->vehicle,
                         fmt("%.1f", s->score) + "/" + fmt("%.0f", s->passMark), s->passed ? "PASS" : "FAIL", std::to_string(s->criticalErrors),
-                        s->instructor, s->verified < 0 ? "not checked" : s->verified ? "verified" : "MISMATCH"});
-    d.table({0.15, 0.27, 0.12, 0.09, 0.07, 0.06, 0.12, 0.12}, {"Date", "Lesson", "Vehicle", "Score", "Result", "Crit.", "Instructor", "Replay"}, rows, 4);
+                        s->instructor, s->verified < 0 ? "not checked" : s->verified ? "verified" : "MISMATCH",
+                        s->signoff.empty() ? (s->passed && s->finished ? "awaiting" : "") : s->signoff == "approved" ? "approved" : "REJECTED"});
+    d.table({0.14, 0.25, 0.1, 0.09, 0.06, 0.05, 0.12, 0.1, 0.09}, {"Date", "Lesson", "Vehicle", "Score", "Result", "Crit.", "Instructor", "Replay", "Sign-off"}, rows, 4);
 
     for (auto* s : sess) {
         d.heading(s->startedAt.substr(0, 16) + "  " + (s->lessonTitle.empty() ? s->lesson : s->lessonTitle));
@@ -594,6 +1097,7 @@ bool RecordsDb::exportPdf(const std::string& traineeId, const std::string& path)
         else d.para("No penalties recorded.", 9);
         for (auto& n : s->notes.items()) d.para("Instructor note at " + fmt("%.1f", n.get("t", 0.0)) + " s: " + n.get("text", ""), 8.5);
         if (!s->remarks.empty()) d.para("Instructor remarks: " + s->remarks, 9, true);
+        if (!s->signoff.empty()) d.para("Chief instructor sign-off: " + signoffText(*s) + (s->signoffComment.empty() ? "" : ": " + s->signoffComment), 9, true);
     }
 
     d.need(90); d.y += 50;

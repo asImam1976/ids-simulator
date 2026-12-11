@@ -5,7 +5,7 @@ This guide covers the Windows installer, rig hardware checks and building the in
 ## 1. Requirements
 
 * 64-bit Windows 10 or 11, an OpenGL 3.3 graphics card with current drivers.
-* A local network between driver stations and the instructor PC (UDP 9100 for control, 9200 for telemetry).
+* A local network between driver stations and the instructor PC (UDP 9100 for control, 9200 for telemetry; TCP 9300 to a shared records server, if used).
 * Wheel, pedals and shifter drivers from the manufacturer (Logitech G HUB, Thrustmaster, Fanatec, Moza, ...). IDS reads any DirectInput/XInput device through SDL2, with force feedback.
 * No Visual C++ redistributable or other runtime is needed: the programs are self-contained.
 
@@ -16,7 +16,7 @@ Run `IDS-Simulator-<version>-win64-setup.exe` as administrator and pick the inst
 | Install type | Programs | Use on |
 |---|---|---|
 | Driver station | `ids_viewer`, `ids_headless`, Road Studio | every rig PC |
-| Instructor station | `ids_instructor`, `ids_records`, Road Studio | instructor's PC |
+| Instructor station | `ids_instructor`, `ids_records`, `ids_records_server`, Road Studio | instructor's PC (and the records PC) |
 | Full | everything | one PC for demos and testing |
 
 Everything goes into one folder (default `C:\IDS-Simulator`): the programs, `data\`, `docs\`, and the

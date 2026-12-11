@@ -57,7 +57,8 @@ Source layout:
 | `apps/headless` | `ids_headless` CLI |
 | `apps/viewer` | `ids_viewer` 3D station (raylib, fetched by CMake) and SDL2 device backend |
 | `apps/instructor` | `ids_instructor` graphical instructor station (raylib + raygui, fetched by CMake) |
-| `apps/records` | `ids_records` trainee records CLI (import, history, verify, export) |
+| `apps/records` | `ids_records` trainee records CLI (import, history, verify, export, accounts, sign-off, syllabus) |
+| `apps/records_server` | `ids_records_server` shared records for several instructor stations (TCP 9300) |
 | `core/*/records.*` | trainee records store, progress, CSV/HTML/PDF export (dependency-free PDF writer) |
 | `core/*/replay_player.*` | step-by-step re-simulation of a recording, for replay review and verification |
 | `core/*/traffic.*` | AI traffic and pedestrians on the imported lane network, plus speed advice for the reference driver ([MULTIDRIVER.md](MULTIDRIVER.md)) |
@@ -174,7 +175,7 @@ Starter lessons, matching the first delivery in spec §5:
 **Next steps, in priority order:**
 1. **Hardware qualification on the delivered rigs** (spec §2, §4.1, §4.2): run `--list-devices` on each wheelbase, pedal set and shifter, save calibration profiles, fill in `tools/compatibility_register.csv`, and verify FFB direction and torque limits. Vendor SDK features (for example active pedal effects) need vendor-specific plug-ins.
 2. **Fleet-validated vehicle data:** replace approximate parameters with confirmed data, and tune against measured turning circle and braking (`--validate-vehicle`).
-3. **Instructor station:** done for a single site (`ids_instructor`, `ids_records`). Still open: user accounts and sign-off roles (instructor, chief instructor), a central records server for several sites, and course or syllabus definitions that set which lessons a trainee must pass at each level.
+3. **Instructor station:** done (`ids_instructor`, `ids_records`, `ids_records_server`), including instructor accounts with roles (instructor, chief instructor, administrator), chief instructor sign-off of sessions and levels, an audit log, syllabus files with prerequisites, pass criteria and level progression (`data/syllabus/`), and a shared records server for several instructor PCs. The shipped syllabus's pass rules were confirmed on 11 Dec 2026. Still open: encrypted transport if records ever leave the training network.
 4. **Networked multi-driver stations** (spec §1 advanced, §5): done as a server-authoritative shared session (see [MULTIDRIVER.md](MULTIDRIVER.md)). One host simulates every trainee vehicle, the AI traffic and pedestrians (`traffic.h`) and the scoring (`interaction.h`). Driver stations send inputs and draw the host's snapshots (`station_net.h`), and replays stay exact. Still open: a trial on real PCs and on Windows, traffic lights and signs (once the map data has them), overtaking and lane changes for AI vehicles, and host names instead of IPv4 addresses.
 5. **Real Nigerian routes:** OpenDRIVE and OpenStreetMap import, SRTM elevation and route-lesson generation are in place (`ids_roadimport`, the `ids_roadstudio` editor for adding roads and route lessons on deployed stations, and SRTM elevation for Kaduna; see [ROADS.md](ROADS.md)). Still to do: import more NDA/Kaduna areas, signs and signals from the data, bridges, and OpenSCENARIO lesson import (spec §3).
 6. **Articulated vehicles** (tractor–semitrailer, low-bed): a fifth-wheel joint between two soft bodies, plus multi-axle bogies (three or more axles are already supported in the data model).

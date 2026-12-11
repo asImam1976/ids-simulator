@@ -93,7 +93,7 @@ Section "Simulator data and guides (required)" SecCore
 
   CreateDirectory "${SMDIR}"
   SetOutPath "$INSTDIR"
-  CreateShortCut "${SMDIR}\IDS Command Prompt.lnk" "$SYSDIR\cmd.exe" '/K title IDS Simulator && echo Programs: ids_viewer ids_headless ids_instructor ids_records ids_roadimport ids_roadstudio  (add --help)' "$SYSDIR\cmd.exe" 0
+  CreateShortCut "${SMDIR}\IDS Command Prompt.lnk" "$SYSDIR\cmd.exe" '/K title IDS Simulator && echo Programs: ids_viewer ids_headless ids_instructor ids_records ids_records_server ids_roadimport ids_roadstudio  (add --help)' "$SYSDIR\cmd.exe" 0
   CreateShortCut "${SMDIR}\Open IDS folder.lnk" "$INSTDIR"
   CreateShortCut "${SMDIR}\Installation and rig setup guide.lnk" "$WINDIR\notepad.exe" '"$INSTDIR\docs\WINDOWS_INSTALL.md"'
   CreateShortCut "${SMDIR}\Uninstall IDS Simulator.lnk" "$INSTDIR\uninstall.exe"
@@ -136,6 +136,7 @@ Section "Instructor station (live monitoring, replay, trainee records)" SecInstr
   SetOutPath "$INSTDIR"
   File "${STAGE}\ids_instructor.exe"
   File "${STAGE}\ids_records.exe"
+  File "${STAGE}\ids_records_server.exe"
   File "${STAGE}\ids_instructor_start.cmd"
   ; the station list is the instructor's own: write the template only on first install
   SetOverwrite off
@@ -171,6 +172,13 @@ Section "Allow station-instructor traffic through Windows Firewall" SecFirewall
   !insertmacro IDS_FW "IDS Driver Station" "ids_viewer.exe"
   !insertmacro IDS_FW "IDS Network Station" "ids_headless.exe"
   !insertmacro IDS_FW "IDS Instructor Station" "ids_instructor.exe"
+  ; shared records server (TCP 9300), used when one PC keeps the records for several instructor stations
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="IDS Records Server"'
+  Pop $0
+  ${If} ${FileExists} "$INSTDIR\ids_records_server.exe"
+    nsExec::ExecToLog 'netsh advfirewall firewall add rule name="IDS Records Server" dir=in action=allow program="$INSTDIR\ids_records_server.exe" protocol=TCP enable=yes profile=any'
+    Pop $0
+  ${EndIf}
 SectionEnd
 
 Section "-finish"
@@ -181,9 +189,9 @@ SectionEnd
 
 LangString DESC_Core ${LANG_ENGLISH} "Vehicles, lessons, Kaduna roads and elevation, device profiles and the guides. Always installed."
 LangString DESC_Station ${LANG_ENGLISH} "ids_viewer (driver's 3D view, mirrors, dashboard, wheel force feedback) and ids_headless (network station without graphics). Install on every rig PC."
-LangString DESC_Instructor ${LANG_ENGLISH} "ids_instructor (watch and control several stations, replay, assessment) and ids_records (records, PDF/HTML/CSV export)."
+LangString DESC_Instructor ${LANG_ENGLISH} "ids_instructor (watch and control several stations, replay, assessment) ids_records (records, PDF/HTML/CSV export) and ids_records_server (shared records for several instructor stations)."
 LangString DESC_Roads ${LANG_ENGLISH} "Road Studio (import OpenStreetMap/OpenDRIVE/SRTM, draw roads, build route lessons) and ids_roadimport."
-LangString DESC_Firewall ${LANG_ENGLISH} "Adds inbound UDP rules so the instructor station can reach driver stations on the local network (port 9100 by default, 9100 + slot for shared driving, telemetry 9200)."
+LangString DESC_Firewall ${LANG_ENGLISH} "Adds inbound UDP rules so the instructor station can reach driver stations on the local network (port 9100 by default, 9100 + slot for shared driving, telemetry 9200), and inbound TCP for the shared records server (port 9300)."
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecCore} $(DESC_Core)
   !insertmacro MUI_DESCRIPTION_TEXT ${SecStation} $(DESC_Station)
@@ -238,11 +246,14 @@ Section "Uninstall"
   Pop $0
   nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="IDS Instructor Station"'
   Pop $0
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="IDS Records Server"'
+  Pop $0
 
   Delete "$INSTDIR\ids_viewer.exe"
   Delete "$INSTDIR\ids_headless.exe"
   Delete "$INSTDIR\ids_instructor.exe"
   Delete "$INSTDIR\ids_records.exe"
+  Delete "$INSTDIR\ids_records_server.exe"
   Delete "$INSTDIR\ids_instructor_start.cmd"
   Delete "$INSTDIR\ids_shared.cmd"
   Delete "$INSTDIR\ids_roadstudio.exe"
