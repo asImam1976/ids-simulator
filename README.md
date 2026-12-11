@@ -11,6 +11,7 @@ This is an original soft-body driving simulation engine for the NDA/NASST Indige
 * Ubuntu packages (.deb) and rig PC setup on Linux: [docs/UBUNTU_INSTALL.md](docs/UBUNTU_INSTALL.md)
 * Real roads and the Road Studio (OpenStreetMap / OpenDRIVE / SRTM import, drawing roads, route lessons): [docs/ROADS.md](docs/ROADS.md)
 * Shared driving: several driver stations in one world, AI traffic and pedestrians, interaction scoring: [docs/MULTIDRIVER.md](docs/MULTIDRIVER.md)
+* Optional BeamNG.tech bridge (BeamNG.tech physics with IDS lessons, scoring and instructor station; needs your own BeamNG.tech licence): [docs/BEAMNG.md](docs/BEAMNG.md)
 
 ## Build
 

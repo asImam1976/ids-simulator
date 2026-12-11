@@ -76,6 +76,7 @@ std::string Session::slotLabel(int slot) const {
 
 void Session::reset() {
     const int N = slots();
+    ExternalPhysics* external = world.external;   // survives reloads; re-attached once the start state is built
     world = World{};
     world.terrain.load(lesson.map);
     if (lesson.wet) world.terrain.setGlobalWet(true);
@@ -102,6 +103,7 @@ void Session::reset() {
         st.running = true; st.ignition = true; st.engineOmega = prof.engine.idleRpm * 2 * kPi / 60; st.engineRpm = prof.engine.idleRpm;
         if (prof.gearbox.type == TransmissionType::Automatic) st.autoMode = 'P';
     }
+    world.external = external;
     for (int i = 0; i < N; ++i) for (auto& s : lessonOf(i).scripted) s.fired = false;
     for (int i = 0; i < N; ++i) { assessorOf(i).setVehicle(i); assessorOf(i).begin(lessonOf(i), world); }
     // AI traffic is placed after the trainee vehicles so it starts clear of them
