@@ -40,7 +40,7 @@ struct StationInputPacket {
                                  // 6 horn, 7 hazard, 8 seatbelt, 9 mirror L, 10 mirror R, 11 mirror centre, 12 headlights,
                                  // 13 high beam, 14 fog lights
     std::uint8_t wipers;         // 0 off, 1 intermittent, 2 normal, 3 fast
-    std::uint8_t pad;
+    std::uint8_t lights2;        // bit 0 blackout lighting, bit 1 night-vision device (was padding: older stations send 0)
 };
 
 struct WorldSnapshotHeader {
@@ -58,7 +58,7 @@ struct WorldSnapshotHeader {
     float timeOfDay, rain, fogM, hazeM, wetness, waterFilmMm;
     std::uint16_t dayOfYear;
     std::uint8_t envFlags;       // bit 0 street lights enabled, bit 1 AI traffic headlights on
-    std::uint8_t pad;
+    std::uint8_t moon;           // moonlight 0..255 (Environment::moonlight; was padding)
 };
 
 struct SnapshotVehicle {         // 28 bytes
@@ -87,7 +87,8 @@ struct VehicleStatePacketHeader {
                                  // 6 low air, 7 ABS fault, 8 oil warning, 9 overheat, 10 handbrake, 11 seatbelt,
                                  // 12 indicator L, 13 indicator R, 14 hazard,
                                  // 15 trailer coupled, 16 trailer lines connected, 17 trailer parking brake, 18 trailer dropped
-                                 // 19 headlights, 20 high beam, 21 fog lights, 22-23 wipers, 24 horn, 25 driving test (hide score)
+                                 // 19 headlights, 20 high beam, 21 fog lights, 22-23 wipers, 24 horn, 25 driving test (hide score),
+                                 // 26 blackout lighting, 27 night-vision device
     float score, passMark, payloadKg, airPressureBar;
     char autoMode;
     std::uint8_t surface;

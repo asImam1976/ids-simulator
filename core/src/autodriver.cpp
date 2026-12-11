@@ -345,6 +345,7 @@ DriverInputs AutoDriver::update(const Vehicle& v, double dt) {
             break;
     }
     out_.headlights = condLights_; out_.fogLights = condFog_; out_.wipers = condWipers_;
+    out_.blackout = condBlackout_; out_.nightVision = condNvg_;
     return out_;
 }
 

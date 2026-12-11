@@ -876,6 +876,8 @@ static void drawLive(App& app, int W, int H) {
     if (f["punctured"].size()) fl += "puncture, ";
     if (info.getBool("wet", false)) fl += "wet surface, ";
     if (info["environment"].getBool("headlights_required", false)) fl += "headlights needed, ";
+    if (info["lights"].getBool("blackout", false)) fl += "BLACKOUT lights, ";
+    if (info["lights"].getBool("night_vision", false)) fl += "night vision, ";
     if (info.get("payload_kg", 0.0) > 0) fl += TextFormat("payload %.0f kg, ", info.get("payload_kg", 0.0));
     if (!fl.empty()) fl.resize(fl.size() - 2);
     r.y += 4;
@@ -951,6 +953,13 @@ static void drawLive(App& app, int W, int H) {
         numbox(r4[1], app.envFogM, 0, 5000);
         if (button(r4[2], fog > 0 ? "Fog: ON" : "Fog", fog > 0 ? on : BLANK)) weather("fog " + std::to_string(fog > 0 && app.envFogM.v == static_cast<int>(fog) ? 0 : app.envFogM.v));
         if (button(r4[3], wet >= 0.5 ? "Road: wet" : wet > 0.1 ? "Road: damp" : "Road: dry", wet >= 0.5 ? on : BLANK)) weather(wet >= 0.5 ? "dry" : "wet");
+        // moonlight for night and night-vision training (blackout drives, docs/BLACKOUT.md)
+        double moon = env.get("moon", 0.0);
+        auto r5 = r.cells(26, 4);
+        T(r5[0].x, r5[0].y + 5, 14, kDim, "Moon");
+        if (button(r5[1], "None", moon < 0.25 ? on : BLANK)) weather("moonless");
+        if (button(r5[2], "Half", moon >= 0.25 && moon < 0.75 ? on : BLANK)) weather("half_moon");
+        if (button(r5[3], "Full", moon >= 0.75 ? on : BLANK)) weather("full_moon");
     }
     sectionTitle(r, "DRIVING TEST");
     {

@@ -24,6 +24,7 @@ StationInputPacket encodeInputs(const DriverInputs& in, std::uint32_t seq, std::
     for (int i = 0; i < 15; ++i) if (bits[i]) b |= static_cast<std::uint16_t>(1u << i);
     p.buttons = b;
     p.wipers = static_cast<std::uint8_t>(std::max(0, std::min(3, in.wipers)));
+    p.lights2 = static_cast<std::uint8_t>((in.blackout ? 1u : 0u) | (in.nightVision ? 2u : 0u));
     return p;
 }
 
@@ -40,6 +41,7 @@ DriverInputs decodeInputs(const StationInputPacket& p) {
     in.indicatorLeft = bit(4); in.indicatorRight = bit(5); in.horn = bit(6); in.hazard = bit(7);
     in.seatbelt = bit(8); in.mirrorCheckLeft = bit(9); in.mirrorCheckRight = bit(10); in.mirrorCheckCentre = bit(11); in.headlights = bit(12);
     in.highBeam = bit(13); in.fogLights = bit(14); in.wipers = std::min<int>(p.wipers, 3);
+    in.blackout = p.lights2 & 1u; in.nightVision = p.lights2 & 2u;
     return in;
 }
 
@@ -75,6 +77,7 @@ std::string encodeWorldSnapshot(const Session& s, int receiverSlot, std::uint32_
     h.timeOfDay = float(e.timeOfDay); h.rain = float(e.rain); h.fogM = float(e.fogM); h.hazeM = float(e.hazeM);
     h.wetness = float(e.wetness); h.waterFilmMm = float(e.waterFilmMm()); h.dayOfYear = static_cast<std::uint16_t>(e.dayOfYear);
     h.envFlags = static_cast<std::uint8_t>((e.streetLights ? 1 : 0) | (s.traffic.headlightsOn() ? 2 : 0));
+    h.moon = static_cast<std::uint8_t>(std::lround(clamp(e.moonlight, 0.0, 1.0) * 255.0));
     std::string out;
     out.reserve(sizeof h + cars.size() * sizeof(SnapshotVehicle) + peds.size() * sizeof(SnapshotPedestrian));
     put(out, h);
@@ -102,12 +105,15 @@ std::string encodeVehicleState(const Session& s, int slot, std::uint32_t seq) {
                   tr && hs.coupled, tr && hs.linesConnected, tr && hs.trailerBrake, tr && hs.dropped};
     for (int i = 0; i < 19; ++i) if (f[i]) h.flags |= 1u << i;
     h.legs = static_cast<std::uint8_t>(std::lround(clamp(hs.legs, 0.0, 1.0) * 255));
-    if (in.headlights) h.flags |= 1u << 19;
-    if (in.highBeam) h.flags |= 1u << 20;
-    if (in.fogLights) h.flags |= 1u << 21;
+    const DriverInputs& lamps = v.lastInputs();   // the lamps as lit (the blackout switch keeps the white ones dark)
+    if (lamps.headlights) h.flags |= 1u << 19;
+    if (lamps.highBeam) h.flags |= 1u << 20;
+    if (lamps.fogLights) h.flags |= 1u << 21;
     h.flags |= static_cast<std::uint32_t>(std::max(0, std::min(3, in.wipers))) << 22;
     if (in.horn) h.flags |= 1u << 24;
     if (!s.examOf(slot).empty()) h.flags |= 1u << 25;
+    if (in.blackout) h.flags |= 1u << 26;
+    if (in.nightVision) h.flags |= 1u << 27;
     h.score = float(a.score()); h.passMark = float(s.lessonOf(slot).passMark);
     h.payloadKg = float(v.payload()); h.airPressureBar = float(ps.airPressureBar);
     h.autoMode = ps.autoMode;
@@ -204,7 +210,7 @@ bool StationClient::poll(Session& mirror) {
             mirror.traffic.setRemoteHeadlights(h.envFlags & 2u);
             Environment& e = mirror.env;
             e.timeOfDay = h.timeOfDay; e.rain = h.rain; e.fogM = h.fogM; e.hazeM = h.hazeM; e.wetness = h.wetness;
-            e.dayOfYear = h.dayOfYear; e.streetLights = h.envFlags & 1u;
+            e.dayOfYear = h.dayOfYear; e.streetLights = h.envFlags & 1u; e.moonlight = h.moon / 255.0;
             mirror.world.terrain.setWetness(h.wetness); mirror.world.terrain.setWaterFilm(h.waterFilmMm);
             mirror.paused = h.status & 3u;
             mirror.emergencyStop = h.status & 2u;
@@ -243,6 +249,7 @@ bool StationClient::poll(Session& mirror) {
             in.indicatorLeft = (h.flags >> 12) & 1u; in.indicatorRight = (h.flags >> 13) & 1u; in.hazard = (h.flags >> 14) & 1u;
             in.headlights = (h.flags >> 19) & 1u; in.highBeam = (h.flags >> 20) & 1u; in.fogLights = (h.flags >> 21) & 1u;
             in.wipers = static_cast<int>((h.flags >> 22) & 3u); in.horn = (h.flags >> 24) & 1u;
+            in.blackout = (h.flags >> 26) & 1u; in.nightVision = (h.flags >> 27) & 1u;
             v.applyRemoteState(nodes, wheels, vt, in);
             auto& ps = v.powertrain().state();
             ps.engineRpm = t.engineRpm; ps.gear = t.gear; ps.autoMode = h.autoMode;

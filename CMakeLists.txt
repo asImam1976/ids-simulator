@@ -79,6 +79,11 @@ if(IDS_BUILD_TESTS)
   target_link_libraries(ids_weather_tests PRIVATE idscore)
   target_compile_definitions(ids_weather_tests PRIVATE IDS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
   add_test(NAME ids_weather_tests COMMAND ids_weather_tests)
+  # blackout driving and night-vision devices
+  add_executable(ids_blackout_tests tests/test_blackout.cpp)
+  target_link_libraries(ids_blackout_tests PRIVATE idscore)
+  target_compile_definitions(ids_blackout_tests PRIVATE IDS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+  add_test(NAME ids_blackout_tests COMMAND ids_blackout_tests)
   # protected (armoured wheeled) and tracked vehicles, off-road lessons and rules
   add_executable(ids_armour_tests tests/test_armour.cpp)
   target_link_libraries(ids_armour_tests PRIVATE idscore)
@@ -120,7 +125,8 @@ if(IDS_BUILD_VIEWER)
     GIT_SHALLOW TRUE)
   FetchContent_MakeAvailable(raylib)
   add_executable(ids_viewer apps/viewer/main.cpp apps/viewer/devices.cpp apps/viewer/roads_render.cpp
-                            apps/viewer/render_fx.cpp apps/viewer/vehicle_model.cpp apps/viewer/weather_fx.cpp)
+                            apps/viewer/render_fx.cpp apps/viewer/vehicle_model.cpp apps/viewer/weather_fx.cpp
+                            apps/viewer/nightvision_fx.cpp)
   target_link_libraries(ids_viewer PRIVATE idscore raylib)
   if(IDS_WITH_SDL)
     find_package(SDL2 QUIET)

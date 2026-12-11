@@ -111,6 +111,8 @@ suspension. Each road wheel carries one segment of the track's ground contact:
   world is visible only through the vision blocks or periscopes in the profile's `driver.vision`
   list. Hatch up moves the eye to `driver.eye_hatch_up` (head out) and opens the hatch lid.
   `ids_viewer --hatch-up` starts with the hatch open.
+- **Blackout lights and night vision** (`'` and `/`): light discipline, goggles head out and the night
+  periscope hatch down. See [BLACKOUT.md](BLACKOUT.md).
 - Mirrors: the wheeled types have them. The tracked types have none, as in service.
 
 ## Off-road training area and lessons

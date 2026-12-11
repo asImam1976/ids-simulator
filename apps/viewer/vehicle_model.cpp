@@ -1374,6 +1374,9 @@ void VehicleArt::drawBody(Renderer& r, const ids::Vehicle& v, bool interior, dou
     float rev = lampsFrom.powertrain().state().gear < 0 || lampsFrom.powertrain().state().autoMode == 'R' ? 1.f : 0.f;
     bool laden = v.payload() > 500;
     float head = in.headlights ? (in.highBeam ? 1.6f : 1.f) : 0.f;
+    if (in.blackout) {   // blackout lighting: faint marker glow only, dim stop lamp, no indicators or reversing lamp
+        head = 0.04f; brake *= 0.12f; indL = indR = 0.f; rev = 0.f;
+    }
     r.setLamps(head, brake, indL, indR, rev);
     r.setPaint(vis.paint, vis.flake, vis.matte);
     r.setSkin(vis.skin.stations(), static_cast<float>(vis.skin.halfW), disp.data(), static_cast<int>(disp.size()));
