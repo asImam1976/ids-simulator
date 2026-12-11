@@ -9,6 +9,7 @@
 #include "ids/powertrain.h"
 #include "ids/softbody.h"
 #include "ids/terrain.h"
+#include "ids/tracks.h"
 #include "ids/tyre.h"
 
 namespace ids {
@@ -53,6 +54,11 @@ struct VehicleProfile {
     double turningCircleRef = 0;       // kerb-to-kerb (outer tyre path) diameter from fleet data [m] (0 = unknown)
     double wallToWallRef = 0;          // wall-to-wall (outer body clearance) diameter from fleet data [m] (0 = unknown)
     double brakingRef100to0 = 0;       // reference stopping distance [m] from 50 km/h (0 = unknown)
+    // Protected / tracked vehicles (all PROVISIONAL generic figures): tracked running gear,
+    // run-flat tyres and the published mobility limits used by the off-road assessment rules.
+    TrackSpec tracks;
+    bool runFlat = false;
+    double gradientLimitPct = 0, sideSlopeLimitPct = 0;   // 0 = not stated
     Json raw;
 
     static VehicleProfile fromJson(const Json& j);
@@ -75,6 +81,7 @@ struct Wheel {
     double compression = 0;        // suspension compression [m], +ve = bump
     TyreParams tyre;
     TyreState ts;
+    double shearX = 0, shearY = 0; // track segment soil shear displacement [m] (tracked vehicles)
     Vec3 contactPoint;
     Surface surface = Surface::Asphalt;
 };
@@ -129,6 +136,11 @@ public:
     double frontAxleX() const;
     double rearAxleX() const;
     std::uint64_t stateHash() const;
+    bool tracked() const { return prof_.tracks.enabled; }
+    const TrackState& trackState() const { return track_; }
+    // Lateral load-transfer ratio |Fz_left - Fz_right| / Fz_total over all wheels (1 = wheels
+    // on one side lifted): the rollover-risk measure used by the assessment.
+    double loadTransferRatio() const;
     // Driver-station display of a vehicle simulated on a host (shared sessions, station_net.h):
     // node positions, wheel angles and telemetry come from the network and nothing is simulated
     // locally. wheels[i] = {steer angle rad, spin angle rad, suspension compression m}.
@@ -138,6 +150,9 @@ public:
 private:
     void updateFrame();
     void applyCouple(const Vec3& momentWorld);
+    void controlUpdateTracked(double dt, double delta);   // tracks.cpp
+    void physicsStepTracked(double dt, const Terrain& t);  // tracks.cpp
+    TrackState track_;
     VehicleProfile prof_;
     SoftBody body_;
     std::vector<Wheel> wheels_;

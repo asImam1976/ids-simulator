@@ -1,0 +1,283 @@
+{
+  "id": "t72_mbt",
+  "name": "T-72 main battle tank (generic driver-training profile)",
+  "category": "tracked",
+  "class": "mbt",
+  "validation_status": "PROVISIONAL - generic driver-training figures assembled from public open sources (listed in reference.sources). Not manufacturer data; masses, CG, suspension, gear ratios, sprocket/tyre radii and track geometry are estimates. Verify against the vehicle documentation of the user's fleet before use for assessment.",
+  "notes": "41.5 t main battle tank, rear sprocket drive, six road wheels a side, V-46 780 hp diesel, 7-speed manual. Steering simulated with the generic geared unit WITHOUT neutral pivot (the real vehicle steers through planetary gear and brake steering units). Driver sits centrally under a hatch with one wide periscope. Turret and gun are visual only.",
+  "dimensions": {
+    "length": 6.86,
+    "width": 3.59,
+    "height": 2.23,
+    "frame_height": 0.47
+  },
+  "body_sections": [
+    {
+      "x_from": -3.43,
+      "x_to": 3.43,
+      "top": 1.5
+    }
+  ],
+  "mass": {
+    "curb": 41500,
+    "cg_height": 1.15,
+    "cg_x": -0.1,
+    "payload_max": 0,
+    "payload_region": [
+      -1.0,
+      0.0
+    ]
+  },
+  "aero": {
+    "cd": 1.0,
+    "frontal_area": 6.8
+  },
+  "tyre_default": {
+    "radius": 0.375,
+    "width": 0.58,
+    "vertical_stiffness": 3500000,
+    "vertical_damping": 20000,
+    "mu": 1.0,
+    "nominal_load": 60000
+  },
+  "axles": [
+    {
+      "x": 2.0,
+      "track": 2.79,
+      "steer": false,
+      "driven": false,
+      "ride_frequency_hz": 1.1,
+      "damping_ratio": 0.4,
+      "unsprung_mass": 450,
+      "brake_torque": 0,
+      "bump_travel": 0.25,
+      "droop_travel": 0.12,
+      "arm_length": 0.45,
+      "spring_length": 0.5,
+      "wheel_inertia": 6
+    },
+    {
+      "x": 1.2,
+      "track": 2.79,
+      "steer": false,
+      "driven": false,
+      "ride_frequency_hz": 1.1,
+      "damping_ratio": 0.4,
+      "unsprung_mass": 450,
+      "brake_torque": 0,
+      "bump_travel": 0.25,
+      "droop_travel": 0.12,
+      "arm_length": 0.45,
+      "spring_length": 0.5,
+      "wheel_inertia": 6
+    },
+    {
+      "x": 0.4,
+      "track": 2.79,
+      "steer": false,
+      "driven": false,
+      "ride_frequency_hz": 1.1,
+      "damping_ratio": 0.4,
+      "unsprung_mass": 450,
+      "brake_torque": 0,
+      "bump_travel": 0.25,
+      "droop_travel": 0.12,
+      "arm_length": 0.45,
+      "spring_length": 0.5,
+      "wheel_inertia": 6
+    },
+    {
+      "x": -0.4,
+      "track": 2.79,
+      "steer": false,
+      "driven": false,
+      "ride_frequency_hz": 1.1,
+      "damping_ratio": 0.4,
+      "unsprung_mass": 450,
+      "brake_torque": 0,
+      "bump_travel": 0.25,
+      "droop_travel": 0.12,
+      "arm_length": 0.45,
+      "spring_length": 0.5,
+      "wheel_inertia": 6
+    },
+    {
+      "x": -1.2,
+      "track": 2.79,
+      "steer": false,
+      "driven": false,
+      "ride_frequency_hz": 1.1,
+      "damping_ratio": 0.4,
+      "unsprung_mass": 450,
+      "brake_torque": 0,
+      "bump_travel": 0.25,
+      "droop_travel": 0.12,
+      "arm_length": 0.45,
+      "spring_length": 0.5,
+      "wheel_inertia": 6
+    },
+    {
+      "x": -2.0,
+      "track": 2.79,
+      "steer": false,
+      "driven": false,
+      "ride_frequency_hz": 1.1,
+      "damping_ratio": 0.4,
+      "unsprung_mass": 450,
+      "brake_torque": 0,
+      "bump_travel": 0.25,
+      "droop_travel": 0.12,
+      "arm_length": 0.45,
+      "spring_length": 0.5,
+      "wheel_inertia": 6
+    }
+  ],
+  "tracks": {
+    "width": 0.58,
+    "contact_length": 4.25,
+    "sprocket_radius": 0.33,
+    "sprocket_x": -3.0,
+    "idler_x": 2.95,
+    "sprocket_z": 0.78,
+    "idler_z": 0.7,
+    "return_z": 0.95,
+    "side_inertia": 160,
+    "brake_torque_side": 70000,
+    "internal_rolling": 0.03,
+    "lateral_factor": 0.65,
+    "steering": {
+      "max_steer_torque": 45000,
+      "equivalent_wheelbase": 4.0,
+      "pivot_ratio": 70,
+      "pivot_in_neutral": false,
+      "pivot_max_kph": 2.0
+    }
+  },
+  "steering": {
+    "lock_to_lock_deg": 540,
+    "max_road_wheel_deg": 30,
+    "ackermann": 0,
+    "assist": 1.0,
+    "caster_trail": 0,
+    "rate_deg_per_sec": 300
+  },
+  "engine": {
+    "diesel": true,
+    "idle_rpm": 800,
+    "stall_rpm": 350,
+    "redline_rpm": 2150,
+    "limiter_rpm": 2300,
+    "inertia": 3.0,
+    "friction_torque": 155,
+    "engine_brake_torque": 372,
+    "starter_torque": 775,
+    "torque_curve": [
+      [
+        0,
+        0
+      ],
+      [
+        650,
+        1395.0
+      ],
+      [
+        800,
+        1860.0
+      ],
+      [
+        975,
+        2790.0
+      ],
+      [
+        1300,
+        3100
+      ],
+      [
+        1650,
+        2920.3
+      ],
+      [
+        2000,
+        2740.6
+      ],
+      [
+        2150,
+        2329.6
+      ],
+      [
+        2450,
+        822.2
+      ]
+    ]
+  },
+  "gearbox": {
+    "type": "manual",
+    "ratios": [
+      8.17,
+      4.4,
+      3.22,
+      2.4,
+      1.78,
+      1.27,
+      0.97
+    ],
+    "reverse": -14.3,
+    "final_drive": 4.9,
+    "clutch_max_torque": 5500,
+    "ratios_status": "PROVISIONAL - generic 7-speed ratios chosen to give the published 60 km/h with a 0.33 m sprocket."
+  },
+  "brakes": {
+    "abs": false,
+    "air_brakes": false,
+    "lag_time": 0.2,
+    "handbrake_torque": 60000
+  },
+  "driver": {
+    "eye": [
+      2.6,
+      0.0,
+      1.35
+    ],
+    "eye_hatch_up": [
+      2.6,
+      0.0,
+      1.95
+    ],
+    "mirrors": [],
+    "vision": [
+      {
+        "face": "front",
+        "x": 2.85,
+        "y": 0.0,
+        "z": 1.35,
+        "w": 0.32,
+        "h": 0.06
+      }
+    ]
+  },
+  "limits": {
+    "gradient_percent": 60,
+    "side_slope_percent": 40,
+    "limits_status": "PROVISIONAL generic MBT class limits (not found in the sources used)."
+  },
+  "render": {
+    "style": "armoured",
+    "hull": "mbt",
+    "colour": [
+      78,
+      88,
+      58
+    ],
+    "matte": 0.85
+  },
+  "reference": {
+    "combat_mass_kg": 41500,
+    "top_speed_kph": 60,
+    "power_kw": 574,
+    "sources": [
+      "https://en.wikipedia.org/wiki/T-72 (T-72A 41.5 t, V-46-6 780 hp, hull 6.67-6.86 m, width 3.40-3.59 m)",
+      "https://www.globalsecurity.org/military/world/russia/t-72-design-3.htm (track contact 4.25 m, track width 0.58 m)",
+      "https://www.deagel.com/armies/t-72/a000770 (41,500 kg, 780 hp)"
+    ]
+  }
+}

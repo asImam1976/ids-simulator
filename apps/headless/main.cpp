@@ -69,7 +69,7 @@ static int validateVehicle(const std::string& path) {
             w.tick({in});
             if (i > 3000 && i % 5 == 0) {
                 // outer front wheel = right front when turning left
-                for (const auto& wh : v.wheels()) if (wh.steer && wh.side < 0) {
+                for (const auto& wh : v.wheels()) if ((wh.steer || (v.tracked() && wh.axle == 0)) && wh.side < 0) {
                     Vec3 p = v.body().nodes[static_cast<std::size_t>(wh.hub)].pos;
                     minX = std::min(minX, p.x); maxX = std::max(maxX, p.x); minY = std::min(minY, p.y); maxY = std::max(maxY, p.y);
                 }
@@ -91,6 +91,28 @@ static int validateVehicle(const std::string& path) {
         out["wall_to_wall_m"] = std::round(wall * 100) / 100;
         out["wall_to_wall_ref_m"] = prof.wallToWallRef;
         if (prof.wallToWallRef > 0) out["wall_to_wall_error_pct"] = std::round((wall / prof.wallToWallRef - 1) * 1000) / 10;
+    }
+    // 1b. Tracked vehicles: neutral pivot turn (full steer, gearbox in neutral, 60 % throttle).
+    if (prof.tracks.enabled) {
+        World w; w.terrain.load(flat);
+        w.addVehicle(prof, 0, 0, 0);
+        Vehicle& v = *w.vehicles[0];
+        startRunning(v);
+        DriverInputs in; in.ignition = true; in.gear = 0; in.autoSelector = 'N';
+        Vec3 p0 = v.position(); double yaw0 = v.telemetry().yaw, turned = 0, prevYaw = yaw0;
+        for (int i = 0; i < 1000; ++i) {
+            in.steeringWheelDeg = prof.steering.lockToLockDeg / 2;
+            in.throttle = i > 100 ? 0.6 : 0.0;
+            w.tick({in});
+            double y = v.telemetry().yaw;
+            turned += wrapAngle(y - prevYaw); prevYaw = y;
+        }
+        Vec3 p1 = v.position();
+        out["pivot_capable"] = prof.tracks.pivotInNeutral;
+        out["pivot_turn_deg_in_9s"] = std::round(rad2deg(turned) * 10) / 10;
+        out["pivot_drift_m"] = std::round(std::hypot(p1.x - p0.x, p1.y - p0.y) * 100) / 100;
+        double gp = (prof.curbMass * kGravity) / (2 * prof.tracks.width * prof.tracks.contactLength);
+        out["nominal_ground_pressure_kpa"] = std::round(gp / 100) / 10;
     }
     // 2. Braking 50 -> 0 km/h (full pedal, dry asphalt), and 3. acceleration 0 -> 50 km/h.
     {

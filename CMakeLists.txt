@@ -66,6 +66,11 @@ if(IDS_BUILD_TESTS)
   target_link_libraries(ids_traffic_tests PRIVATE idscore Threads::Threads)
   target_compile_definitions(ids_traffic_tests PRIVATE IDS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
   add_test(NAME ids_traffic_tests COMMAND ids_traffic_tests)
+  # protected (armoured wheeled) and tracked vehicles, off-road lessons and rules
+  add_executable(ids_armour_tests tests/test_armour.cpp)
+  target_link_libraries(ids_armour_tests PRIVATE idscore)
+  target_compile_definitions(ids_armour_tests PRIVATE IDS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+  add_test(NAME ids_armour_tests COMMAND ids_armour_tests)
 endif()
 
 # trainee records command-line tool (import, list, export, verify)

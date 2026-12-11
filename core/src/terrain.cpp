@@ -54,9 +54,12 @@ static double smoothRamp(double s, double run, double grade, double blend) {
 
 double Ramp::heightAt(double x, double y) const {
     double s, t; area.toLocal(x, y, s, t);
-    if (std::fabs(t) > area.width * 0.5 + 3.0) return 0;
-    double side = 1.0;  // fade out at the sides over 3 m
-    if (std::fabs(t) > area.width * 0.5) side = 1.0 - (std::fabs(t) - area.width * 0.5) / 3.0;
+    if (std::fabs(t) > area.width * 0.5 + sideFade) return 0;
+    double side = 1.0;  // fade out at the sides
+    if (std::fabs(t) > area.width * 0.5) {
+        double u = (std::fabs(t) - area.width * 0.5) / sideFade;
+        side = 1.0 - u * u * (3 - 2 * u);
+    }
     double s0 = s + area.length * 0.5;  // from start of footprint
     const double blend = 2.0;
     double up = smoothRamp(s0, upLength, grade, blend);
@@ -198,6 +201,7 @@ void Terrain::load(const Json& map) {
         rp.upLength = r.get("up_length", 20.0);
         rp.topLength = r.get("top_length", 10.0);
         rp.downLength = r.get("down_length", 20.0);
+        rp.sideFade = std::max(0.5, r.get("side_fade_m", 3.0));
         rp.area.length = rp.upLength + rp.topLength + rp.downLength;
         ramps_.push_back(rp);
     }

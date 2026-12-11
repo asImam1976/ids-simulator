@@ -37,6 +37,8 @@ struct Ramp {
     double upLength = 20;   // run of the uphill section
     double topLength = 10;  // flat plateau
     double downLength = 20; // run of the downhill section (same grade)
+    double sideFade = 3.0;  // width over which the ramp blends into the ground at its sides [m]
+                            // (long fades make side slopes that can be driven onto from the side)
     double heightAt(double x, double y) const;
 };
 

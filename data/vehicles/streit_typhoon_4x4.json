@@ -1,0 +1,247 @@
+{
+  "id": "streit_typhoon_4x4",
+  "name": "STREIT Typhoon 4x4 MRAP (generic driver-training profile)",
+  "category": "protected",
+  "class": "mrap_4x4",
+  "validation_status": "PROVISIONAL - generic driver-training figures assembled from public open sources (listed in reference.sources). Not manufacturer data; masses, CG, suspension, gear ratios, sprocket/tyre radii and track geometry are estimates. Verify against the vehicle documentation of the user's fleet before use for assessment.",
+  "notes": "Heavy 4x4 MRAP on a commercial truck chassis. High centre of gravity (static stability factor about 0.7): rollover risk in fast turns and on side slopes. Run-flat tyres. Engine figure (400 hp Cummins 8.8 L) comes from a source that mixes 4x4 and 6x6 data: confirm.",
+  "dimensions": {
+    "length": 6.65,
+    "width": 2.43,
+    "height": 2.37,
+    "frame_height": 0.95
+  },
+  "body_sections": [
+    {
+      "x_from": -3.32,
+      "x_to": 1.25,
+      "top": 2.37
+    },
+    {
+      "x_from": 1.25,
+      "x_to": 3.32,
+      "top": 1.85
+    }
+  ],
+  "mass": {
+    "curb": 13500,
+    "cg_height": 1.5,
+    "cg_x": 0.45,
+    "payload_max": 2500,
+    "payload_region": [
+      -2.8,
+      0.4
+    ]
+  },
+  "aero": {
+    "cd": 0.8,
+    "frontal_area": 5.6
+  },
+  "tyre_default": {
+    "radius": 0.62,
+    "width": 0.425,
+    "vertical_stiffness": 900000,
+    "vertical_damping": 4000,
+    "mu": 0.85,
+    "nominal_load": 33000,
+    "peak_slip_ratio": 0.12,
+    "peak_slip_angle_deg": 7.0,
+    "relax_long": 0.35,
+    "relax_lat": 0.85,
+    "run_flat": true
+  },
+  "axles": [
+    {
+      "x": 2.1,
+      "track": 2.05,
+      "steer": true,
+      "driven": true,
+      "ride_frequency_hz": 1.45,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 650,
+      "brake_torque": 14000,
+      "bump_travel": 0.16,
+      "droop_travel": 0.18,
+      "arm_length": 0.7,
+      "spring_length": 0.7,
+      "wheel_inertia": 25
+    },
+    {
+      "x": -2.1,
+      "track": 2.05,
+      "steer": false,
+      "driven": true,
+      "ride_frequency_hz": 1.6,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 750,
+      "brake_torque": 13000,
+      "bump_travel": 0.16,
+      "droop_travel": 0.18,
+      "arm_length": 0.7,
+      "spring_length": 0.7,
+      "wheel_inertia": 25
+    }
+  ],
+  "steering": {
+    "lock_to_lock_deg": 1620,
+    "max_road_wheel_deg": 34,
+    "ackermann": 0.8,
+    "assist": 0.85,
+    "caster_trail": 0.04,
+    "rate_deg_per_sec": 540
+  },
+  "engine": {
+    "diesel": true,
+    "idle_rpm": 650,
+    "stall_rpm": 350,
+    "redline_rpm": 2300,
+    "limiter_rpm": 2450,
+    "inertia": 1.6,
+    "friction_torque": 85,
+    "engine_brake_torque": 204,
+    "starter_torque": 425,
+    "torque_curve": [
+      [
+        0,
+        0
+      ],
+      [
+        500,
+        765.0
+      ],
+      [
+        650,
+        1020.0
+      ],
+      [
+        975,
+        1530.0
+      ],
+      [
+        1300,
+        1700
+      ],
+      [
+        1700,
+        1527.5
+      ],
+      [
+        2100,
+        1355.1
+      ],
+      [
+        2300,
+        1151.8
+      ],
+      [
+        2600,
+        406.5
+      ]
+    ]
+  },
+  "gearbox": {
+    "type": "automatic",
+    "ratios": [
+      3.51,
+      1.91,
+      1.43,
+      1.0,
+      0.75,
+      0.64
+    ],
+    "reverse": -4.8,
+    "final_drive": 8.8,
+    "clutch_max_torque": 3200,
+    "upshift_rpm": 1950,
+    "downshift_rpm": 1100,
+    "converter_k": 0.03,
+    "converter_stall_ratio": 2.2,
+    "ratios_status": "PROVISIONAL - generic 6-speed automatic; ratios chosen to give about 100 km/h."
+  },
+  "brakes": {
+    "abs": true,
+    "air_brakes": true,
+    "lag_time": 0.3,
+    "handbrake_torque": 22000
+  },
+  "driver": {
+    "eye": [
+      0.85,
+      0.55,
+      2.05
+    ],
+    "mirrors": [
+      [
+        1.35,
+        1.38,
+        1.95
+      ],
+      [
+        1.35,
+        -1.38,
+        1.95
+      ]
+    ],
+    "vision": [
+      {
+        "face": "front",
+        "x": 1.25,
+        "y": 0.55,
+        "z": 2.0,
+        "w": 0.85,
+        "h": 0.42
+      },
+      {
+        "face": "front",
+        "x": 1.25,
+        "y": -0.55,
+        "z": 2.0,
+        "w": 0.85,
+        "h": 0.42
+      },
+      {
+        "face": "left",
+        "x": 0.8,
+        "y": 1.2,
+        "z": 2.0,
+        "w": 0.5,
+        "h": 0.34
+      },
+      {
+        "face": "right",
+        "x": 0.8,
+        "y": -1.2,
+        "z": 2.0,
+        "w": 0.5,
+        "h": 0.34
+      }
+    ]
+  },
+  "limits": {
+    "gradient_percent": 60,
+    "side_slope_percent": 30,
+    "limits_status": "Army Recognition: 60 % gradient, 30 % side slope."
+  },
+  "render": {
+    "style": "armoured",
+    "hull": "mrap",
+    "colour": [
+      176,
+      160,
+      120
+    ],
+    "matte": 0.8
+  },
+  "reference": {
+    "gross_mass_kg": 16000,
+    "top_speed_kph": 100,
+    "power_kw": 298,
+    "kerb_to_kerb_m": 18.2,
+    "turning_note": "army-technology.com gives a 9.1 m turning radius (doubled); that page mixes 4x4 and 6x6 data.",
+    "turning_convention_status": "UNCONFIRMED",
+    "sources": [
+      "https://armyrecognition.com/united_kingdom_british_army_wheeled_vehicle_uk/typhoon_4x4_streit_group_mrap_mine_resistant_ambush_protected_technical_data_sheet_pictures_video.html (6.65 m x 2.43 m x 2.37 m, GVM up to 16,000 kg, 60 % gradient, 30 % side slope, 920 mm ground clearance)",
+      "https://www.army-technology.com/?p=15297 (Kamaz 4x4 chassis, Cummins 8.8 L 400 hp, about 100 km/h, 9.1 m turning radius)"
+    ]
+  }
+}
