@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <string>
 #include <vector>
 #include "ids/autodriver.h"
@@ -62,10 +63,11 @@ static void testLoadErrors() {
     std::printf("load errors\n");
     Json j = Json::loadFile(kLoop);
     auto tryLoad = [&](const Json& doc, const std::string& expect) {
-        std::string path = "/tmp/ids_convoy_bad.json";
-        doc.saveFile(path);
+        // the system temp folder: "/tmp" does not exist on Windows (an uncaught write error aborted the test there)
+        std::string path = (std::filesystem::temp_directory_path() / "ids_convoy_bad.json").string();
         Session s; std::string err;
-        bool ok = s.load(path, D, &err);
+        bool ok = true;
+        try { doc.saveFile(path); ok = s.load(path, D, &err); } catch (const std::exception& e) { err = e.what(); CHECK(false, "%s", err.c_str()); return; }
         CHECK(!ok && err.find(expect) != std::string::npos, "expected '%s', got '%s'", expect.c_str(), err.c_str());
     };
     Json a = j; a["convoy"]["spacing"]["min_m"] = 80.0;
@@ -95,7 +97,6 @@ static void testLineUp() {
     std::vector<DriverInputs> hold(3); for (auto& h : hold) h.handbrake = 1;
     for (int i = 0; i < 2000; ++i) s.tickAll(hold);
     CHECK(s.convoy.state() == "forming_up", "state %s", s.convoy.state().c_str());
-    CHECK(s.traffic.vehicles()[static_cast<std::size_t>(0)].speed == 0 || true, "");
     double lead0 = s.convoy.memberS(0);
     for (int i = 0; i < 400; ++i) s.tickAll(hold);
     CHECK(std::fabs(s.convoy.memberS(0) - lead0) < 1e-9, "lead held while forming up");
