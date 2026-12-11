@@ -13,7 +13,7 @@ BeamNG.tech is a commercial product of BeamNG GmbH. It is **not** part of IDS, a
 is in this repository: no BeamNG code, BeamNGpy code, vehicles, levels or other assets. The bridge
 is IDS's own code, which talks to BeamNG.tech over its documented network API.
 
-To use it, NDA/NASST must get a BeamNG.tech licence from BeamNG GmbH (https://beamng.tech), for
+To use it, the training organisation must get a BeamNG.tech licence from BeamNG GmbH (https://beamng.tech), for
 research or commercial use as it applies, and install BeamNG.tech on each rig PC that will use it.
 Check the licence terms for training-simulator use before you deploy. The BeamNG vehicle and level
 names in `data/beamng/bridge.json` are only settings. They refer to content in your own licensed
