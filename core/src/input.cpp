@@ -17,6 +17,8 @@ Json DriverInputs::toJson() const {
     if (highBeam) j["hi"] = true;
     if (fogLights) j["fog"] = true;
     if (wipers) j["wip"] = wipers;
+    if (blackout) j["bo"] = true;
+    if (nightVision) j["nvg"] = true;
     return j;
 }
 
@@ -34,6 +36,7 @@ DriverInputs DriverInputs::fromJson(const Json& j) {
     d.mirrorCheckCentre = j.getBool("mc", false); d.headlights = j.getBool("lights", false);
     d.highBeam = j.getBool("hi", false); d.fogLights = j.getBool("fog", false);
     d.wipers = std::max(0, std::min(3, static_cast<int>(j.get("wip", 0.0))));
+    d.blackout = j.getBool("bo", false); d.nightVision = j.getBool("nvg", false);
     return d;
 }
 
@@ -158,6 +161,9 @@ DriverInputs mapInputs(const CalibrationProfile& c, const std::vector<RawDeviceS
     if (c.buttons.count("fog_lights")) o.fogLights = readButton(c, devs, "fog_lights");
     if (c.buttons.count("wipers_fast") || c.buttons.count("wipers_normal") || c.buttons.count("wipers_intermittent"))
         o.wipers = readButton(c, devs, "wipers_fast") ? 3 : readButton(c, devs, "wipers_normal") ? 2 : readButton(c, devs, "wipers_intermittent") ? 1 : 0;
+    // Military light switch and night-vision device (held switch positions when bound)
+    if (c.buttons.count("blackout")) o.blackout = readButton(c, devs, "blackout");
+    if (c.buttons.count("night_vision")) o.nightVision = readButton(c, devs, "night_vision");
     return o;
 }
 

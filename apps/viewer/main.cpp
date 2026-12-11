@@ -19,6 +19,7 @@
 #include "roads_render.h"
 #include "vehicle_model.h"
 #include "weather_fx.h"
+#include "nightvision_fx.h"
 #include "ids/autodriver.h"
 #include "ids/beamng.h"
 #include "ids/session.h"
@@ -264,6 +265,7 @@ int main(int argc, char** argv) {
     std::string dataDir = "data", lessonPath = "data/lessons/basic_moveoff_stop.json", devicesPath, telemetry;
     int instructorPort = 9100, width = 1600, height = 900;
     bool fullscreen = false, listDevices = false, autoDrive = false, startDebug = false, startHelp = true, hud = true, startHatchUp = false;
+    bool startBlackout = false, startNvg = false, nvgWhite = false;   // blackout lights / night-vision device at the start
     int startCam = 1;
     int quality = 2;
     if (const char* g = std::getenv("IDS_GRAPHICS")) { std::string q = g; quality = q == "low" ? 0 : (q == "medium" ? 1 : 2); }   // station-wide default
@@ -291,6 +293,9 @@ int main(int argc, char** argv) {
         else if (a == "--debug-beams") startDebug = true;
         else if (a == "--no-help") startHelp = false;
         else if (a == "--hatch-up") startHatchUp = true;
+        else if (a == "--blackout") startBlackout = true;
+        else if (a == "--nvg") startNvg = true;
+        else if (a == "--nvg-white") nvgWhite = true;
         else if (a == "--no-hud") hud = false;
         else if (a == "--screenshot") { screenshotAt = std::atof(next().c_str()); screenshotPath = next(); }
         else if (a == "--join") joinHost = next();
@@ -405,6 +410,9 @@ int main(int argc, char** argv) {
     art.init(quality);
     ids_render::WeatherFx wx;
     wx.init(quality);
+    ids_render::NightVisionFx nv;
+    nv.init();
+    nv.setWhitePhosphor(nvgWhite);
     Scene sc;
     auto rebuildScene = [&]() {
         if (sc.built) for (auto& tile : sc.terrain) UnloadMesh(tile.mesh);
@@ -446,7 +454,7 @@ int main(int argc, char** argv) {
     auto ownAuto = [&]() {
         if ((sharedLocal || (!joined && !s.world.terrain.controls().empty())) && !driver.plan().reverse) { bool u = false; double cap = s.advisorySpeed(own, driver.plan().path, driver.targetIndex(), &u); driver.setSpeedCap(cap, u); }
         DriverConditions dc = s.driverConditions(own);
-        driver.setConditions(dc.headlights, dc.fogLights, dc.wipers, dc.maxKph);
+        driver.setConditions(dc.headlights, dc.fogLights, dc.wipers, dc.maxKph, dc.blackout, dc.nightVision);
         for (auto& c : driver.takeCommands()) s.command(own > 0 ? "@" + std::to_string(own) + " " + c : c);   // trailer controls
         DriverInputs r = driver.update(*s.world.vehicles[static_cast<std::size_t>(own)], World::kControlDt);
         if (driver.done() && leg + 1 < legs.size()) driver.setPlan(legs[++leg]);
@@ -463,7 +471,7 @@ int main(int argc, char** argv) {
             bool u = false; double cap = s.advisorySpeed(i, others[ui].plan().path, others[ui].targetIndex(), &u);
             others[ui].setSpeedCap(cap, u);
             DriverConditions dc = s.driverConditions(i);
-            others[ui].setConditions(dc.headlights, dc.fogLights, dc.wipers, dc.maxKph);
+            others[ui].setConditions(dc.headlights, dc.fogLights, dc.wipers, dc.maxKph, dc.blackout, dc.nightVision);
             for (auto& c : others[ui].takeCommands()) s.command(i > 0 ? "@" + std::to_string(i) + " " + c : c);
             ins[ui] = others[ui].update(*s.world.vehicles[ui], World::kControlDt);
             if (others[ui].done() && otherLeg[ui] + 1 < otherLegs[ui].size()) others[ui].setPlan(otherLegs[ui][++otherLeg[ui]]);
@@ -476,6 +484,7 @@ int main(int argc, char** argv) {
     // Keyboard driver state
     DriverInputs kb;
     kb.seatbelt = false;
+    kb.blackout = startBlackout; kb.nightVision = startNvg;
     int camMode = startCam;  // 0 driver, 1 chase, 2 orbit, 3 top
     float orbitYaw = startOrbit[0], orbitPitch = startOrbit[1], orbitDist = startOrbit[2];
     bool debug = startDebug, help = startHelp, mirrorsOn = true;
@@ -518,6 +527,10 @@ int main(int argc, char** argv) {
         if (IsKeyPressed(KEY_X)) kb.highBeam = !kb.highBeam;
         if (IsKeyPressed(KEY_F)) kb.fogLights = !kb.fogLights;
         if (IsKeyPressed(KEY_SEMICOLON)) kb.wipers = (kb.wipers + 1) % 4;
+        // military light discipline: ' blackout lights (headlamps stay dark), / night-vision goggles or periscope
+        if (IsKeyPressed(KEY_APOSTROPHE)) kb.blackout = !kb.blackout;
+        if (IsKeyPressed(KEY_SLASH)) kb.nightVision = !kb.nightVision;
+        if (IsKeyPressed(KEY_BACKSLASH)) nv.setWhitePhosphor(!nv.whitePhosphor());
         // Looking at a mirror (head turn) counts as an observation check.
         lookYaw = IsKeyDown(KEY_J) ? 60 : IsKeyDown(KEY_L) ? -60 : (IsKeyDown(KEY_K) ? 180 : 0);
         kb.mirrorCheckLeft = IsKeyDown(KEY_J); kb.mirrorCheckRight = IsKeyDown(KEY_L); kb.mirrorCheckCentre = IsKeyDown(KEY_K) || IsKeyDown(KEY_M);
@@ -556,6 +569,8 @@ int main(int argc, char** argv) {
             if (!cal.buttons.count("headlights")) dev.headlights = kb.headlights;
             if (!cal.buttons.count("high_beam")) dev.highBeam = kb.highBeam;
             if (!cal.buttons.count("fog_lights")) dev.fogLights = kb.fogLights;
+            if (!cal.buttons.count("blackout")) dev.blackout = kb.blackout;
+            if (!cal.buttons.count("night_vision")) dev.nightVision = kb.nightVision;
             if (!cal.buttons.count("wipers_normal") && !cal.buttons.count("wipers_fast") && !cal.buttons.count("wipers_intermittent")) dev.wipers = kb.wipers;
             dev.mirrorCheckLeft = kb.mirrorCheckLeft; dev.mirrorCheckRight = kb.mirrorCheckRight; dev.mirrorCheckCentre = kb.mirrorCheckCentre;
             if (dev.handbrake < 0.01) dev.handbrake = kb.handbrake;
@@ -566,6 +581,7 @@ int main(int argc, char** argv) {
         else if (beamng && beamng->inputsFromBeamng()) {
             // the trainee drives in BeamNG; procedure items BeamNG has no input for stay on this station's keys
             DriverInputs b = beamng->driverInputs(own);
+            b.blackout = in.blackout; b.nightVision = in.nightVision;
             b.seatbelt = in.seatbelt; b.mirrorCheckLeft = in.mirrorCheckLeft; b.mirrorCheckRight = in.mirrorCheckRight; b.mirrorCheckCentre = in.mirrorCheckCentre;
             in = b;
         }
@@ -630,8 +646,11 @@ int main(int argc, char** argv) {
             Vec3 eyeB = headOut ? Vec3{dj["eye_hatch_up"][0].num(), dj["eye_hatch_up"][1].num(), dj["eye_hatch_up"][2].num()} : veh.profile().driverEye;
             Vec3 eye = veh.bodyToWorld(eyeB);
             double y = deg2rad(lookYaw);
-            Vec3 dir = F * Vec3{std::cos(y), std::sin(y), headOut ? -0.3 : -0.06};   // head out of the hatch: looking over the hull front
+            Vec3 dir = F * Vec3{std::cos(y), std::sin(y), headOut ? (veh.lastInputs().nightVision ? -0.12 : -0.3) : -0.06};   // head out of the hatch: looking over the hull front (further ahead with goggles)
             cam.position = V(eye); cam.target = V(eye + dir * 10); cam.up = V(F.c2); cam.fovy = 65;
+            // night-vision goggles: a round picture of about 40 degrees (the night periscope keeps the vision blocks)
+            bool periscope = !headOut && dj.has("eye_hatch_up") && dj.has("vision");
+            if (veh.lastInputs().nightVision && !periscope) cam.fovy = ids_render::NightVisionFx::kGoggleFovy;
         } else if (camMode == 1) {
             double L = veh.profile().length + (veh.trailer() ? veh.trailer()->profile().length * 0.8 : 0.0);
             Vec3 back = F * Vec3{-(L * 0.9 + 5), 0, 0}; back.z = 0;
@@ -667,16 +686,33 @@ int main(int argc, char** argv) {
             }
         }
 
-        BeginDrawing();
+        int W = GetScreenWidth(), H = GetScreenHeight();
+        bool headOutNow = hatchUp && veh.profile().raw["driver"].has("eye_hatch_up");
+        // night-vision device: the driver's view goes through the image intensifier
+        const bool nvgView = camMode == 0 && veh.lastInputs().nightVision;
+        const bool nvgPeriscope = nvgView && !headOutNow && veh.profile().raw["driver"].has("eye_hatch_up") && veh.profile().raw["driver"].has("vision");
+        float nvgGain = 1.f, nvgOver = 0.f;
+        if (nvgView) {
+            nvgGain = ids_render::NightVisionFx::gainFor(wx.ambient(), wx.daylight());
+            nvgOver = ids_render::NightVisionFx::overloadFor(wx.daylight());
+            BeginTextureMode(nv.target(W, H));
+        } else BeginDrawing();
         ClearBackground({150, 190, 230, 255});
         BeginMode3D(cam);
-        bool headOutNow = hatchUp && veh.profile().raw["driver"].has("eye_hatch_up");
         art.setHatchOpen(headOutNow ? &veh : nullptr);
+        wx.setNightVisionGain(nvgGain);
         drawWorld(fx, art, wx, s, sc, cam, own, camMode == 0 && !headOutNow ? own : -1, debug, now);
+        wx.setNightVisionGain(1.f);
         EndMode3D();
-        if (camMode == 0 && !headOutNow) wx.drawWindscreen(s, own, GetScreenWidth(), GetScreenHeight());
+        if (camMode == 0 && !headOutNow) wx.drawWindscreen(s, own, W, H);
+        if (nvgView) {
+            EndTextureMode();
+            BeginDrawing();
+            ClearBackground(BLACK);
+            nv.composite(nvgPeriscope ? ids_render::NightVisionFx::Mode::Periscope : ids_render::NightVisionFx::Mode::Goggles, nvgGain, nvgOver, GetTime(), W, H);
+            if (nvgOver > 0.3f) DrawText("NIGHT VISION: TOO BRIGHT - take the device off in daylight", W / 2 - 300, 40, 22, ORANGE);
+        }
 
-        int W = GetScreenWidth(), H = GetScreenHeight();
         if (IsKeyPressed(KEY_F11)) hud = !hud;
         double shownTime = joined ? client.hostTime() : s.world.time();
         if (hud) {
@@ -734,6 +770,13 @@ int main(int argc, char** argv) {
         lamp("MAIN BEAM", li.headlights && li.highBeam, SKYBLUE);
         lamp("FOG", li.fogLights, GREEN);
         { static const char* wl[4] = {"WIPERS", "WIPERS INT", "WIPERS", "WIPERS FAST"}; lamp(wl[std::clamp(li.wipers, 0, 3)], li.wipers > 0, GREEN); }
+        if (li.blackout || li.nightVision) {   // light discipline lamps on a strip above the speedometer
+            int sx = lx, sr = lrow; lx = 30; lrow = dy - 32;
+            DrawRectangle(lx - 6, lrow - 3, 230, 32, Fade(BLACK, 0.55f));
+            lamp("BLACKOUT", li.blackout, Color{110, 160, 255, 255});
+            lamp("NVG", li.nightVision, Color{120, 255, 110, 255});
+            lx = sx; lrow = sr;
+        }
         if (veh.trailer()) {   // semi-trailer lamps on a strip above the dashboard
             const auto& h = veh.hitch();
             lx = 400; lrow = dy - 32;
@@ -770,7 +813,7 @@ int main(int argc, char** argv) {
         DrawText(veh.profile().name.substr(0, 60).c_str(), px, py + 214, 14, GRAY);
 
         if (help) {
-            DrawRectangle(10, 10, 470, 330, Fade(BLACK, 0.55f));
+            DrawRectangle(10, 10, 470, 360, Fade(BLACK, 0.55f));
             const char* lines[] = {
                 "Arrows/WASD steer, throttle, brake   Q/Shift clutch",
                 "1-6 gears, R reverse, N neutral, E/Z seq up/down",
@@ -783,6 +826,7 @@ int main(int argc, char** argv) {
                 "F9 mirrors  F10 auto-driver  F11 hide panels  F1 hide help",
                 "Trailer: T legs  Y air lines  P trailer brake  O release",
                 "U driver's hatch up/down (armoured vehicles)",
+                "' blackout lights  / night vision  \\ green/white phosphor",
                 "Instructor UDP port: see README (pause, fault, ...)",
             };
             int hy = 20;
@@ -811,6 +855,7 @@ int main(int argc, char** argv) {
         client.request("leave", 0.3);
         for (auto& t : mirrorTex) UnloadRenderTexture(t);
         art.clear();
+        nv.shutdown();
         fx.shutdown();
         for (auto& tile : sc.terrain) UnloadMesh(tile.mesh);
         if (sc.hasRoads) UnloadModel(sc.roads);
@@ -830,6 +875,7 @@ int main(int argc, char** argv) {
 
     for (auto& t : mirrorTex) UnloadRenderTexture(t);
     art.clear();
+    nv.shutdown();
     fx.shutdown();
     for (auto& tile : sc.terrain) UnloadMesh(tile.mesh);
     if (sc.hasRoads) UnloadModel(sc.roads);

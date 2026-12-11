@@ -29,6 +29,8 @@ struct Environment {
     double wetness = 0.0;             // road water 0 dry .. 1 soaked (state: follows the rain)
     bool roadDries = true;            // a wet road dries when the rain stops (off for fixed "wet" lessons)
     bool streetLights = true;         // street lights where the map has them switch on at dusk
+    double moonlight = 0.0;           // moonlight at night 0 (moonless, starlight only) .. 1 (full moon high in a
+                                      // clear sky); set by the lesson or instructor, cut by cloud and rain
 
     // ---- derived values (pure functions of the settings)
     double sunElevationDeg() const;
@@ -38,6 +40,9 @@ struct Environment {
     double visibilityM() const;       // meteorological visibility (fog, haze, rain), 20 km when clear
     double waterFilmMm() const;       // standing water on sealed roads [mm]
     bool streetLightsOn() const { return streetLights && sunElevationDeg() < 2.0; }
+    // Natural night light 0..1 (moon through the cloud; starlight alone is about 0.1): drives the
+    // night-vision range and how much an unlit road shows.
+    double nightLight() const;
 
     // Highest speed at which a vehicle can stop within `distance` metres (reaction time, then
     // constant deceleration). Used for "speed for the conditions" (driver and AI).

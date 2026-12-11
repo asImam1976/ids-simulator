@@ -412,6 +412,13 @@ Json Session::stationCommand(const std::string& cmdLine, const std::string& c, s
         r["score"] = as.score(); r["passed"] = as.passed();
         r["wet"] = world.terrain.globalWet(); r["payload_kg"] = v.payload();
         r["environment"] = env.toJson();
+        {   // the trainee's lamps as lit, for the instructor (light discipline on blackout drives)
+            const DriverInputs& li = v.lastInputs();
+            Json l = Json::object();
+            l["headlights"] = li.headlights; l["high_beam"] = li.highBeam; l["fog"] = li.fogLights;
+            l["blackout"] = li.blackout; l["night_vision"] = li.nightVision;
+            r["lights"] = l;
+        }
         Json f = Json::object();
         f["brake_fade"] = v.faults().brakeFade; f["assist_loss"] = v.faults().steeringAssistLoss;
         f["abs_failure"] = v.faults().absFailure; f["oil_warning"] = v.faults().oilPressureWarning;

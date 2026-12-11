@@ -156,7 +156,8 @@ void WeatherFx::setupView(Renderer& fx, const ids::Session& s, int own, const Ca
     float sunK = sm(-1.f, 9.f, el) * (1 - overcast) * std::clamp(murk, 0.f, 1.f);
     R.sunColor = mul3(Vector3{8.3f * warm.x, 8.0f * warm.y, 7.5f * warm.z}, sunK);
     // sky light: day blue, overcast grey, warm twilight band, dark night
-    float amb = 0.012f + 0.988f * day;
+    float moon = static_cast<float>(e.moonlight) * (1 - sm(0.f, 0.3f, day));   // moonlight matters only at night
+    float amb = 0.012f + 0.988f * day + 0.03f * moon;
     ambient_ = amb * (1 - 0.45f * overcast);
     Vector3 zen = mix3({0.10f, 0.26f, 0.72f}, {0.42f, 0.45f, 0.5f}, overcast);
     Vector3 hor = mix3({0.52f, 0.64f, 0.80f}, {0.55f, 0.57f, 0.6f}, overcast);
@@ -164,6 +165,7 @@ void WeatherFx::setupView(Renderer& fx, const ids::Session& s, int own, const Ca
     hor = Vector3Add(mul3(hor, ambient_), mul3({0.55f, 0.27f, 0.12f}, twi * 0.6f));
     zen = Vector3Add(mul3(zen, ambient_), mul3({0.05f, 0.04f, 0.10f}, twi * 0.5f));
     if (day < 0.05f) { zen = Vector3Add(zen, {0.001f, 0.002f, 0.006f}); hor = Vector3Add(hor, {0.008f, 0.008f, 0.011f}); }   // night sky and town glow
+    if (moon > 0) { zen = Vector3Add(zen, mul3({0.005f, 0.007f, 0.012f}, moon * (1 - overcast))); hor = Vector3Add(hor, mul3({0.006f, 0.008f, 0.011f}, moon * (1 - overcast))); }
     R.zenith = zen; R.horizon = hor;
     R.groundAmb = mul3({0.20f, 0.19f, 0.15f}, ambient_);
     // fog, harmattan dust and rain murk
@@ -179,7 +181,7 @@ void WeatherFx::setupView(Renderer& fx, const ids::Session& s, int own, const Ca
     R.fogColor = wcol;
     R.fog = std::max(0.0009f, 3.6f / std::max(vis, 20.f));
     R.skyFog = std::clamp((1.f - std::exp(-2400.f / std::max(vis, 20.f)) - 0.11f) / 0.89f, 0.f, 1.f);
-    R.exposure = (0.8f + 1.5f * (1.f - std::sqrt(day))) * (1.f + 0.25f * overcast);
+    R.exposure = (0.8f + 1.5f * (1.f - std::sqrt(day))) * (1.f + 0.25f * overcast) * nvgGain_;
     R.wet = static_cast<float>(s.world.terrain.wetness());
 
     // ---- local lights: own headlights first, then the nearest other lamps
@@ -191,8 +193,16 @@ void WeatherFx::setupView(Renderer& fx, const ids::Session& s, int own, const Ca
     const Vector3 head{1.0f, 0.95f, 0.86f};
     auto beams = [&](const ids::Vehicle& v, bool full) {
         const auto& in = v.lastInputs();
-        if (!in.headlights) return;
         const auto& p = v.profile();
+        if (in.blackout) {   // hooded blackout drive lamp: one dim, wide, short pool of light low on the left front
+            Vec3 c = v.bodyToWorld({p.length / 2 - 0.05, p.width / 2 - 0.25, std::min(0.9, 0.3 * p.height + 0.1)});
+            Vec3 f = v.frame() * Vec3{1, 0, -0.12};
+            LocalLight L; L.pos = toRl(c.x, c.y, c.z); L.dir = Vector3Normalize(toRl(f.x, f.y, f.z));
+            L.color = mul3({1.0f, 0.93f, 0.8f}, full ? 22.f : 14.f); L.range = 28; L.cosCone = std::cos(50.f * DEG2RAD); L.dipped = true;
+            add(L);
+            return;
+        }
+        if (!in.headlights) return;
         double z = std::min(1.15, 0.38 * p.height + 0.12), y = p.width / 2 - 0.32, x = p.length / 2 - 0.05;
         Vec3 fwdLow = v.frame() * Vec3{1, 0, -0.04}, fwdHigh = v.frame() * Vec3{1, 0, -0.006};
         if (full) {
@@ -229,7 +239,7 @@ void WeatherFx::setupView(Renderer& fx, const ids::Session& s, int own, const Ca
     std::vector<Cand> cands;
     Vec3 eye = camWorld(cam);
     for (std::size_t i = 0; i < s.world.vehicles.size(); ++i) {
-        if (static_cast<int>(i) == own || !s.world.vehicles[i]->lastInputs().headlights) continue;
+        if (static_cast<int>(i) == own || !(s.world.vehicles[i]->lastInputs().headlights || s.world.vehicles[i]->lastInputs().blackout)) continue;
         double d = (s.world.vehicles[i]->position() - eye).length();
         if (d < 150) cands.push_back({d, 0, static_cast<int>(i)});
     }
@@ -292,10 +302,13 @@ void WeatherFx::drawOverlays3D(const ids::Session& s, int own, const Camera3D& c
     rlDisableDepthMask();
     // ---- glare around lamps at night (additive soft discs, hidden behind solid objects)
     if (daylight_ < 0.5f) {
-        float k = (0.5f - daylight_) * 2.f;
+        float k = std::min(1.f, (0.5f - daylight_) * 2.f * nvgGain_);
+        const float bloom = nvgGain_ > 1.f ? 2.2f : 1.f;   // an image intensifier blooms every lamp into a halo
         BeginBlendMode(BLEND_ADDITIVE);
+        rlDisableBackfaceCulling();   // the discs face the camera whichever way round they were wound
         Vec3 eye = camWorld(cam);
         auto glare = [&](Vector3 p, float size, Color c) {
+            size *= bloom;
             const int seg = 12;
             rlBegin(RL_TRIANGLES);
             for (int i = 0; i < seg; ++i) {
@@ -327,8 +340,19 @@ void WeatherFx::drawOverlays3D(const ids::Session& s, int own, const Camera3D& c
         for (std::size_t i = 0; i < s.world.vehicles.size(); ++i) {
             if (static_cast<int>(i) == own && driverView) continue;
             const ids::Vehicle& v = *s.world.vehicles[i];
-            if (!v.lastInputs().headlights) continue;
             const auto& p = v.profile();
+            if (v.lastInputs().blackout) {   // blackout markers: tiny dim points, front pair and rear pair (red)
+                double mz = std::min(1.0, 0.33 * p.height + 0.1), my = p.width / 2 - 0.12;
+                for (double side : {-1.0, 1.0}) {
+                    Vec3 f = v.bodyToWorld({p.length / 2 + 0.25, side * my, mz}), r = v.bodyToWorld({-p.length / 2 - 0.25, side * my, mz});   // just outside the body so the hull does not hide them
+                    double df = (f - eye).length(), dr = (r - eye).length();
+                    unsigned char a = static_cast<unsigned char>(120 * k);
+                    if (df < 400) glare(toRl(f.x, f.y, f.z), static_cast<float>(0.07 + df * 0.0016), {a, static_cast<unsigned char>(a * 0.85f), static_cast<unsigned char>(a * 0.6f), 255});
+                    if (dr < 400) glare(toRl(r.x, r.y, r.z), static_cast<float>(0.07 + dr * 0.0016), {static_cast<unsigned char>(a * 1.4f), 0, 0, 255});
+                }
+                continue;
+            }
+            if (!v.lastInputs().headlights) continue;
             double z = std::min(1.15, 0.38 * p.height + 0.12), y = p.width / 2 - 0.32, x = p.length / 2 + 0.02;
             for (double side : {-1.0, 1.0}) headGlare(v.bodyToWorld({x, side * y, z}), v.frame().c0, v.lastInputs().highBeam);
         }
@@ -351,6 +375,7 @@ void WeatherFx::drawOverlays3D(const ids::Session& s, int own, const Camera3D& c
                 }
             }
         rlDrawRenderBatchActive();
+        rlEnableBackfaceCulling();
         EndBlendMode();
     }
     // ---- falling rain: streaks around the camera, lit by the sky and the headlights
