@@ -7,6 +7,8 @@ it is optional and works without internet: a PC that cannot reach GitHub just re
 ## Where updates come from
 
 1. **The GitHub release page** of the project (`github.com/asImam1976/ids-simulator/releases`).
+   Only releases that carry a file for this kind of PC count, so a tag published with no files
+   (or still being built) is never offered, and the newest such release wins.
    Each release built from a `v*` tag carries the Windows installer, the Ubuntu bundles and `.deb`
    packages, and `SHA256SUMS-*.txt` files listing their SHA-256 checksums.
 2. **An offline update folder**: a USB stick, or a shared folder on the instructor PC, holding

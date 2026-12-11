@@ -155,6 +155,14 @@ static void testReleaseParsing() {
     ReleaseInfo s, p;
     CHECK(parseGithubRelease(arr, s) && s.version.str() == "0.1.1", "stable: %s", s.version.str().c_str());
     CHECK(parseGithubRelease(arr, p, true) && p.version.str() == "0.3.0-rc1", "with pre-releases: %s", p.version.str().c_str());
+    // v0.2.0 tagged with no files (or still building) must not be offered over v0.1.1 that has them
+    Json withEmpty = Json::parse(std::string("[") + R"({"tag_name":"v0.2.0","prerelease":false,"assets":[]},)" +
+                                 R"({"tag_name":"v0.3.0","prerelease":false,"assets":[{"name":"notes.txt","browser_download_url":"https://x/n"}]},)" + kRelease + "]");
+    ReleaseInfo e1, e2, e3;
+    CHECK(parseGithubRelease(withEmpty, e1, false, "windows") && e1.version.str() == "0.1.1", "empty v0.2.0 skipped: %s", e1.version.str().c_str());
+    CHECK(parseGithubRelease(withEmpty, e2, false, "ubuntu24.04") && e2.version.str() == "0.1.1", "ubuntu too: %s", e2.version.str().c_str());
+    CHECK(!parseGithubRelease(Json::parse(R"([{"tag_name":"v0.2.0","assets":[]}])"), e3, false, "windows"), "only empty releases: nothing to offer");
+    CHECK(!parseGithubRelease(Json::parse("[]"), e3, false, "windows"), "no releases at all");
     ReleaseInfo none;
     CHECK(!parseGithubRelease(Json::parse(R"({"message":"Not Found"})"), none), "404 reply is not a release");
 }

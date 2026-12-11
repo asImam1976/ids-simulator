@@ -44,8 +44,10 @@ struct ReleaseInfo {
     std::string source;             // "github" or the offline folder
 };
 
-// GitHub REST "release" object (or an array of them: the newest allowed one is taken).
-bool parseGithubRelease(const Json& j, ReleaseInfo& out, bool allowPrerelease = false);
+// GitHub REST "release" object (or an array of them: the newest allowed one is taken). With a
+// platform, only releases that carry a file for that platform count, so a tag published without
+// installers (an empty or half-built release) is never offered as an update.
+bool parseGithubRelease(const Json& j, ReleaseInfo& out, bool allowPrerelease = false, const std::string& platform = "");
 // "<hex>  <file>" lines (sha256sum format) into asset checksums where the asset has none.
 void applyChecksumList(const std::string& text, ReleaseInfo& rel);
 

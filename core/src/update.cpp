@@ -123,17 +123,18 @@ static bool releaseFrom(const Json& r, ReleaseInfo& out) {
     return true;
 }
 
-bool parseGithubRelease(const Json& j, ReleaseInfo& out, bool allowPrerelease) {
+bool parseGithubRelease(const Json& j, ReleaseInfo& out, bool allowPrerelease, const std::string& platform) {
+    auto fits = [&](const ReleaseInfo& r) { return !(r.prerelease && !allowPrerelease) && (platform.empty() || pickAsset(r, platform)); };
     if (j.isObject()) {
         ReleaseInfo r;
-        if (!releaseFrom(j, r) || (r.prerelease && !allowPrerelease)) return false;
+        if (!releaseFrom(j, r) || !fits(r)) return false;
         out = r;
         return true;
     }
     bool found = false;
     for (const auto& it : j.items()) {
         ReleaseInfo r;
-        if (!releaseFrom(it, r) || (r.prerelease && !allowPrerelease)) continue;
+        if (!releaseFrom(it, r) || !fits(r)) continue;
         if (!found || compareVersions(r.version, out.version) > 0) { out = r; found = true; }
     }
     return found;
@@ -411,11 +412,13 @@ UpdateStatus checkForUpdate(const UpdateConfig& cfg, ReleaseInfo* releaseOut) {
     if (!cfg.offlineFolder.empty() && scanOfflineFolder(cfg.offlineFolder, plat, off)) { best = off; have = true; }
 
     std::string body;
-    const std::string api = "https://api.github.com/repos/" + cfg.repo + (cfg.allowPrerelease ? "/releases?per_page=20" : "/releases/latest");
+    // The release list, not /releases/latest: "latest" can be a tag published with no files yet
+    // (or one about to be deleted), and only a release with a file for this computer counts.
+    const std::string api = "https://api.github.com/repos/" + cfg.repo + "/releases?per_page=30";
     if (httpGet(api, body, cfg.timeoutSeconds, &netErr)) {
         try {
             ReleaseInfo gh;
-            if (parseGithubRelease(Json::parse(body), gh, cfg.allowPrerelease)) {
+            if (parseGithubRelease(Json::parse(body), gh, cfg.allowPrerelease, plat)) {
                 // checksum files attached to the release (SHA256SUMS-*.txt) for assets without a digest
                 for (const auto& a : gh.assets) {
                     if (lower(a.name).rfind("sha256sums", 0) != 0) continue;
@@ -435,7 +438,7 @@ UpdateStatus checkForUpdate(const UpdateConfig& cfg, ReleaseInfo* releaseOut) {
         st.message = "could not reach the release page: " + netErr;
         return st;
     }
-    if (!have) { st.state = "up_to_date"; st.latest = st.current; st.message = "no release published yet"; return st; }
+    if (!have) { st.state = "up_to_date"; st.latest = st.current; st.message = "no published release has a file for this computer (" + plat + ") yet"; return st; }
     st.latest = best.version.str();
     st.pageUrl = best.pageUrl;
     st.source = best.source;
