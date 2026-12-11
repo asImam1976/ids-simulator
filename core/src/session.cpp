@@ -66,7 +66,7 @@ bool Session::load(const std::string& path, const std::string& dir, std::string*
         if (j.has("convoy")) {
             if (!isShared) throw std::runtime_error("convoy: only a shared lesson (with \"drivers\") can have a convoy block");
             const Json& cj = j["convoy"];
-            std::string ref = cj.has("route_lesson") ? cj.get("route_lesson", "") : j["drivers"][0].get("lesson", "");
+            std::string ref = cj.has("route_lesson") ? cj.get("route_lesson", "") : j["drivers"].items().front().get("lesson", "");
             std::vector<Vec3> route;
             if (!cj.has("path")) {
                 Json rl = Json::loadFile(driverLessonPath(ref, dir));
