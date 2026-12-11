@@ -234,7 +234,7 @@ static void testReplayWithLiveChanges() {
         if (t == 6000) s.command("weather clear fog 90");
         bool u = false; d.setSpeedCap(s.traffic.advisorySpeed(s.world, 0, d.plan().path, d.targetIndex(), &u), u);
         DriverConditions dc = s.driverConditions(0);
-        d.setConditions(dc.headlights, dc.fogLights, dc.wipers, dc.maxKph);
+        d.setConditions(dc.headlights, dc.fogLights, dc.wipers, dc.maxKph, dc.blackout, dc.nightVision);
         s.tick(d.update(*s.world.vehicles[0], World::kControlDt));
     }
     CHECK(s.env.timeOfDay > 21.1, "clock ran at x120 (%.2f)", s.env.timeOfDay);

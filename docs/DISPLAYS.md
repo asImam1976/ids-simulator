@@ -96,3 +96,4 @@ In the headset:
 * No anti-aliasing in the headset yet (the monitor view has 4x MSAA). Raise `vr_supersample_percent` to 130 to 150 if edges shimmer and the GPU allows.
 * No hand controllers: the trainee drives with the wheel, pedals and shifter as usual.
 * On Linux VR needs an X11 session (not Wayland).
+* Night vision (`/`) on three monitors or in the headset brightens the scene like the intensifier but does not draw the round goggle picture or phosphor colour; that look is only on the single-monitor view.

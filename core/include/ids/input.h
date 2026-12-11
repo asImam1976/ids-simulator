@@ -27,6 +27,12 @@ struct DriverInputs {
     bool highBeam = false;         // main beam (lights only with headlights on)
     bool fogLights = false;        // front and rear fog lamps
     int wipers = 0;                // 0 off, 1 intermittent, 2 normal, 3 fast
+    // Military light discipline (armoured and tactical vehicles):
+    bool blackout = false;         // blackout lighting selected: headlamps, main beam and fog lamps stay dark
+                                   // whatever their switches say; only the blackout marker lamps, the dim
+                                   // blackout stop lamp and the hooded blackout drive lamp light
+    bool nightVision = false;      // the driver is using a night-vision device (goggles head out, the night
+                                   // periscope hatch down)
 
     Json toJson() const;
     static DriverInputs fromJson(const Json& j);

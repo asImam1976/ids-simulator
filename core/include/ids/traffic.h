@@ -67,6 +67,7 @@ struct TrafficVehicle {
     double trailerYaw = 0;           // articulated truck: semi-trailer heading (follows the tractor kinematically)
     int stopDone = -1;               // STOP-sign control it has made its full stop at
     int goThrough = -1;              // signal it decided to go through on amber
+    bool external = false;           // moved by another system (convoy AI): no lane following, never respawned
 };
 
 struct Pedestrian {
@@ -114,6 +115,12 @@ public:
     // vehicles already in the world. Returns false (traffic disabled) when the map has no lanes.
     bool init(const TrafficConfig& cfg, const World& world);
     void clear();
+    // Enables the system on a map without lanes (or without road traffic) so that external
+    // vehicles (convoy AI) are rendered, synced and treated as obstacles.
+    void enableWithoutLanes(const World& world);
+    // Adds an externally moved vehicle (lane -1) and returns its index in vehicles().
+    int addExternal(int kind, int id);
+    TrafficVehicle& external(int index) { return cars_[static_cast<std::size_t>(index)]; }
     bool enabled() const { return enabled_; }
     const TrafficConfig& config() const { return cfg_; }
 

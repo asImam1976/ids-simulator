@@ -477,6 +477,7 @@ struct App {
     int traineeSel = 0; bool traineeDrop = false;
     Num punctureWheel, brakeFadePct{40}, payloadKg{0}, penaltyPts{5};
     Num envHour{21}, envMinute{30}, envFogM{150}, envRainPct{45};
+    Num convoyKph{30}, convoyMinGap{25}, convoyMaxGap{60};
     Field penaltyReason, noteText, remarks;
     int testSel = 0;               // driving test picked in the live view
     Field testReason;              // reason for abandoning a test
@@ -875,10 +876,48 @@ static void drawLive(App& app, int W, int H) {
     if (f["punctured"].size()) fl += "puncture, ";
     if (info.getBool("wet", false)) fl += "wet surface, ";
     if (info["environment"].getBool("headlights_required", false)) fl += "headlights needed, ";
+    if (info["lights"].getBool("blackout", false)) fl += "BLACKOUT lights, ";
+    if (info["lights"].getBool("night_vision", false)) fl += "night vision, ";
     if (info.get("payload_kg", 0.0) > 0) fl += TextFormat("payload %.0f kg, ", info.get("payload_kg", 0.0));
     if (!fl.empty()) fl.resize(fl.size() - 2);
     r.y += 4;
     T(r.x, r.y, 15, fl.empty() ? kDim : kWarn, "%s", clip("Active: " + (fl.empty() ? std::string("no faults") : fl), 15, r.w).c_str()); r.y += 24;
+
+    // convoy lessons (docs/CONVOY.md): state, gaps front to back, halt / move, speed and spacing
+    if (info["convoy"].isObject()) {
+        const Json& cv = info["convoy"];
+        sectionTitle(r, "CONVOY");
+        std::string st = cv.get("state", "");
+        T(r.x, r.y, 14, st == "moving" || st == "arrived" ? kText : kWarn, "%s",
+          clip(TextFormat("%s, lead at %.0f of %.0f m, %g km/h (max %g), keep %g-%g m", st.c_str(), cv.get("lead_m", 0.0), cv.get("route_m", 0.0),
+                          cv.get("speed_kph", 0.0), cv.get("max_kph", 0.0), cv.get("min_gap_m", 0.0), cv.get("max_gap_m", 0.0)), 14, r.w).c_str());
+        r.y += 18;
+        std::string line;
+        double lo = cv.get("min_gap_m", 0.0), hi = cv.get("max_gap_m", 1e9);
+        bool bad = false;
+        for (auto& m : cv["members"].items()) {
+            double g = m.get("gap_m", -1.0);
+            if (g < 0) continue;   // the lead has no gap
+            if (!line.empty()) line += "  ";
+            line += m.get("label", "?") + (g >= 0 ? TextFormat(" %.0f", g) : "");
+            if (!m.getBool("ai", false) && g >= 0 && (g < lo || g > hi) && st != "forming_up") bad = true;
+        }
+        T(r.x, r.y, 13, bad ? kWarn : kDim, "%s", clip(line, 13, r.w).c_str());
+        r.y += 18;
+        auto cmd = [&](const std::string& a) {
+            s.request("convoy " + a, [&app](bool ok, const Json& rep) { if (!ok || !rep.getBool("ok", true)) app.say("Convoy: " + rep.get("error", "no reply"), kBad); });
+        };
+        auto c1 = r.cells(26, 4);
+        if (button(c1[0], st == "forming_up" ? "Move off" : "Move", st == "moving" ? BLANK : Color{40, 110, 60, 255})) cmd("go");
+        if (button(c1[1], "Halt", st == "halted" ? Color{150, 90, 20, 255} : BLANK)) cmd("halt");
+        numbox(c1[2], app.convoyKph, 5, 200);
+        if (button(c1[3], "Set km/h")) cmd("speed " + std::to_string(app.convoyKph.v));
+        auto c2 = r.cells(26, 4);
+        T(c2[0].x, c2[0].y + 5, 14, kDim, "Spacing m");
+        numbox(c2[1], app.convoyMinGap, 1, 500);
+        numbox(c2[2], app.convoyMaxGap, 2, 1000);
+        if (button(c2[3], "Set gaps")) cmd("spacing " + std::to_string(app.convoyMinGap.v) + " " + std::to_string(app.convoyMaxGap.v));
+    }
 
     // weather and light at the station: applied live, recorded for replay ("weather ..." commands)
     sectionTitle(r, "WEATHER AND LIGHT");
@@ -914,6 +953,13 @@ static void drawLive(App& app, int W, int H) {
         numbox(r4[1], app.envFogM, 0, 5000);
         if (button(r4[2], fog > 0 ? "Fog: ON" : "Fog", fog > 0 ? on : BLANK)) weather("fog " + std::to_string(fog > 0 && app.envFogM.v == static_cast<int>(fog) ? 0 : app.envFogM.v));
         if (button(r4[3], wet >= 0.5 ? "Road: wet" : wet > 0.1 ? "Road: damp" : "Road: dry", wet >= 0.5 ? on : BLANK)) weather(wet >= 0.5 ? "dry" : "wet");
+        // moonlight for night and night-vision training (blackout drives, docs/BLACKOUT.md)
+        double moon = env.get("moon", 0.0);
+        auto r5 = r.cells(26, 4);
+        T(r5[0].x, r5[0].y + 5, 14, kDim, "Moon");
+        if (button(r5[1], "None", moon < 0.25 ? on : BLANK)) weather("moonless");
+        if (button(r5[2], "Half", moon >= 0.25 && moon < 0.75 ? on : BLANK)) weather("half_moon");
+        if (button(r5[3], "Full", moon >= 0.75 ? on : BLANK)) weather("full_moon");
     }
     sectionTitle(r, "DRIVING TEST");
     {

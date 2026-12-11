@@ -1,0 +1,37 @@
+{
+  "id": "convoy_kaduna_single",
+  "title": "Convoy drive: Kaduna town loop (1 station, AI convoy)",
+  "level": "intermediate",
+  "description": "One trainee drives a TATA truck as the second vehicle in a four-vehicle convoy on the real central Kaduna roads (OpenStreetMap), behind an AI lead vehicle and ahead of an AI truck and an AI tail vehicle, with AI traffic and pedestrians. The lead moves off after 20 s at 30 km/h and makes one halt. Scored on keeping 25-60 m to the lead (no closing up, no dropping back, no losing contact), on not exceeding 40 km/h, and on the driving itself; finish by stopping in place at the debus point with the handbrake on. Spacing and speeds are PLACEHOLDERS until the Nigerian Army's convoy standing orders are confirmed.",
+  "drivers": [
+    {"lesson": "convoy_kaduna_driver", "label": "Station 1"}
+  ],
+  "convoy": {
+    "route_lesson": "convoy_kaduna_driver",
+    "speed_kph": 30,
+    "max_kph": 40,
+    "start_gap_m": 12,
+    "start_delay_s": 20,
+    "spacing": {"min_m": 25, "max_m": 60, "lost_m": 120, "halt_min_m": 8},
+    "members": [
+      {"ai": "car", "label": "Lead (AI)"},
+      {"slot": 0, "label": "Station 1"},
+      {"ai": "truck", "label": "AI truck"},
+      {"ai": "car", "label": "Tail (AI)"}
+    ],
+    "halts": [{"at_m": 560, "hold_s": 20}]
+  },
+  "traffic": {
+    "seed": 2026,
+    "vehicles": 14,
+    "pedestrians": 20,
+    "active_radius_m": 500,
+    "careless_pedestrian_share": 0.08,
+    "mix": {"car": 0.55, "minibus": 0.25, "tricycle": 0.12, "truck": 0.08}
+  },
+  "interaction": {
+    "following": {"min_headway_s": 2.0, "heavy_headway_s": 3.0, "min_speed_kph": 25, "min_duration_s": 3, "penalty": 3},
+    "give_way": {"penalty": 10, "critical": false},
+    "pedestrians": {"clearance_m": 1.5, "min_speed_kph": 8, "penalty": 10, "critical": false}
+  }
+}

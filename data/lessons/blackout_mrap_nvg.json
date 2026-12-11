@@ -1,0 +1,158 @@
+{
+  "id": "blackout_mrap_nvg",
+  "title": "Tactical 1: blackout drive with night-vision goggles, MRAP (STREIT Typhoon)",
+  "level": "tactical",
+  "description": "The protected off-road course at 22:00 under light discipline, half moon. Select blackout lights before moving off (no white light), put on the night-vision goggles and drive the course: the slope, side slope and mud, then stop in the finish box with the handbrake on. Without night vision the blackout drive lamp shows only about 20 m, so the speed for the conditions falls to walking pace. Scored as the off-road course plus light discipline (white light, blackout markers), night vision in use and speed for the distance you can see (docs/BLACKOUT.md).",
+  "map": "maps/offroad_training_area.json",
+  "vehicle": "vehicles/streit_typhoon_4x4.json",
+  "start": {
+    "position": [
+      0,
+      0
+    ],
+    "heading_deg": 0,
+    "engine_running": true
+  },
+  "environment": {
+    "time": "22:00",
+    "moon": 0.5
+  },
+  "conditions": {
+    "blackout": {
+      "required": true,
+      "penalty": 10,
+      "grace_s": 3,
+      "markers_penalty": 3,
+      "nvg_required": true,
+      "nvg_penalty": 3
+    },
+    "speed": {
+      "penalty": 5,
+      "tolerance_kph": 5,
+      "min_duration_s": 3,
+      "min_kph": 8
+    }
+  },
+  "time_limit_s": 480,
+  "pass_mark": 70,
+  "rules": [
+    {
+      "type": "procedure",
+      "name": "move_off_procedure",
+      "steps": [
+        "handbrake_release"
+      ],
+      "penalty": 3,
+      "window_s": 8
+    },
+    {
+      "type": "speed_limit",
+      "name": "offroad_speed",
+      "kph": 25,
+      "tolerance_kph": 3,
+      "critical_over_kph": 45,
+      "penalty": 5
+    },
+    {
+      "type": "rollover",
+      "name": "rollover",
+      "max_ltr": 0.9,
+      "min_duration_s": 0.3,
+      "angle_deg": 50,
+      "penalty": 15,
+      "critical": true
+    },
+    {
+      "type": "slope_limit",
+      "name": "slope_limits",
+      "min_duration_s": 1.0,
+      "penalty": 10
+    },
+    {
+      "type": "descent_control",
+      "name": "steep_descent",
+      "min_grade_percent": 15,
+      "kph": 12,
+      "penalty": 5
+    },
+    {
+      "type": "stall",
+      "name": "stall",
+      "penalty": 3
+    },
+    {
+      "type": "gear_grind",
+      "name": "gear_selection",
+      "penalty": 2
+    },
+    {
+      "type": "collision",
+      "name": "collision",
+      "penalty_cone": 3,
+      "penalty_collision": 30,
+      "critical_collision": true
+    }
+  ],
+  "finish": {
+    "center": [
+      325,
+      0
+    ],
+    "length": 16,
+    "width": 8,
+    "heading_deg": 0,
+    "handbrake": true
+  },
+  "autodriver": [
+    {
+      "path": [
+        [
+          0,
+          0
+        ],
+        [
+          40,
+          0
+        ],
+        [
+          66,
+          0
+        ],
+        [
+          84,
+          0,
+          5,
+          1
+        ],
+        [
+          118,
+          0,
+          5,
+          1
+        ],
+        [
+          130,
+          0,
+          6,
+          1
+        ],
+        [
+          200,
+          0,
+          8,
+          2
+        ],
+        [
+          250,
+          0
+        ],
+        [
+          325,
+          0
+        ]
+      ],
+      "cruise_kph": 10,
+      "procedure": false
+    }
+  ]
+}
