@@ -49,8 +49,10 @@ struct Manual {
         } else {
             // let the clutch up, but dip it again if the engine is about to stall pulling away
             const auto& ps = v.powertrain().state();
-            if (ps.running && ps.engineRpm < v.profile().engine.idleRpm * 1.1 && v.telemetry().speed < 3) clutch = std::min(1.0, clutch + World::kControlDt / 0.3);
-            else clutch = std::max(0.0, clutch - World::kControlDt / 0.8);
+            // (pulling away: hold the bite point until the engine has some revs; the same on every compiler)
+            const double idle = v.profile().engine.idleRpm;
+            if (ps.running && v.telemetry().speed < 3 && ps.engineRpm < idle * 1.05) clutch = std::min(1.0, clutch + World::kControlDt / 0.3);
+            else if (!ps.running || v.telemetry().speed >= 3 || ps.engineRpm > idle * 1.3) clutch = std::max(0.0, clutch - World::kControlDt / 0.8);
         }
         in.gear = requested; in.clutch = clutch;
         in.throttle = cur == gear ? throttle : 0; in.brake = brake;
@@ -176,7 +178,8 @@ static void testThrottleAndPower() {
     for (int i = 0; i < 500; ++i) s.tick(m.drive(v, 1, 0, 0));
     if (kTrace) std::printf("  stuck: gear %d rpm %.0f running %d speed %.1f\n", v.powertrain().state().gear, v.powertrain().state().engineRpm, v.powertrain().state().running, v.telemetry().speedKph);
     DriverInputs in; in.ignition = true; in.gear = 1;
-    CHECK(v.telemetry().speedKph > 14, "vehicle drives away with the pedal released (%.1f km/h)", v.telemetry().speedKph);
+    CHECK(v.telemetry().speedKph > 14, "vehicle drives away with the pedal released (%.1f km/h, gear %d, %.0f rpm, running %d)", v.telemetry().speedKph,
+          v.powertrain().state().gear, v.powertrain().state().engineRpm, static_cast<int>(v.powertrain().state().running));
     in.ignition = false; in.clutch = 1; in.brake = 0.6;
     for (int i = 0; i < 600; ++i) s.tick(in);
     CHECK(!v.powertrain().state().running && v.telemetry().speed < 0.3, "ignition off and brakes stop it");
