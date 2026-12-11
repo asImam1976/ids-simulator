@@ -200,6 +200,9 @@ static void drawBeams(const Vehicle& v) {
     for (const auto& n : b.nodes) DrawSphere(V(n.pos), 0.04f, YELLOW);
 }
 
+// Simulation time for the traffic-signal aspects (the host's clock at a joined station).
+static double gSignalTime = 0;
+
 struct Scene {
     std::vector<TerrainTile> terrain;
     Model roads{};
@@ -230,6 +233,7 @@ static void drawWorld(ids_render::Renderer& fx, ids_render::VehicleArt& art, con
     if (fwd.length2() > 1e-6) fwd = fwd.normalized();
     // narrow mirror views see less of the world; the camera's field of view sets the range
     art.drawTraffic(fx, s, time, eye, fwd, cam.fovy < 40 ? 180.0 : 320.0);
+    art.drawControls(fx, s.world.terrain, gSignalTime, time, eye, fwd, cam.fovy < 40 ? 180.0 : 400.0);
     EndShaderMode();
     if (debug) for (const auto& v : s.world.vehicles) drawBeams(*v);
 }
@@ -424,7 +428,7 @@ int main(int argc, char** argv) {
     loadOthers();
     const bool sharedLocal = !joined && (s.slots() > 1 || s.traffic.enabled());
     auto ownAuto = [&]() {
-        if (sharedLocal) { bool u = false; double cap = s.traffic.advisorySpeed(s.world, own, driver.plan().path, driver.targetIndex(), &u); driver.setSpeedCap(cap, u); }
+        if ((sharedLocal || (!joined && !s.world.terrain.controls().empty())) && !driver.plan().reverse) { bool u = false; double cap = s.advisorySpeed(own, driver.plan().path, driver.targetIndex(), &u); driver.setSpeedCap(cap, u); }
         DriverInputs r = driver.update(*s.world.vehicles[static_cast<std::size_t>(own)], World::kControlDt);
         if (driver.done() && leg + 1 < legs.size()) driver.setPlan(legs[++leg]);
         return r;
@@ -437,7 +441,7 @@ int main(int argc, char** argv) {
             auto ui = static_cast<std::size_t>(i);
             if (i == own) { ins[ui] = mine; continue; }
             if (otherLegs[ui].empty() || s.assessorOf(i).finished()) { ins[ui].handbrake = 1; ins[ui].ignition = false; continue; }
-            bool u = false; double cap = s.traffic.advisorySpeed(s.world, i, others[ui].plan().path, others[ui].targetIndex(), &u);
+            bool u = false; double cap = s.advisorySpeed(i, others[ui].plan().path, others[ui].targetIndex(), &u);
             others[ui].setSpeedCap(cap, u);
             ins[ui] = others[ui].update(*s.world.vehicles[ui], World::kControlDt);
             if (others[ui].done() && otherLeg[ui] + 1 < otherLegs[ui].size()) others[ui].setPlan(otherLegs[ui][++otherLeg[ui]]);
@@ -596,6 +600,7 @@ int main(int argc, char** argv) {
 
         // ---- sun shadows around this station's vehicle
         const double now = GetTime();
+        gSignalTime = joined ? client.hostTime() : s.world.time();
         fx.env.wet = s.world.terrain.globalWet() ? 1.0f : 0.0f;
         fx.renderShadows(V(vp), [&]() { drawCasters(fx, art, s, now, vp); });
 

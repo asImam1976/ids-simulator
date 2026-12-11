@@ -298,9 +298,9 @@ int main(int argc, char** argv) {
                 if (beamng && beamng->inputsFromBeamng() && !autoDrive) { ins[ui] = beamng->driverInputs(i); continue; }   // trainee drives in BeamNG
                 if (autoDrive && ui < legs.size() && !legs[ui].empty()) {
                     AutoDriver& d = drivers[ui];
-                    if (sharedRun && !d.plan().reverse) {
+                    if ((sharedRun || !s.world.terrain.controls().empty()) && !d.plan().reverse) {
                         bool urgent = false;
-                        double cap = s.traffic.advisorySpeed(s.world, i, d.plan().path, d.targetIndex(), &urgent);
+                        double cap = s.advisorySpeed(i, d.plan().path, d.targetIndex(), &urgent);
                         d.setSpeedCap(cap, urgent);
                     }
                     in = d.update(*s.world.vehicles[ui], World::kControlDt);

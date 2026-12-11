@@ -32,9 +32,16 @@ public:
     // AI traffic and pedestrians of the session within 'range' metres of 'eye' (world coordinates);
     // with a non-zero 'fwd' (horizontal view direction) objects behind the camera are skipped.
     void drawTraffic(Renderer& r, const ids::Session& s, double time, const ids::Vec3& eye, const ids::Vec3& fwd, double range);
+    // Traffic signals, road signs and their road markings (stop lines, give-way lines, zebra
+    // crossings). Signal aspects at `signalTime` (the simulation time; the host's when joined).
+    void drawControls(Renderer& r, const ids::Terrain& t, double signalTime, double time, const ids::Vec3& eye, const ids::Vec3& fwd, double range);
     void clear();
 
 private:
+    struct ControlsMeshes;
+    std::unique_ptr<ControlsMeshes> ctl_;
+    const ids::Terrain* ctlTerrain_ = nullptr;
+    std::size_t ctlCount_ = 0;
     VehicleVisual& visualFor(const ids::Vehicle& v);
     VehicleVisual& trafficVisual(int kind);
     std::map<std::string, std::unique_ptr<VehicleVisual>> cache_;

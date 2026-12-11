@@ -3,6 +3,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "ids/controls.h"
 #include "ids/json.h"
 #include "ids/math.h"
 
@@ -93,6 +94,9 @@ public:
     const std::vector<SurfaceZone>& zones() const { return zones_; }
     const std::vector<Ramp>& ramps() const { return ramps_; }
     const std::vector<RoadStrip>& roads() const { return roads_; }
+    // Traffic signals and signs (map "controls"); mutable for the instructor's signal override.
+    const TrafficControls& controls() const { return controls_; }
+    TrafficControls& controls() { return controls_; }
     // Map bounds (imported road networks); false if the map does not define them.
     bool bounds(double& x0, double& y0, double& x1, double& y1) const {
         x0 = bounds_[0]; y0 = bounds_[1]; x1 = bounds_[2]; y1 = bounds_[3]; return hasBounds_;
@@ -112,6 +116,7 @@ private:
     std::vector<SurfaceZone> zones_;
     std::vector<Lane> lanes_;
     std::vector<Obstacle> obstacles_;
+    TrafficControls controls_;
     // Imported road strips and their spatial index (uniform grid of segment references).
     struct NearRoad { int strip; double dEdge; double z; };
     void indexRoads();
