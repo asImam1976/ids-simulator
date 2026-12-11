@@ -19,7 +19,8 @@ static int g_fail = 0, g_pass = 0;
 #define CHECK(cond, ...) do { if (cond) { ++g_pass; } else { ++g_fail; std::printf("  FAIL %s:%d: %s  ", __FILE__, __LINE__, #cond); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
 
 static const std::string D = IDS_DATA_DIR;
-static const std::filesystem::path kTmp = std::filesystem::temp_directory_path() / "ids_hazard_tests";
+// temp folder resolved at run time (not during static initialisation)
+static std::filesystem::path tmpDir() { static const std::filesystem::path p = std::filesystem::temp_directory_path() / "ids_hazard_tests"; return p; }
 
 static int countEvents(const Assessor& a, const std::string& rule) {
     int n = 0;
@@ -29,8 +30,8 @@ static int countEvents(const Assessor& a, const std::string& rule) {
 static bool hasCritical(const Assessor& a) { for (auto& e : a.events()) if (e.critical) return true; return false; }
 
 static std::string writeFile(const std::string& name, const Json& j) {
-    std::filesystem::create_directories(kTmp);
-    std::string p = (kTmp / name).string();
+    std::filesystem::create_directories(tmpDir());
+    std::string p = (tmpDir() / name).string();
     std::ofstream(p) << j.dump();
     return p;
 }
@@ -310,6 +311,7 @@ static void testLessons() {
 }
 
 int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);   // keep progress visible if a check crashes
     testTerrain();
     testSoftGround();
     testWater();
