@@ -1,0 +1,312 @@
+{
+  "id": "vt4_mbt",
+  "name": "VT-4 main battle tank (generic driver-training profile)",
+  "category": "tracked",
+  "class": "mbt",
+  "validation_status": "PROVISIONAL - generic driver-training figures assembled from public open sources (listed in reference.sources). Not manufacturer data. Figures the sources do not give are estimates and are listed in reference.not_published. Verify against the vehicle documentation of the user's fleet before use for assessment.",
+  "notes": "52 t main battle tank (NORINCO), 1,200 hp VT/E1 V12 diesel at 2,300 rpm, Ch1000B automatic (6 forward, 2 reverse), torsion-bar suspension, six road wheels a side, rear sprocket. Steering simulated with the generic geared unit WITHOUT neutral pivot: whether the real steering unit pivots in neutral is not confirmed in public sources. Turret and gun are visual only.",
+  "dimensions": {
+    "length": 7.5,
+    "width": 3.44,
+    "height": 2.3,
+    "frame_height": 0.43
+  },
+  "body_sections": [
+    {
+      "x_from": -3.75,
+      "x_to": 3.75,
+      "top": 1.55
+    }
+  ],
+  "mass": {
+    "curb": 52000,
+    "cg_height": 1.2,
+    "cg_x": -0.1,
+    "payload_max": 0,
+    "payload_region": [
+      -1.0,
+      0.0
+    ]
+  },
+  "aero": {
+    "cd": 1.0,
+    "frontal_area": 6.3
+  },
+  "tyre_default": {
+    "radius": 0.36,
+    "width": 0.6,
+    "vertical_stiffness": 2510000.0,
+    "vertical_damping": 20000,
+    "mu": 1.0,
+    "nominal_load": 43000.0
+  },
+  "axles": [
+    {
+      "x": 2.175,
+      "track": 2.84,
+      "steer": false,
+      "driven": false,
+      "ride_frequency_hz": 1.1,
+      "damping_ratio": 0.4,
+      "unsprung_mass": 515,
+      "brake_torque": 0,
+      "bump_travel": 0.25,
+      "droop_travel": 0.12,
+      "arm_length": 0.45,
+      "spring_length": 0.5,
+      "wheel_inertia": 6
+    },
+    {
+      "x": 1.305,
+      "track": 2.84,
+      "steer": false,
+      "driven": false,
+      "ride_frequency_hz": 1.1,
+      "damping_ratio": 0.4,
+      "unsprung_mass": 515,
+      "brake_torque": 0,
+      "bump_travel": 0.25,
+      "droop_travel": 0.12,
+      "arm_length": 0.45,
+      "spring_length": 0.5,
+      "wheel_inertia": 6
+    },
+    {
+      "x": 0.435,
+      "track": 2.84,
+      "steer": false,
+      "driven": false,
+      "ride_frequency_hz": 1.1,
+      "damping_ratio": 0.4,
+      "unsprung_mass": 515,
+      "brake_torque": 0,
+      "bump_travel": 0.25,
+      "droop_travel": 0.12,
+      "arm_length": 0.45,
+      "spring_length": 0.5,
+      "wheel_inertia": 6
+    },
+    {
+      "x": -0.435,
+      "track": 2.84,
+      "steer": false,
+      "driven": false,
+      "ride_frequency_hz": 1.1,
+      "damping_ratio": 0.4,
+      "unsprung_mass": 515,
+      "brake_torque": 0,
+      "bump_travel": 0.25,
+      "droop_travel": 0.12,
+      "arm_length": 0.45,
+      "spring_length": 0.5,
+      "wheel_inertia": 6
+    },
+    {
+      "x": -1.305,
+      "track": 2.84,
+      "steer": false,
+      "driven": false,
+      "ride_frequency_hz": 1.1,
+      "damping_ratio": 0.4,
+      "unsprung_mass": 515,
+      "brake_torque": 0,
+      "bump_travel": 0.25,
+      "droop_travel": 0.12,
+      "arm_length": 0.45,
+      "spring_length": 0.5,
+      "wheel_inertia": 6
+    },
+    {
+      "x": -2.175,
+      "track": 2.84,
+      "steer": false,
+      "driven": false,
+      "ride_frequency_hz": 1.1,
+      "damping_ratio": 0.4,
+      "unsprung_mass": 515,
+      "brake_torque": 0,
+      "bump_travel": 0.25,
+      "droop_travel": 0.12,
+      "arm_length": 0.45,
+      "spring_length": 0.5,
+      "wheel_inertia": 6
+    }
+  ],
+  "tracks": {
+    "width": 0.6,
+    "contact_length": 4.6,
+    "sprocket_radius": 0.33,
+    "sprocket_x": -3.32,
+    "idler_x": 3.27,
+    "sprocket_z": 0.78,
+    "idler_z": 0.7,
+    "return_z": 0.95,
+    "side_inertia": 200,
+    "brake_torque_side": 88000.0,
+    "internal_rolling": 0.03,
+    "lateral_factor": 0.65,
+    "steering": {
+      "max_steer_torque": 56000.0,
+      "equivalent_wheelbase": 4.32,
+      "pivot_ratio": 70,
+      "pivot_in_neutral": false,
+      "pivot_max_kph": 2.0
+    }
+  },
+  "steering": {
+    "lock_to_lock_deg": 540,
+    "max_road_wheel_deg": 30,
+    "ackermann": 0,
+    "assist": 1.0,
+    "caster_trail": 0,
+    "rate_deg_per_sec": 300
+  },
+  "engine": {
+    "diesel": true,
+    "idle_rpm": 800,
+    "stall_rpm": 350,
+    "redline_rpm": 2527,
+    "limiter_rpm": 2677,
+    "inertia": 4.1,
+    "friction_torque": 232,
+    "engine_brake_torque": 557,
+    "starter_torque": 1161,
+    "torque_curve": [
+      [
+        0,
+        0
+      ],
+      [
+        556,
+        2090.2
+      ],
+      [
+        708,
+        2786.9
+      ],
+      [
+        1062,
+        4180.4
+      ],
+      [
+        1428,
+        4644.9
+      ],
+      [
+        1870,
+        4180.4
+      ],
+      [
+        2300,
+        3715.9
+      ],
+      [
+        2527,
+        3158.5
+      ],
+      [
+        2856,
+        1114.8
+      ]
+    ]
+  },
+  "gearbox": {
+    "type": "automatic",
+    "ratios": [
+      5.1,
+      3.1,
+      2.1,
+      1.45,
+      1.0,
+      0.76
+    ],
+    "reverse": -6.0,
+    "final_drive": 6.12,
+    "clutch_max_torque": 8400.0,
+    "ratios_status": "PROVISIONAL - Ch1000B 6-speed automatic per source; ratios generic, final drive chosen to give the published 70 km/h with a 0.33 m sprocket.",
+    "upshift_rpm": 2220.0,
+    "downshift_rpm": 1260.0,
+    "converter_k": 0.1022,
+    "converter_stall_ratio": 2.2
+  },
+  "brakes": {
+    "abs": false,
+    "air_brakes": false,
+    "lag_time": 0.2,
+    "handbrake_torque": 75000.0
+  },
+  "driver": {
+    "eye": [
+      2.0,
+      0.0,
+      1.3
+    ],
+    "eye_hatch_up": [
+      2.0,
+      0.0,
+      1.9
+    ],
+    "mirrors": [],
+    "vision": [
+      {
+        "face": "front",
+        "y": 0.0,
+        "w": 0.18,
+        "h": 0.05,
+        "z": 1.3
+      },
+      {
+        "face": "front",
+        "y": 0.22,
+        "w": 0.15,
+        "h": 0.05,
+        "yaw_deg": 30,
+        "z": 1.3
+      },
+      {
+        "face": "front",
+        "y": -0.22,
+        "w": 0.15,
+        "h": 0.05,
+        "yaw_deg": -30,
+        "z": 1.3
+      }
+    ]
+  },
+  "limits": {
+    "gradient_percent": 60,
+    "side_slope_percent": 40,
+    "limits_status": "PROVISIONAL generic MBT class limits (not found in the sources used)."
+  },
+  "render": {
+    "style": "armoured",
+    "hull": "mbt",
+    "glacis_length": 1.9,
+    "turret": "angular",
+    "colour": [
+      150,
+      136,
+      98
+    ],
+    "matte": 0.85
+  },
+  "reference": {
+    "combat_mass_kg": 52000,
+    "top_speed_kph": 70,
+    "power_kw": 895,
+    "overall_length_gun_forward_m": 10.1,
+    "width_m": 3.44,
+    "ground_clearance_m": 0.43,
+    "not_published": [
+      "hull length (7.5 m estimate)",
+      "track width, contact length and gauge (estimates; simulated ground pressure about 92 kPa)",
+      "neutral pivot capability",
+      "gear ratios"
+    ],
+    "sources": [
+      "https://en.wikipedia.org/wiki/VT-4 (52 t, 10.10 m with gun, 3.44 m wide, VT/E1 1,200 hp at 2,300 rpm, Ch1000B automatic 6F/2R, 70 km/h, 43 cm clearance)",
+      "https://www.army-technology.com/projects/vt4-mbt-3000-main-battle-tank/ (all-welded steel hull)",
+      "https://www.globalmilitary.net/vehicles/vt-4 (52 t, 1,200 hp, 70 km/h)"
+    ]
+  }
+}

@@ -1,0 +1,257 @@
+{
+  "id": "dicon_ezugwu_mrap_4x4",
+  "name": "DICON Ezugwu 4x4 MRAP (generic driver-training profile)",
+  "category": "protected",
+  "class": "mrap_4x4",
+  "validation_status": "PROVISIONAL - generic driver-training figures assembled from public open sources (listed in reference.sources). Not manufacturer data. Figures the sources do not give are estimates and are listed in reference.not_published. Verify against the vehicle documentation of the user's fleet before use for assessment.",
+  "notes": "Nigerian-built 4x4 MRAP (DICON with the Army Command Engineering Depot, 2019). Front-engined, independent suspension, WD615-family turbodiesel. No mass, power rating, gearbox or top speed has been published: those are class estimates (see reference.not_published). Early version shown with two enclosed roof cupolas; a later 6x6 version exists and is not this profile.",
+  "dimensions": {
+    "length": 6.07,
+    "width": 2.38,
+    "height": 2.63,
+    "frame_height": 0.85
+  },
+  "body_sections": [
+    {
+      "x_from": -3.035,
+      "x_to": 1.0,
+      "top": 2.63
+    },
+    {
+      "x_from": 1.0,
+      "x_to": 3.035,
+      "top": 1.95
+    }
+  ],
+  "mass": {
+    "curb": 12000,
+    "cg_height": 1.45,
+    "cg_x": 0.4,
+    "payload_max": 2000,
+    "payload_region": [
+      -2.44,
+      0.1
+    ]
+  },
+  "aero": {
+    "cd": 0.8,
+    "frontal_area": 5.3
+  },
+  "tyre_default": {
+    "radius": 0.58,
+    "width": 0.395,
+    "vertical_stiffness": 920000.0,
+    "vertical_damping": 4100.0,
+    "mu": 0.85,
+    "nominal_load": 34300.0,
+    "peak_slip_ratio": 0.12,
+    "peak_slip_angle_deg": 7.0,
+    "relax_long": 0.35,
+    "relax_lat": 0.85,
+    "run_flat": true
+  },
+  "axles": [
+    {
+      "x": 1.75,
+      "track": 1.98,
+      "steer": true,
+      "driven": true,
+      "ride_frequency_hz": 1.45,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 606,
+      "brake_torque": 12400.0,
+      "bump_travel": 0.16,
+      "droop_travel": 0.18,
+      "arm_length": 0.7,
+      "spring_length": 0.7,
+      "wheel_inertia": 25
+    },
+    {
+      "x": -1.75,
+      "track": 1.98,
+      "steer": false,
+      "driven": true,
+      "ride_frequency_hz": 1.6,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 699,
+      "brake_torque": 11600.0,
+      "bump_travel": 0.16,
+      "droop_travel": 0.18,
+      "arm_length": 0.7,
+      "spring_length": 0.7,
+      "wheel_inertia": 25
+    }
+  ],
+  "steering": {
+    "lock_to_lock_deg": 1620,
+    "max_road_wheel_deg": 33,
+    "ackermann": 0.8,
+    "assist": 0.85,
+    "caster_trail": 0.04,
+    "rate_deg_per_sec": 540
+  },
+  "engine": {
+    "diesel": true,
+    "idle_rpm": 700,
+    "stall_rpm": 350,
+    "redline_rpm": 2418,
+    "limiter_rpm": 2568,
+    "inertia": 1.06,
+    "friction_torque": 61,
+    "engine_brake_torque": 146,
+    "starter_torque": 304,
+    "torque_curve": [
+      [
+        0,
+        0
+      ],
+      [
+        532,
+        546.9
+      ],
+      [
+        677,
+        729.2
+      ],
+      [
+        1015,
+        1093.8
+      ],
+      [
+        1366,
+        1215.4
+      ],
+      [
+        1789,
+        1093.8
+      ],
+      [
+        2200,
+        972.3
+      ],
+      [
+        2418,
+        826.4
+      ],
+      [
+        2732,
+        291.7
+      ]
+    ]
+  },
+  "gearbox": {
+    "type": "manual",
+    "ratios": [
+      6.6,
+      4.0,
+      2.5,
+      1.6,
+      1.0,
+      0.8
+    ],
+    "reverse": -6.2,
+    "final_drive": 7.61,
+    "clutch_max_torque": 2700.0,
+    "ratios_status": "PROVISIONAL - gearbox type and ratios not published; generic 6-speed manual (WD615-engined trucks use manual gearboxes) chosen to give an estimated 90 km/h."
+  },
+  "brakes": {
+    "abs": true,
+    "air_brakes": true,
+    "lag_time": 0.3,
+    "handbrake_torque": 19600.0
+  },
+  "driver": {
+    "eye": [
+      0.38,
+      0.52,
+      2.3
+    ],
+    "mirrors": [
+      [
+        1.1,
+        1.34,
+        2.2
+      ],
+      [
+        1.1,
+        -1.34,
+        2.2
+      ]
+    ],
+    "vision": [
+      {
+        "face": "front",
+        "x": 1.0,
+        "y": 0.52,
+        "z": 2.27,
+        "w": 0.75,
+        "h": 0.38
+      },
+      {
+        "face": "front",
+        "x": 1.0,
+        "y": -0.52,
+        "z": 2.27,
+        "w": 0.75,
+        "h": 0.38
+      },
+      {
+        "face": "left",
+        "x": 0.53,
+        "y": 1.09,
+        "z": 2.27,
+        "w": 0.48,
+        "h": 0.3
+      },
+      {
+        "face": "right",
+        "x": 0.53,
+        "y": -1.09,
+        "z": 2.27,
+        "w": 0.48,
+        "h": 0.3
+      }
+    ]
+  },
+  "limits": {
+    "gradient_percent": 60,
+    "side_slope_percent": 30,
+    "limits_status": "PROVISIONAL generic class limits (not found in the sources used)."
+  },
+  "render": {
+    "style": "armoured",
+    "hull": "mrap",
+    "colour": [
+      96,
+      100,
+      72
+    ],
+    "matte": 0.8,
+    "roof": "twin",
+    "nose_length": 0.55,
+    "windscreen_rake": 0.22,
+    "side_windows": 2,
+    "spare_wheel": true
+  },
+  "reference": {
+    "length_m": 6.07,
+    "width_m": 2.38,
+    "height_m": 2.63,
+    "top_speed_kph": 90,
+    "power_kw": 224,
+    "not_published": [
+      "kerb and gross mass (12,000 / 14,000 kg are class estimates)",
+      "engine rating (224 kW / 300 hp is an estimate within the WD615 family range)",
+      "gearbox",
+      "top speed (90 km/h estimate)",
+      "wheelbase and track",
+      "turning circle"
+    ],
+    "sources": [
+      "https://en.topwar.ru/164085-nigerija-sozdala-bronemashinu-ezugwu-klassa-mrap.html (brochure dimensions 6,070 x 2,380 x 2,630 mm)",
+      "https://www.armyrecognition.com/defense_news_january_2021_global_security_army_industry/nigerian_army_orders_52_additional_ezugwu_mrap_vehicles.html (WD615 turbodiesel, front-mounted, 4x4 with independent suspension)",
+      "https://www.military.africa/2019/09/defence-industries-corporation-of-nigeria-dicon-unveils-ezugwu-mrap/ (believed to use a Tatra 4x4 chassis; double enclosed turret)",
+      "https://en.wikipedia.org/wiki/Ezugwu_MRAP (12 occupants; 2021 version is 6x6)"
+    ]
+  }
+}

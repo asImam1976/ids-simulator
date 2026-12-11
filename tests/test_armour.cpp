@@ -19,13 +19,18 @@ static void startEngine(Vehicle& v) {
     st.running = true; st.ignition = true; st.engineOmega = v.profile().engine.idleRpm * 2 * kPi / 60;
 }
 
-static const char* kArmour[] = {"otokar_cobra_4x4", "streit_typhoon_4x4", "btr_3u_8x8", "vp1_type89_tracked", "t72_mbt"};
+static const char* kArmour[] = {"otokar_cobra_4x4", "streit_typhoon_4x4", "btr_3u_8x8", "vp1_type89_tracked", "t72_mbt",
+                                // second set: the rest of the Army's list (data profiles on the same models)
+                                "dicon_ezugwu_mrap_4x4", "proforce_ara_mrap_4x4", "proforce_ara2_mrap_4x4", "cs_vp3_bigfoot_4x4",
+                                "proforce_hulk_4x4", "streit_spartan_4x4", "dicon_vanquisher_4x4", "proforce_viper_4x4",
+                                "arquus_dagger_4x4", "mowag_piranha_8x8", "vt4_mbt", "vickers_mk3_mbt"};
 
 static void testProfilesAndRest() {
     for (const char* f : kArmour) {
         VehicleProfile p = prof(f);
-        bool tracked = std::string(f).find("tracked") != std::string::npos || std::string(f).find("t72") != std::string::npos;
+        bool tracked = p.category == "tracked";
         CHECK(p.tracks.enabled == tracked, "%s: tracked flag", f);
+        CHECK(p.id == f, "%s: id matches the file name", f);
         CHECK(p.validationStatus.find("PROVISIONAL") == 0, "%s: data marked PROVISIONAL", f);
         CHECK(p.raw["reference"]["sources"].size() >= 2, "%s: public sources listed", f);
         CHECK(p.gradientLimitPct > 0 && p.sideSlopeLimitPct > 0, "%s: mobility limits", f);
@@ -60,9 +65,9 @@ static void testTopSpeeds() {
     }
 }
 
-// Neutral pivot: the VP1 profile counter-rotates its tracks in neutral, the T-72 profile cannot.
+// Neutral pivot: the VP1 and Vickers profiles counter-rotate their tracks in neutral, the T-72 and VT-4 profiles cannot.
 static void testPivot() {
-    for (const char* f : {"vp1_type89_tracked", "t72_mbt"}) {
+    for (const char* f : {"vp1_type89_tracked", "t72_mbt", "vickers_mk3_mbt", "vt4_mbt"}) {
         VehicleProfile p = prof(f);
         World w; w.terrain.load(flatMap("dirt"));
         w.addVehicle(p, 0, 0, 0);
@@ -74,6 +79,7 @@ static void testPivot() {
         for (int i = 0; i < 900; ++i) {
             in.steeringWheelDeg = p.steering.lockToLockDeg / 2;
             in.throttle = i > 100 ? 0.6 : 0.0;
+            in.brake = i < 50 ? 1.0 : 0.0;   // automatics: brake-shift interlock out of P
             w.tick({in});
             turned += wrapAngle(v.telemetry().yaw - prev); prev = v.telemetry().yaw;
         }

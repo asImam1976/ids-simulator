@@ -1,0 +1,254 @@
+{
+  "id": "dicon_vanquisher_4x4",
+  "name": "DICON Vanquisher 4x4 light APC (generic driver-training profile)",
+  "category": "protected",
+  "class": "light_apc_4x4",
+  "validation_status": "PROVISIONAL - generic driver-training figures assembled from public open sources (listed in reference.sources). Not manufacturer data. Figures the sources do not give are estimates and are listed in reference.not_published. Verify against the vehicle documentation of the user's fleet before use for assessment.",
+  "notes": "Nigerian light APC (DICON with Vanquish Industries and the Army Command Engineering Depot; 15 delivered March 2026), run-flat tyres. No specification has been published. Press reports say it appears to be an armoured Toyota Land Cruiser 70-series 4x4, so this profile uses the Land Cruiser 79 double-cab chassis (3.18 m wheelbase, 1VD-FTV V8 diesel, 5-speed manual) with estimated armour mass. Replace with the vehicle's own data when available.",
+  "dimensions": {
+    "length": 5.4,
+    "width": 2.05,
+    "height": 2.3,
+    "frame_height": 0.7
+  },
+  "body_sections": [
+    {
+      "x_from": -2.7,
+      "x_to": 0.75,
+      "top": 2.3
+    },
+    {
+      "x_from": 0.75,
+      "x_to": 2.7,
+      "top": 1.55
+    }
+  ],
+  "mass": {
+    "curb": 3900,
+    "cg_height": 1.05,
+    "cg_x": 0.45,
+    "payload_max": 500,
+    "payload_region": [
+      -2.1,
+      -0.15
+    ]
+  },
+  "aero": {
+    "cd": 0.75,
+    "frontal_area": 4.0
+  },
+  "tyre_default": {
+    "radius": 0.4,
+    "width": 0.255,
+    "vertical_stiffness": 480000.0,
+    "vertical_damping": 2000.0,
+    "mu": 0.9,
+    "nominal_load": 10800.0,
+    "peak_slip_ratio": 0.12,
+    "peak_slip_angle_deg": 7.5,
+    "relax_long": 0.3,
+    "relax_lat": 0.7,
+    "run_flat": true
+  },
+  "axles": [
+    {
+      "x": 1.65,
+      "track": 1.6,
+      "steer": true,
+      "driven": true,
+      "ride_frequency_hz": 1.5,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 197,
+      "brake_torque": 3500.0,
+      "bump_travel": 0.14,
+      "droop_travel": 0.16,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 12
+    },
+    {
+      "x": -1.53,
+      "track": 1.6,
+      "steer": false,
+      "driven": true,
+      "ride_frequency_hz": 1.5,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 227,
+      "brake_torque": 3100.0,
+      "bump_travel": 0.14,
+      "droop_travel": 0.16,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 12
+    }
+  ],
+  "steering": {
+    "lock_to_lock_deg": 1200,
+    "max_road_wheel_deg": 33,
+    "ackermann": 0.8,
+    "assist": 0.8,
+    "caster_trail": 0.035,
+    "rate_deg_per_sec": 600
+  },
+  "engine": {
+    "diesel": true,
+    "idle_rpm": 700,
+    "stall_rpm": 350,
+    "redline_rpm": 3736,
+    "limiter_rpm": 3886,
+    "inertia": 0.54,
+    "friction_torque": 22,
+    "engine_brake_torque": 52,
+    "starter_torque": 108,
+    "torque_curve": [
+      [
+        0,
+        0
+      ],
+      [
+        546,
+        193.5
+      ],
+      [
+        700,
+        258.0
+      ],
+      [
+        1569,
+        387.0
+      ],
+      [
+        2111,
+        430
+      ],
+      [
+        2765,
+        427.1
+      ],
+      [
+        3400,
+        424.1
+      ],
+      [
+        3736,
+        360.5
+      ],
+      [
+        4222,
+        127.2
+      ]
+    ]
+  },
+  "gearbox": {
+    "type": "manual",
+    "ratios": [
+      4.31,
+      2.33,
+      1.44,
+      1.0,
+      0.84
+    ],
+    "reverse": -4.74,
+    "final_drive": 5.56,
+    "clutch_max_torque": 900.0,
+    "ratios_status": "PROVISIONAL - Land Cruiser 79 5-speed manual assumed (base vehicle not confirmed); final drive chosen for an estimated 125 km/h with armour."
+  },
+  "brakes": {
+    "abs": true,
+    "air_brakes": false,
+    "lag_time": 0.12,
+    "handbrake_torque": 3800.0
+  },
+  "driver": {
+    "eye": [
+      0.15,
+      0.42,
+      1.78
+    ],
+    "mirrors": [
+      [
+        0.85,
+        1.17,
+        1.68
+      ],
+      [
+        0.85,
+        -1.17,
+        1.68
+      ]
+    ],
+    "vision": [
+      {
+        "face": "front",
+        "x": 0.75,
+        "y": 0.42,
+        "z": 1.75,
+        "w": 0.66,
+        "h": 0.38
+      },
+      {
+        "face": "front",
+        "x": 0.75,
+        "y": -0.42,
+        "z": 1.75,
+        "w": 0.66,
+        "h": 0.38
+      },
+      {
+        "face": "left",
+        "x": 0.3,
+        "y": 0.92,
+        "z": 1.75,
+        "w": 0.48,
+        "h": 0.3
+      },
+      {
+        "face": "right",
+        "x": 0.3,
+        "y": -0.92,
+        "z": 1.75,
+        "w": 0.48,
+        "h": 0.3
+      }
+    ]
+  },
+  "limits": {
+    "gradient_percent": 45,
+    "side_slope_percent": 30,
+    "limits_status": "PROVISIONAL generic limits for an armoured light utility vehicle (not published)."
+  },
+  "render": {
+    "style": "armoured",
+    "hull": "light",
+    "colour": [
+      100,
+      104,
+      76
+    ],
+    "matte": 0.8,
+    "roof": "ring",
+    "nose_length": 0.3,
+    "windscreen_rake": 0.18,
+    "side_taper": 0.12,
+    "side_windows": 1,
+    "spare_wheel": true,
+    "grille": true
+  },
+  "reference": {
+    "top_speed_kph": 125,
+    "power_kw": 151,
+    "max_torque_nm": 430,
+    "base_vehicle_wheelbase_m": 3.18,
+    "base_vehicle_gvm_kg": 3510,
+    "not_published": [
+      "everything specific to the Vanquisher: mass, dimensions, engine, gearbox and top speed",
+      "base vehicle (Land Cruiser 70-series) is a press observation, not an official statement",
+      "3,900 kg kerb and 125 km/h are estimates"
+    ],
+    "sources": [
+      "https://www.military.africa/2026/03/nigerian-army-receives-dicon-vanquisher-and-arquus-dagger-light-tactical-vehicles/ (appears to be an armoured Toyota Land Cruiser 4x4 with an overhead turret; run-flat tyres)",
+      "https://prnigeria.com/2026/03/05/nigerian-army-inducts/ (15 Vanquisher light APCs, DICON / Vanquish Industries / CED, 4 March 2026)",
+      "https://70seriesstore.com/blogs/information/79-series-specs-complete-toyota-landcruiser-specifications-guide (LC79 double cab: 3,180 mm wheelbase, 5,235 mm, GVM 3,510 kg, 1VD-FTV 151 kW / 430 Nm)"
+    ]
+  }
+}

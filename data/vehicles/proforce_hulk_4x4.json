@@ -1,0 +1,259 @@
+{
+  "id": "proforce_hulk_4x4",
+  "name": "Proforce PF Hulk 4x4 MRAP (generic driver-training profile)",
+  "category": "protected",
+  "class": "mrap_4x4",
+  "validation_status": "PROVISIONAL - generic driver-training figures assembled from public open sources (listed in reference.sources). Not manufacturer data. Figures the sources do not give are estimates and are listed in reference.not_published. Verify against the vehicle documentation of the user's fleet before use for assessment.",
+  "notes": "Nigerian 4x4 MRAP (Proforce, 2024), reported as a licence-built derivative of the Russian Spartak. YaMZ-536 6.65 L 360 hp diesel with a 5-speed manual gearbox (a 6-speed automatic is also offered). 14.5 t gross per the manufacturer brochure (15 t in the press release).",
+  "dimensions": {
+    "length": 6.5,
+    "width": 2.55,
+    "height": 2.8,
+    "frame_height": 0.8
+  },
+  "body_sections": [
+    {
+      "x_from": -3.25,
+      "x_to": 0.9,
+      "top": 2.8
+    },
+    {
+      "x_from": 0.9,
+      "x_to": 3.25,
+      "top": 1.95
+    }
+  ],
+  "mass": {
+    "curb": 12000,
+    "cg_height": 1.45,
+    "cg_x": 0.5,
+    "payload_max": 2500,
+    "payload_region": [
+      -2.65,
+      0.0
+    ]
+  },
+  "aero": {
+    "cd": 0.8,
+    "frontal_area": 6.1
+  },
+  "tyre_default": {
+    "radius": 0.58,
+    "width": 0.395,
+    "vertical_stiffness": 950000.0,
+    "vertical_damping": 4200.0,
+    "mu": 0.85,
+    "nominal_load": 35600.0,
+    "peak_slip_ratio": 0.12,
+    "peak_slip_angle_deg": 7.0,
+    "relax_long": 0.35,
+    "relax_lat": 0.85,
+    "run_flat": true
+  },
+  "axles": [
+    {
+      "x": 1.9,
+      "track": 2.05,
+      "steer": true,
+      "driven": true,
+      "ride_frequency_hz": 1.45,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 606,
+      "brake_torque": 12400.0,
+      "bump_travel": 0.16,
+      "droop_travel": 0.18,
+      "arm_length": 0.7,
+      "spring_length": 0.7,
+      "wheel_inertia": 25
+    },
+    {
+      "x": -1.9,
+      "track": 2.05,
+      "steer": false,
+      "driven": true,
+      "ride_frequency_hz": 1.6,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 699,
+      "brake_torque": 11600.0,
+      "bump_travel": 0.16,
+      "droop_travel": 0.18,
+      "arm_length": 0.7,
+      "spring_length": 0.7,
+      "wheel_inertia": 25
+    }
+  ],
+  "steering": {
+    "lock_to_lock_deg": 1620,
+    "max_road_wheel_deg": 33,
+    "ackermann": 0.8,
+    "assist": 0.85,
+    "caster_trail": 0.04,
+    "rate_deg_per_sec": 540
+  },
+  "engine": {
+    "diesel": true,
+    "idle_rpm": 700,
+    "stall_rpm": 350,
+    "redline_rpm": 2527,
+    "limiter_rpm": 2677,
+    "inertia": 1.17,
+    "friction_torque": 69,
+    "engine_brake_torque": 165,
+    "starter_torque": 344,
+    "torque_curve": [
+      [
+        0,
+        0
+      ],
+      [
+        546,
+        618.9
+      ],
+      [
+        700,
+        825.2
+      ],
+      [
+        1062,
+        1237.8
+      ],
+      [
+        1428,
+        1375.3
+      ],
+      [
+        1870,
+        1237.8
+      ],
+      [
+        2300,
+        1100.2
+      ],
+      [
+        2527,
+        935.2
+      ],
+      [
+        2856,
+        330.1
+      ]
+    ]
+  },
+  "gearbox": {
+    "type": "manual",
+    "ratios": [
+      5.2,
+      2.9,
+      1.75,
+      1.15,
+      0.83
+    ],
+    "reverse": -5.0,
+    "final_drive": 6.9,
+    "clutch_max_torque": 3000.0,
+    "ratios_status": "PROVISIONAL - 5-speed manual per manufacturer; ratios generic, final drive chosen to give 100 km/h (Spartak figure)."
+  },
+  "brakes": {
+    "abs": true,
+    "air_brakes": true,
+    "lag_time": 0.3,
+    "handbrake_torque": 19600.0
+  },
+  "driver": {
+    "eye": [
+      0.28,
+      0.55,
+      2.45
+    ],
+    "mirrors": [
+      [
+        1.0,
+        1.42,
+        2.35
+      ],
+      [
+        1.0,
+        -1.42,
+        2.35
+      ]
+    ],
+    "vision": [
+      {
+        "face": "front",
+        "x": 0.9,
+        "y": 0.55,
+        "z": 2.42,
+        "w": 0.8,
+        "h": 0.4
+      },
+      {
+        "face": "front",
+        "x": 0.9,
+        "y": -0.55,
+        "z": 2.42,
+        "w": 0.8,
+        "h": 0.4
+      },
+      {
+        "face": "left",
+        "x": 0.43,
+        "y": 1.17,
+        "z": 2.42,
+        "w": 0.48,
+        "h": 0.32
+      },
+      {
+        "face": "right",
+        "x": 0.43,
+        "y": -1.17,
+        "z": 2.42,
+        "w": 0.48,
+        "h": 0.32
+      }
+    ]
+  },
+  "limits": {
+    "gradient_percent": 60,
+    "side_slope_percent": 30,
+    "limits_status": "PROVISIONAL generic class limits (not found in the sources used)."
+  },
+  "render": {
+    "style": "armoured",
+    "hull": "mrap",
+    "colour": [
+      88,
+      94,
+      70
+    ],
+    "matte": 0.8,
+    "roof": "hatch",
+    "nose_length": 0.35,
+    "windscreen_rake": 0.18,
+    "side_taper": 0.16,
+    "side_windows": 2,
+    "spare_wheel": true,
+    "grille": true
+  },
+  "reference": {
+    "gross_mass_kg": 14500,
+    "top_speed_kph": 100,
+    "power_kw": 265,
+    "length_m": 6.5,
+    "width_m": 2.55,
+    "height_m": 2.8,
+    "ground_clearance_m": 0.4,
+    "not_published": [
+      "kerb mass (12,000 kg estimate)",
+      "gear ratios",
+      "wheelbase (3.8 m estimate) and track",
+      "turning circle",
+      "top speed for the PF Hulk itself (100 km/h is the Spartak figure)"
+    ],
+    "sources": [
+      "https://www.military.africa/2024/07/proforce-defence-unveils-pf-hulk-4x4-armoured-personnel-carrier/ (14,500 kg gross, YaMZ-536, 6,500 x 2,550 x 2,800 mm, 400 mm clearance)",
+      "https://janes.com/osint-insights/defence-news/land/idex-2025-proforce-receives-orders-for-pf-hulk-from-mali-and-nigeria (6.65 L YaMZ-536, 360 hp, 14.5 t)",
+      "https://proforcedefence.com/?p=1554 (360 hp, 5-speed manual, 15 t gross)",
+      "https://deagel.com/Armies/VPK-Ural/a003998 (Spartak: 100 km/h, 14,500 kg)"
+    ]
+  }
+}

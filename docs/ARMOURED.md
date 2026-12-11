@@ -16,6 +16,15 @@ are used for assessment.
 | ![T-72](images/tracked_t72.png) | ![Typhoon driver's view](images/vision_typhoon.png) |
 | ![VP1 hatch down: periscopes](images/vision_vp1_hatch_down.png) | ![VP1 hatch up](images/vision_vp1_hatch_up.png) |
 
+Second set:
+
+| | | |
+|---|---|---|
+| ![Ezugwu](images/armoured_ezugwu.png) | ![Proforce Ara](images/armoured_ara.png) | ![Proforce Ara 2](images/armoured_ara2.png) |
+| ![CS/VP3 Bigfoot](images/armoured_bigfoot.png) | ![Proforce Hulk](images/armoured_hulk.png) | ![STREIT Spartan](images/armoured_spartan.png) |
+| ![DICON Vanquisher](images/armoured_vanquisher.png) | ![Proforce Viper](images/armoured_viper.png) | ![Arquus Dagger](images/armoured_dagger.png) |
+| ![MOWAG Piranha](images/armoured_piranha.png) | ![VT-4](images/tracked_vt4.png) | ![Vickers Mk 3](images/tracked_vickers.png) |
+
 ## Vehicles in this first set
 
 The Army's list has 18 types. They fall into four driving classes. This first set has one or two
@@ -34,6 +43,35 @@ final-drive ratios (chosen to give the published top speed), tyre and sprocket r
 and road-wheel positions, and the gradient and side-slope limits where the sources give none
 (`limits.limits_status` says which). `ids_headless --validate-vehicle FILE` prints the checks above
 for any profile.
+
+## Second set: the rest of the Army's list
+
+Twelve more types, as data profiles on the same four models. Public data on several of them is thin.
+Each profile lists what the sources do **not** give under `reference.not_published`, and those
+values are class estimates, not facts. Where sources disagree, the profile's `notes` say which
+figure was used.
+
+| Profile | Class | Public figures used | Not published (estimated) | Simulated check |
+|---|---|---|---|---|
+| `dicon_ezugwu_mrap_4x4` | MRAP 4x4 | 6.07 x 2.38 x 2.63 m (brochure), WD615 diesel, 4x4 independent suspension | mass (12 t kerb est.), power (300 hp est.), gearbox, top speed (90 km/h est.), wheelbase | 91 km/h; 15.1 m kerb-to-kerb |
+| `proforce_ara_mrap_4x4` | MRAP 4x4 | 6.8 x 2.5 x 2.5 m, 3.5 m wheelbase, 2.07 m track, 19 t gross, 3 t payload, Cummins 300 hp, Allison 6-speed auto, 96 km/h | kerb mass, ratios, turning circle. Engine reports conflict (218 to 400 hp) | 97 km/h; 14.8 m |
+| `proforce_ara2_mrap_4x4` | MRAP 4x4 | 7.1 m long, 3.3 m high, 15 t gross, 442 mm clearance | width, engine, gearbox, top speed (Ara figures assumed), wheelbase | 97 km/h; 16.3 m |
+| `cs_vp3_bigfoot_4x4` | MRAP 4x4 | 7.58 x 2.48 x 2.90 m, 15 t, 260 hp, 1,100 Nm, 92 km/h (100 and 110 also reported) | gearbox, wheelbase, kerb mass | 92 km/h; 17.6 m |
+| `proforce_hulk_4x4` | MRAP 4x4 | 6.5 x 2.55 x 2.8 m, 14.5 t gross, YaMZ-536 360 hp, 5-speed manual, 100 km/h (Spartak figure) | kerb mass, ratios, wheelbase | 100 km/h; 16.3 m |
+| `streit_spartan_4x4` | Protected 4x4 (F-550) | 6.02 x 2.44 x 2.38 m, 5,200 kg curb, 6,000 kg combat, Ford 6.7 V8 400 hp / 1,085 Nm, automatic, 110 km/h | wheelbase, turning circle | 109 km/h; 15.8 m |
+| `dicon_vanquisher_4x4` | Light APC 4x4 | **Nothing published for the Vanquisher.** Press reports say it appears to be an armoured Land Cruiser 70-series, so the LC79 double-cab chassis is used (3.18 m wheelbase, 1VD-FTV 151 kW / 430 Nm, 5-speed manual) | everything specific to the vehicle; 3.9 t kerb and 125 km/h are estimates | 123 km/h; 13.4 m |
+| `proforce_viper_4x4` | Light APC 4x4 (F-550) | 6.48 x 2.45 m, 7,000 kg curb, 1,500 kg payload, 6.7 V8 330 hp, 6-speed auto, 120 km/h (garbled source) | height, wheelbase. Janes reports a different 4.5 L / 9 t version: confirm which is in service | 119 km/h; 16.3 m |
+| `arquus_dagger_4x4` | Light armoured 4x4 | 5.5 t gross, 170 hp, automatic, 105 km/h (110 also reported), about 4.6 x 2.3 x 2.2 m | kerb mass, wheelbase, exact dimensions | 104 km/h; 12.3 m |
+| `mowag_piranha_8x8` | Wheeled APC 8x8 | first-generation 8x8: Detroit Diesel 6V-53T 275 hp, Allison MT-653, 100 km/h, family mass from 9.3 t | Nigerian variant figures, mass (11.5 t est.), axle positions | 100 km/h; front two axles steer |
+| `vt4_mbt` | Main battle tank | 52 t, 1,200 hp at 2,300 rpm, Ch1000B 6-speed automatic, 70 km/h, 3.44 m wide, 10.1 m with gun | hull length, track width and contact length, whether it pivots in neutral (set to **no**) | 72 km/h; 92 kPa ground pressure |
+| `vickers_mk3_mbt` | Main battle tank | 40 t, 12V-71T 720 hp, TN12 automatic, 50 km/h (60 also reported), hull 7.56 x 3.24 m, track 2.53 m, 0.79 to 0.89 kg/cm² | track width and contact length (set to give the published ground pressure) | 51 km/h; 88 kPa; neutral pivot 154° in 9 s |
+
+**Camel** (on the Army's list as "Camel*") has no profile. No public source names an armoured
+vehicle called Camel in Nigerian service, so there is nothing to base one on. Send the maker or
+the vehicle documentation and it can be added the same way.
+
+The off-road lessons stay on their first-set vehicles. To run a course in another type, copy the
+lesson and change its `"vehicle"` line.
 
 ## How the vehicles are simulated
 
@@ -106,18 +144,38 @@ New rule types in lesson files (`core/src/assessment.cpp`):
 Instructor stations need no change: the new events and metrics show in the live log, reports and
 records like the other rules.
 
-## Adding the other types
+## Adding or correcting a type
 
-Each remaining type is one JSON file in `data/vehicles/` on the model of its class. Copy the nearest
-profile, put in the type's public figures, list the sources, keep `validation_status` PROVISIONAL,
-and run `ids_headless --validate-vehicle` until the top speed and turning match the published
-figures.
+Each type is one JSON file in `data/vehicles/` on the model of its class. Copy the nearest
+profile, put in the type's figures, list the sources, keep `validation_status` PROVISIONAL until
+the figures come from the fleet's own documentation, and run `ids_headless --validate-vehicle`
+until the top speed and turning match the reference figures. When the Army's own data arrives,
+replace the estimates named in `reference.not_published` first.
 
-| Class | Model profile | Types still to add |
+| Class | Model profiles |
+|---|---|
+| MRAP / protected 4x4 | `streit_typhoon_4x4`, `otokar_cobra_4x4` |
+| Wheeled APC 8x8 | `btr_3u_8x8` |
+| Tracked APC | `vp1_type89_tracked` |
+| Main battle tank | `t72_mbt` |
+
+### Body shape options
+
+The viewer builds each body from the profile: `dimensions`, `body_sections` (cab and bonnet
+heights), axles, tyres and the driver's vision blocks. These optional `render` keys give each type
+its own outline. All shapes are original and generic, with no markings.
+
+| Key | Values | Effect |
 |---|---|---|
-| MRAP / protected 4x4 | `streit_typhoon_4x4`, `otokar_cobra_4x4` | Ezugwu, Proforce ARA, ARA 2, Camel, CS/VP3 Bigfoot, Proforce Hulk, STREIT Spartan, DICON Vanquisher, Proforce Viper, Arquus Dagger |
-| Wheeled APC 8x8 | `btr_3u_8x8` | MOWAG Piranha |
-| Main battle tank | `t72_mbt` | VT-4, Vickers Mk 3 |
+| `hull` | `mrap`, `light`, `apc`, `tracked_apc`, `mbt` | base shape |
+| `nose_length` | metres | length of the sloped nose or bow plate |
+| `windscreen_rake` | metres | how far the cab roof edge sits behind the windscreen base |
+| `side_taper` | metres | how far the upper side walls lean in |
+| `roof` | `none`, `hatch`, `ring`, `enclosed`, `twin`, `turret` | roof equipment: hatches, an open ring with shield plates, one or two enclosed cupolas, or the APC turret housing. No weapons are drawn on the new ones. |
+| `turret_scale` | number | size of the APC turret housing |
+| `side_windows` | count | armoured windows along each side of the troop compartment |
+| `spare_wheel`, `grille` | true / false | rear spare wheel; radiator grille on commercial-chassis bonnets |
+| `turret` (MBT) | `round`, `angular`, `cast` | generic turret shape (visual only) |
 
 Not modelled yet: soft-soil sinkage and bulldozing (soil strength is there, sinkage is not), track
 throwing, wading and swimming, the exact steering units of individual tanks, central tyre

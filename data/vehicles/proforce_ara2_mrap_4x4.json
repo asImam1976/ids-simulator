@@ -1,0 +1,261 @@
+{
+  "id": "proforce_ara2_mrap_4x4",
+  "name": "Proforce Ara 2 4x4 MRAP (generic driver-training profile)",
+  "category": "protected",
+  "class": "mrap_4x4",
+  "validation_status": "PROVISIONAL - generic driver-training figures assembled from public open sources (listed in reference.sources). Not manufacturer data. Figures the sources do not give are estimates and are listed in reference.not_published. Verify against the vehicle documentation of the user's fleet before use for assessment.",
+  "notes": "Second-generation Proforce Ara (Nigerian Army from 2019): longer and taller monocoque V-hull, 442 mm ground clearance, roof turret, up to 12 occupants. Only length, height, gross mass and clearance are published: the driveline is assumed to be the Ara's (300 hp Cummins, Allison 6-speed automatic, 96 km/h). Central tyre inflation is not simulated.",
+  "dimensions": {
+    "length": 7.1,
+    "width": 2.5,
+    "height": 2.8,
+    "frame_height": 0.9
+  },
+  "body_sections": [
+    {
+      "x_from": -3.55,
+      "x_to": 1.6,
+      "top": 2.8
+    },
+    {
+      "x_from": 1.6,
+      "x_to": 3.55,
+      "top": 2.05
+    }
+  ],
+  "mass": {
+    "curb": 13500,
+    "cg_height": 1.5,
+    "cg_x": 0.45,
+    "payload_max": 1500,
+    "payload_region": [
+      -2.95,
+      0.7
+    ]
+  },
+  "aero": {
+    "cd": 0.8,
+    "frontal_area": 6.0
+  },
+  "tyre_default": {
+    "radius": 0.6,
+    "width": 0.395,
+    "vertical_stiffness": 970000.0,
+    "vertical_damping": 4300.0,
+    "mu": 0.85,
+    "nominal_load": 36800.0,
+    "peak_slip_ratio": 0.12,
+    "peak_slip_angle_deg": 7.0,
+    "relax_long": 0.35,
+    "relax_lat": 0.85,
+    "run_flat": true
+  },
+  "axles": [
+    {
+      "x": 1.95,
+      "track": 2.072,
+      "steer": true,
+      "driven": true,
+      "ride_frequency_hz": 1.45,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 650,
+      "brake_torque": 14000.0,
+      "bump_travel": 0.16,
+      "droop_travel": 0.18,
+      "arm_length": 0.7,
+      "spring_length": 0.7,
+      "wheel_inertia": 25
+    },
+    {
+      "x": -1.95,
+      "track": 2.072,
+      "steer": false,
+      "driven": true,
+      "ride_frequency_hz": 1.6,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 750,
+      "brake_torque": 13000.0,
+      "bump_travel": 0.16,
+      "droop_travel": 0.18,
+      "arm_length": 0.7,
+      "spring_length": 0.7,
+      "wheel_inertia": 25
+    }
+  ],
+  "steering": {
+    "lock_to_lock_deg": 1620,
+    "max_road_wheel_deg": 34,
+    "ackermann": 0.8,
+    "assist": 0.85,
+    "caster_trail": 0.04,
+    "rate_deg_per_sec": 540
+  },
+  "engine": {
+    "diesel": true,
+    "idle_rpm": 700,
+    "stall_rpm": 350,
+    "redline_rpm": 2418,
+    "limiter_rpm": 2568,
+    "inertia": 1.06,
+    "friction_torque": 61,
+    "engine_brake_torque": 146,
+    "starter_torque": 304,
+    "torque_curve": [
+      [
+        0,
+        0
+      ],
+      [
+        532,
+        546.9
+      ],
+      [
+        677,
+        729.2
+      ],
+      [
+        1015,
+        1093.8
+      ],
+      [
+        1366,
+        1215.4
+      ],
+      [
+        1789,
+        1093.8
+      ],
+      [
+        2200,
+        972.3
+      ],
+      [
+        2418,
+        826.4
+      ],
+      [
+        2732,
+        291.7
+      ]
+    ]
+  },
+  "gearbox": {
+    "type": "automatic",
+    "ratios": [
+      3.49,
+      1.86,
+      1.41,
+      1.0,
+      0.75,
+      0.65
+    ],
+    "reverse": -5.03,
+    "final_drive": 9.08,
+    "clutch_max_torque": 2700.0,
+    "upshift_rpm": 2080.0,
+    "downshift_rpm": 1090.0,
+    "converter_k": 0.0243,
+    "converter_stall_ratio": 2.2,
+    "ratios_status": "PROVISIONAL - driveline not published for the Ara 2; Ara driveline assumed (Allison 6-speed automatic), final drive chosen to give 96 km/h."
+  },
+  "brakes": {
+    "abs": true,
+    "air_brakes": true,
+    "lag_time": 0.3,
+    "handbrake_torque": 22000.0
+  },
+  "driver": {
+    "eye": [
+      0.95,
+      0.55,
+      2.47
+    ],
+    "mirrors": [
+      [
+        1.7,
+        1.4,
+        2.37
+      ],
+      [
+        1.7,
+        -1.4,
+        2.37
+      ]
+    ],
+    "vision": [
+      {
+        "face": "front",
+        "x": 1.6,
+        "y": 0.55,
+        "z": 2.44,
+        "w": 0.8,
+        "h": 0.4
+      },
+      {
+        "face": "front",
+        "x": 1.6,
+        "y": -0.55,
+        "z": 2.44,
+        "w": 0.8,
+        "h": 0.4
+      },
+      {
+        "face": "left",
+        "x": 1.1,
+        "y": 1.15,
+        "z": 2.44,
+        "w": 0.48,
+        "h": 0.32
+      },
+      {
+        "face": "right",
+        "x": 1.1,
+        "y": -1.15,
+        "z": 2.44,
+        "w": 0.48,
+        "h": 0.32
+      }
+    ]
+  },
+  "limits": {
+    "gradient_percent": 60,
+    "side_slope_percent": 30,
+    "limits_status": "PROVISIONAL generic class limits (not found in the sources used)."
+  },
+  "render": {
+    "style": "armoured",
+    "hull": "mrap",
+    "colour": [
+      120,
+      112,
+      82
+    ],
+    "matte": 0.8,
+    "roof": "enclosed",
+    "nose_length": 0.6,
+    "windscreen_rake": 0.35,
+    "side_taper": 0.3,
+    "side_windows": 3,
+    "spare_wheel": true
+  },
+  "reference": {
+    "gross_mass_kg": 15000,
+    "top_speed_kph": 96,
+    "power_kw": 224,
+    "length_m": 7.1,
+    "height_m": 3.3,
+    "ground_clearance_m": 0.442,
+    "not_published": [
+      "width (Ara figure 2.5 m used)",
+      "engine, gearbox and top speed (Ara figures assumed)",
+      "kerb mass (13,500 kg estimate)",
+      "wheelbase (3.9 m estimate)",
+      "turning circle"
+    ],
+    "sources": [
+      "https://armyrecognition.com/archives/archives-land-defense/land-defense-2019/increasing-success-for-nigerian-proforce-ara-2-mine-resistant-ambush-protected-mrap-vehicle (7.1 m long, 3.3 m high, 15 t gross)",
+      "https://www.military.africa/2018/12/proforce-unveils-ara-2-mrap-begins-production-of-30-units-for-the-nigerian-army (442 mm ground clearance, central tyre inflation, 12 occupants)",
+      "https://www.army-technology.com/projects/proforce-ara-mrap/ (Ara driveline used for the Ara 2)"
+    ]
+  }
+}

@@ -1,0 +1,258 @@
+{
+  "id": "streit_spartan_4x4",
+  "name": "STREIT Spartan 4x4 protected vehicle (generic driver-training profile)",
+  "category": "protected",
+  "class": "protected_4x4",
+  "validation_status": "PROVISIONAL - generic driver-training figures assembled from public open sources (listed in reference.sources). Not manufacturer data. Figures the sources do not give are estimates and are listed in reference.not_published. Verify against the vehicle documentation of the user's fleet before use for assessment.",
+  "notes": "Armoured body on a Ford F-550 chassis with the 6.7 L V8 turbodiesel. Sources give a 5-speed (Army Recognition) or 6-speed (Wikipedia) automatic: 6-speed used. Curb 5,200 kg and 6,000 kg combat weight from the maker's brochure (Wikipedia's 8,800 kg is the truck gross rating). Not mine protected: drive it as a heavy pickup with a high centre of gravity.",
+  "dimensions": {
+    "length": 6.02,
+    "width": 2.438,
+    "height": 2.378,
+    "frame_height": 0.75
+  },
+  "body_sections": [
+    {
+      "x_from": -3.01,
+      "x_to": 0.55,
+      "top": 2.378
+    },
+    {
+      "x_from": 0.55,
+      "x_to": 3.01,
+      "top": 1.65
+    }
+  ],
+  "mass": {
+    "curb": 5200,
+    "cg_height": 1.1,
+    "cg_x": 0.55,
+    "payload_max": 800,
+    "payload_region": [
+      -2.41,
+      -0.35
+    ]
+  },
+  "aero": {
+    "cd": 0.75,
+    "frontal_area": 4.9
+  },
+  "tyre_default": {
+    "radius": 0.45,
+    "width": 0.3,
+    "vertical_stiffness": 590000.0,
+    "vertical_damping": 2500.0,
+    "mu": 0.9,
+    "nominal_load": 14700.0,
+    "peak_slip_ratio": 0.12,
+    "peak_slip_angle_deg": 7.5,
+    "relax_long": 0.3,
+    "relax_lat": 0.7,
+    "run_flat": true
+  },
+  "axles": [
+    {
+      "x": 2.15,
+      "track": 1.9,
+      "steer": true,
+      "driven": true,
+      "ride_frequency_hz": 1.5,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 234,
+      "brake_torque": 4600.0,
+      "bump_travel": 0.14,
+      "droop_travel": 0.16,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 12
+    },
+    {
+      "x": -1.9,
+      "track": 1.9,
+      "steer": false,
+      "driven": true,
+      "ride_frequency_hz": 1.5,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 270,
+      "brake_torque": 4200.0,
+      "bump_travel": 0.14,
+      "droop_travel": 0.16,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 12
+    }
+  ],
+  "steering": {
+    "lock_to_lock_deg": 1260,
+    "max_road_wheel_deg": 36,
+    "ackermann": 0.8,
+    "assist": 0.8,
+    "caster_trail": 0.035,
+    "rate_deg_per_sec": 600
+  },
+  "engine": {
+    "diesel": true,
+    "idle_rpm": 700,
+    "stall_rpm": 350,
+    "redline_rpm": 3077,
+    "limiter_rpm": 3227,
+    "inertia": 0.97,
+    "friction_torque": 54,
+    "engine_brake_torque": 130,
+    "starter_torque": 271,
+    "torque_curve": [
+      [
+        0,
+        0
+      ],
+      [
+        546,
+        488.2
+      ],
+      [
+        700,
+        651.0
+      ],
+      [
+        1292,
+        976.5
+      ],
+      [
+        1738,
+        1085
+      ],
+      [
+        2277,
+        1050.7
+      ],
+      [
+        2800,
+        1016.3
+      ],
+      [
+        3077,
+        863.9
+      ],
+      [
+        3477,
+        304.9
+      ]
+    ]
+  },
+  "gearbox": {
+    "type": "automatic",
+    "ratios": [
+      3.97,
+      2.32,
+      1.52,
+      1.15,
+      0.86,
+      0.67
+    ],
+    "reverse": -3.13,
+    "final_drive": 7.34,
+    "clutch_max_torque": 2400.0,
+    "upshift_rpm": 2650.0,
+    "downshift_rpm": 1380.0,
+    "converter_k": 0.0217,
+    "converter_stall_ratio": 2.0,
+    "ratios_status": "PROVISIONAL - Ford 6-speed automatic assumed; ratios generic, final drive chosen to give the published 110 km/h."
+  },
+  "brakes": {
+    "abs": true,
+    "air_brakes": false,
+    "lag_time": 0.12,
+    "handbrake_torque": 5000.0
+  },
+  "driver": {
+    "eye": [
+      -0.05,
+      0.5,
+      1.95
+    ],
+    "mirrors": [
+      [
+        0.65,
+        1.37,
+        1.85
+      ],
+      [
+        0.65,
+        -1.37,
+        1.85
+      ]
+    ],
+    "vision": [
+      {
+        "face": "front",
+        "x": 0.55,
+        "y": 0.5,
+        "z": 1.92,
+        "w": 0.78,
+        "h": 0.42
+      },
+      {
+        "face": "front",
+        "x": 0.55,
+        "y": -0.5,
+        "z": 1.92,
+        "w": 0.78,
+        "h": 0.42
+      },
+      {
+        "face": "left",
+        "x": 0.1,
+        "y": 1.12,
+        "z": 1.92,
+        "w": 0.48,
+        "h": 0.34
+      },
+      {
+        "face": "right",
+        "x": 0.1,
+        "y": -1.12,
+        "z": 1.92,
+        "w": 0.48,
+        "h": 0.34
+      }
+    ]
+  },
+  "limits": {
+    "gradient_percent": 50,
+    "side_slope_percent": 30,
+    "limits_status": "PROVISIONAL generic limits for a commercial-chassis armoured vehicle (not found in the sources used)."
+  },
+  "render": {
+    "style": "armoured",
+    "hull": "light",
+    "colour": [
+      44,
+      46,
+      44
+    ],
+    "matte": 0.6,
+    "roof": "ring",
+    "nose_length": 0.3,
+    "windscreen_rake": 0.35,
+    "side_taper": 0.18,
+    "side_windows": 2,
+    "grille": true
+  },
+  "reference": {
+    "kerb_mass_kg": 5200,
+    "gross_mass_kg": 6000,
+    "top_speed_kph": 110,
+    "power_kw": 298,
+    "max_torque_nm": 1085,
+    "not_published": [
+      "wheelbase (4.05 m estimate within the F-550 range)",
+      "turning circle",
+      "centre of gravity"
+    ],
+    "sources": [
+      "https://en.wikipedia.org/wiki/STREIT_Group_Spartan (6.020 x 2.438 x 2.378 m, Ford 6.7 L 400 hp, 110 km/h, 8,800 kg truck gross)",
+      "https://armyrecognition.com/military-products/army/armoured-personnel-carriers/wheeled-vehicles/spartan-4x4-streit-united-kingdom-uk (400 hp, 1,085 Nm, F-550 automatic)",
+      "https://www.scribd.com/document/385356711/STREIT-GROUP (brochure: curb 5,200 kg, combat 6,000 kg)"
+    ]
+  }
+}

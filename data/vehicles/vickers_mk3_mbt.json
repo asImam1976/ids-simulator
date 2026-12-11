@@ -1,0 +1,296 @@
+{
+  "id": "vickers_mk3_mbt",
+  "name": "Vickers Mk 3 main battle tank (generic driver-training profile)",
+  "category": "tracked",
+  "class": "mbt",
+  "validation_status": "PROVISIONAL - generic driver-training figures assembled from public open sources (listed in reference.sources). Not manufacturer data. Figures the sources do not give are estimates and are listed in reference.not_published. Verify against the vehicle documentation of the user's fleet before use for assessment.",
+  "notes": "Vickers MBT Mark 3 (Nigerian Mk 3N 'Eagle'): about 40 t, GM Detroit Diesel 12V-71T 720 hp at 2,500 rpm, TN12 automatic (6 forward, 2 reverse), torsion bars, six road wheels a side, rear sprocket. The TN12 is a triple-differential steering gearbox that can turn on the spot in neutral, so neutral pivot is enabled (confirm against the fleet's driver manual). Sources disagree on top speed (50 or 60 km/h): 50 km/h used. Turret and gun are visual only.",
+  "dimensions": {
+    "length": 7.56,
+    "width": 3.24,
+    "height": 2.44,
+    "frame_height": 0.43
+  },
+  "body_sections": [
+    {
+      "x_from": -3.78,
+      "x_to": 3.78,
+      "top": 1.45
+    }
+  ],
+  "mass": {
+    "curb": 40000,
+    "cg_height": 1.15,
+    "cg_x": -0.1,
+    "payload_max": 0,
+    "payload_region": [
+      -1.0,
+      0.0
+    ]
+  },
+  "aero": {
+    "cd": 1.0,
+    "frontal_area": 6.3
+  },
+  "tyre_default": {
+    "radius": 0.36,
+    "width": 0.52,
+    "vertical_stiffness": 1930000.0,
+    "vertical_damping": 20000,
+    "mu": 1.0,
+    "nominal_load": 33000.0
+  },
+  "axles": [
+    {
+      "x": 2.025,
+      "track": 2.53,
+      "steer": false,
+      "driven": false,
+      "ride_frequency_hz": 1.1,
+      "damping_ratio": 0.4,
+      "unsprung_mass": 440,
+      "brake_torque": 0,
+      "bump_travel": 0.25,
+      "droop_travel": 0.12,
+      "arm_length": 0.45,
+      "spring_length": 0.5,
+      "wheel_inertia": 6
+    },
+    {
+      "x": 1.215,
+      "track": 2.53,
+      "steer": false,
+      "driven": false,
+      "ride_frequency_hz": 1.1,
+      "damping_ratio": 0.4,
+      "unsprung_mass": 440,
+      "brake_torque": 0,
+      "bump_travel": 0.25,
+      "droop_travel": 0.12,
+      "arm_length": 0.45,
+      "spring_length": 0.5,
+      "wheel_inertia": 6
+    },
+    {
+      "x": 0.405,
+      "track": 2.53,
+      "steer": false,
+      "driven": false,
+      "ride_frequency_hz": 1.1,
+      "damping_ratio": 0.4,
+      "unsprung_mass": 440,
+      "brake_torque": 0,
+      "bump_travel": 0.25,
+      "droop_travel": 0.12,
+      "arm_length": 0.45,
+      "spring_length": 0.5,
+      "wheel_inertia": 6
+    },
+    {
+      "x": -0.405,
+      "track": 2.53,
+      "steer": false,
+      "driven": false,
+      "ride_frequency_hz": 1.1,
+      "damping_ratio": 0.4,
+      "unsprung_mass": 440,
+      "brake_torque": 0,
+      "bump_travel": 0.25,
+      "droop_travel": 0.12,
+      "arm_length": 0.45,
+      "spring_length": 0.5,
+      "wheel_inertia": 6
+    },
+    {
+      "x": -1.215,
+      "track": 2.53,
+      "steer": false,
+      "driven": false,
+      "ride_frequency_hz": 1.1,
+      "damping_ratio": 0.4,
+      "unsprung_mass": 440,
+      "brake_torque": 0,
+      "bump_travel": 0.25,
+      "droop_travel": 0.12,
+      "arm_length": 0.45,
+      "spring_length": 0.5,
+      "wheel_inertia": 6
+    },
+    {
+      "x": -2.025,
+      "track": 2.53,
+      "steer": false,
+      "driven": false,
+      "ride_frequency_hz": 1.1,
+      "damping_ratio": 0.4,
+      "unsprung_mass": 440,
+      "brake_torque": 0,
+      "bump_travel": 0.25,
+      "droop_travel": 0.12,
+      "arm_length": 0.45,
+      "spring_length": 0.5,
+      "wheel_inertia": 6
+    }
+  ],
+  "tracks": {
+    "width": 0.52,
+    "contact_length": 4.3,
+    "sprocket_radius": 0.32,
+    "sprocket_x": -3.35,
+    "idler_x": 3.3,
+    "sprocket_z": 0.78,
+    "idler_z": 0.7,
+    "return_z": 0.95,
+    "side_inertia": 154,
+    "brake_torque_side": 67000.0,
+    "internal_rolling": 0.03,
+    "lateral_factor": 0.65,
+    "steering": {
+      "max_steer_torque": 43000.0,
+      "equivalent_wheelbase": 4.04,
+      "pivot_ratio": 70,
+      "pivot_in_neutral": true,
+      "pivot_max_kph": 2.0
+    }
+  },
+  "steering": {
+    "lock_to_lock_deg": 540,
+    "max_road_wheel_deg": 30,
+    "ackermann": 0,
+    "assist": 1.0,
+    "caster_trail": 0,
+    "rate_deg_per_sec": 300
+  },
+  "engine": {
+    "diesel": true,
+    "idle_rpm": 800,
+    "stall_rpm": 350,
+    "redline_rpm": 2747,
+    "limiter_rpm": 2897,
+    "inertia": 2.71,
+    "friction_torque": 128,
+    "engine_brake_torque": 308,
+    "starter_torque": 641,
+    "torque_curve": [
+      [
+        0,
+        0
+      ],
+      [
+        604,
+        1153.8
+      ],
+      [
+        769,
+        1538.4
+      ],
+      [
+        1154,
+        2307.6
+      ],
+      [
+        1552,
+        2564.0
+      ],
+      [
+        2033,
+        2307.6
+      ],
+      [
+        2500,
+        2051.2
+      ],
+      [
+        2747,
+        1743.5
+      ],
+      [
+        3104,
+        615.4
+      ]
+    ]
+  },
+  "gearbox": {
+    "type": "automatic",
+    "ratios": [
+      6.2,
+      3.6,
+      2.4,
+      1.6,
+      1.15,
+      0.85
+    ],
+    "reverse": -7.0,
+    "final_drive": 8.08,
+    "clutch_max_torque": 4600.0,
+    "ratios_status": "PROVISIONAL - TN12 6-speed automatic per source; ratios generic, final drive chosen to give 50 km/h with a 0.32 m sprocket.",
+    "upshift_rpm": 2420.0,
+    "downshift_rpm": 1370.0,
+    "converter_k": 0.0564,
+    "converter_stall_ratio": 2.2
+  },
+  "brakes": {
+    "abs": false,
+    "air_brakes": false,
+    "lag_time": 0.2,
+    "handbrake_torque": 58000.0
+  },
+  "driver": {
+    "eye": [
+      2.15,
+      0.0,
+      1.25
+    ],
+    "eye_hatch_up": [
+      2.15,
+      0.0,
+      1.85
+    ],
+    "mirrors": [],
+    "vision": [
+      {
+        "face": "front",
+        "y": 0.0,
+        "w": 0.25,
+        "h": 0.05,
+        "z": 1.25
+      }
+    ]
+  },
+  "limits": {
+    "gradient_percent": 60,
+    "side_slope_percent": 30,
+    "limits_status": "PROVISIONAL generic MBT class limits (not found in the sources used)."
+  },
+  "render": {
+    "style": "armoured",
+    "hull": "mbt",
+    "glacis_length": 1.6,
+    "turret": "cast",
+    "colour": [
+      84,
+      92,
+      62
+    ],
+    "matte": 0.85
+  },
+  "reference": {
+    "combat_mass_kg": 40000,
+    "top_speed_kph": 50,
+    "power_kw": 537,
+    "ground_pressure_kpa": 87.3,
+    "track_m": 2.53,
+    "hull_length_m": 7.56,
+    "not_published": [
+      "track width (0.52 m estimate) and contact length (4.3 m, set to match the published ground pressure)",
+      "gear ratios",
+      "Nigerian Mk 3N differences"
+    ],
+    "sources": [
+      "https://en.wikipedia.org/wiki/Vickers_MBT_Mark_3 (39.5-40 t, hull 7.56 m, 3.24 m wide, 2.44 m high, 12V-71T 720 hp at 2,500 rpm, TN12 automatic, 50 km/h, 0.89 kg/cm2; Nigeria Mk 3N 'Eagle')",
+      "https://www.globalsecurity.org/military/world/europe/vickers-mbt-specs.htm (track 2.53 m, 0.79 kg/cm2)",
+      "https://old.weaponsystems.net/weaponsystem/CC05%20-%20Vickers%20MBT.html (0.88 kg/cm2, TN12 6F/2R)",
+      "https://www.globalmilitary.net/vehicles/vickers-mk-3 (38.7 t, 60 km/h)"
+    ]
+  }
+}
