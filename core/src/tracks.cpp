@@ -42,12 +42,13 @@ SoilParams surfaceSoil(Surface s, bool wet) {
         case Surface::Dirt:     p = {3000, 30, 0.025, 0.030, 0.025}; break;
         case Surface::Grass:    p = {5000, 27, 0.030, 0.035, 0.030}; break;
         case Surface::Mud:      p = {7000, 10, 0.040, 0.045, 0.050}; break;
+        case Surface::Sand:     p = {1000, 30, 0.025, 0.030, 0.060}; break;   // dry sand (Wong); wet sand firmer, see below
         default:                p = {0, 35, 0.010, 0.012, 0.012}; break;
     }
     if (wet) {
         double k = surfaceProps(s).muWetScale;
         p.phiDeg = rad2deg(std::atan(std::tan(deg2rad(p.phiDeg)) * k));
-        p.cohesion *= 0.8;
+        p.cohesion *= (s == Surface::Sand) ? 1.7 : 0.8;   // damp sand gains apparent cohesion
     }
     return p;
 }
@@ -92,6 +93,7 @@ void Vehicle::physicsStepTracked(double dt, const Terrain& t) {
         double m = 0; for (int c : chassis_) m += body_.nodes[static_cast<std::size_t>(c)].mass;
         for (int c : chassis_) body_.nodes[static_cast<std::size_t>(c)].force += drag * (body_.nodes[static_cast<std::size_t>(c)].mass / m);
     }
+    waterForces(t);
 
     const double Rs = T.sprocketRadius;
     int perSide[2] = {0, 0};
@@ -178,7 +180,7 @@ void Vehicle::physicsStepTracked(double dt, const Terrain& t) {
     bool parkLock = prof_.gearbox.type == TransmissionType::Automatic && ps.autoMode == 'P';
     double hbIn = std::max(in_.handbrake, ps.springBrakesApplied ? 1.0 : 0.0);
     for (int si = 0; si < 2; ++si) {
-        double tb = ps.brakePressure * T.brakeTorqueSide + hbIn * prof_.brakes.handbrakeTorque + (parkLock ? T.brakeTorqueSide : 0.0);
+        double tb = ps.brakePressure * T.brakeTorqueSide * water_.brakeFactor() + hbIn * prof_.brakes.handbrakeTorque + (parkLock ? T.brakeTorqueSide : 0.0);
         double tNet = 0.5 * driveTotal + (si == 0 ? ts : -ts) - track_.thrust[si] * Rs;
         double& om = track_.omega[si];
         if (std::fabs(om) < 0.3 && std::fabs(tNet) <= tb) {

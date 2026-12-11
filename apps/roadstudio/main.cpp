@@ -59,6 +59,7 @@ static Color surfaceColor(const std::string& s) {
     if (s == "gravel") return {150, 135, 112, 255};
     if (s == "dirt") return {150, 105, 65, 255};
     if (s == "mud") return {100, 78, 50, 255};
+    if (s == "sand") return {196, 170, 120, 255};
     return {90, 130, 60, 255};
 }
 

@@ -242,6 +242,7 @@ static Color surfaceColor(Surface s, bool wet) {
         case Surface::Dirt: c = {120, 92, 62, 255}; break;
         case Surface::Grass: c = {52, 84, 50, 255}; break;
         case Surface::Mud: c = {86, 66, 46, 255}; break;
+        case Surface::Sand: c = {180, 156, 110, 255}; break;
         default: c = {60, 60, 60, 255};
     }
     if (wet) { c.r = static_cast<unsigned char>(c.r * 0.75); c.g = static_cast<unsigned char>(c.g * 0.8); c.b = static_cast<unsigned char>(std::min(255, c.b + 25)); }

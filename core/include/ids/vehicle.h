@@ -80,6 +80,11 @@ struct VehicleProfile {
     TrackSpec tracks;
     bool runFlat = false;
     double gradientLimitPct = 0, sideSlopeLimitPct = 0;   // 0 = not stated
+    // Water crossings (docs/OFFROAD.md): published fording (wading) depth, the depth at which water
+    // reaches the engine air intake, and the share of the hull volume below the water line that
+    // displaces water (sealed armoured hulls more than cars). Class defaults are PLACEHOLDERS.
+    double fordingDepth = 0.5, intakeHeight = 0.65, displacementFactor = 0.3;
+    std::string fordingStatus;
     Json raw;
 
     static VehicleProfile fromJson(const Json& j);
@@ -105,6 +110,19 @@ struct Wheel {
     double shearX = 0, shearY = 0; // track segment soil shear displacement [m] (tracked vehicles)
     Vec3 contactPoint;
     Surface surface = Surface::Asphalt;
+};
+
+// Water crossing state (water.cpp), updated by the physics each step.
+struct WaterState {
+    bool inWater = false;
+    double depth = 0;              // deepest water at the wheels [m]
+    double immersion = 0;          // hull depth below the water line [m]
+    double buoyancy = 0;           // upward force from displaced water [N]
+    double drag = 0;               // water resistance [N]
+    bool intakeFlooded = false;    // water over the air intake this step
+    bool hydrolocked = false;      // engine took in water: it stops and will not restart (repair clears it)
+    double brakeWet = 0;           // 0 dry .. 1 soaked brakes (less braking until dried by light braking)
+    double brakeFactor() const { return 1.0 - 0.5 * brakeWet; }   // PLACEHOLDER: wet drum/disc brakes ~half effect
 };
 
 struct Faults {
@@ -152,6 +170,11 @@ public:
     void setPayload(double kg);
     void puncture(int wheelIndex);
     void repair();
+    // Tyre inflation for all tyres (central tyre inflation, docs/OFFROAD.md), clamped to 40..130 % of
+    // the profile pressure. Lower pressure: less sinkage on sand and mud, softer tyres.
+    void setTyrePressure(double kpa);
+    double tyrePressure() const;
+    const WaterState& water() const { return water_; }
 
     const VehicleProfile& profile() const { return prof_; }
     SoftBody& body() { return body_; }
@@ -227,6 +250,9 @@ private:
     void controlUpdateTracked(double dt, double delta);   // tracks.cpp
     void physicsStepTracked(double dt, const Terrain& t);  // tracks.cpp
     TrackState track_;
+    WaterState water_;
+    void waterForces(const Terrain& t);                    // water.cpp: buoyancy, drag, depth, wet brakes
+    void waterControl(double dt);                          // water.cpp: hydrolock, brake drying (100 Hz)
     VehicleProfile prof_;
     SoftBody body_;
     std::vector<Wheel> wheels_;
