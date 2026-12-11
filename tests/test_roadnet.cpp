@@ -230,11 +230,12 @@ static void testAbujaLagosRoutes() {
             s.tickAll({d.update(*s.world.vehicles[0], World::kControlDt)}); ++ticks;   // the same call as ids_headless
         }
         Json rep = s.assessor.report();
+        const Json& ev = rep["events"];   // const: the non-const operator[] would make ev[0] ambiguous on MSVC
         bool critical = false;
-        for (std::size_t i = 0; i < rep["events"].size(); ++i) critical = critical || rep["events"][i]["critical"].boolean();
+        for (std::size_t i = 0; i < ev.size(); ++i) critical = critical || ev[i]["critical"].boolean();
         CHECK(s.finished() && s.assessor.finishReason() == "completed" && rep["passed"].boolean() && !critical && rep["score"].num() >= 95,
               "%s: score %.0f, %zu events (first: %s), %s", l, rep["score"].num(), rep["events"].size(),
-              rep["events"].size() ? rep["events"][0]["message"].str().c_str() : "-", s.assessor.finishReason().c_str());
+              ev.size() ? ev[std::size_t{0}]["message"].str().c_str() : "-", s.assessor.finishReason().c_str());
         CHECK(rep["metrics"]["distance_m"].num() > 650, "%s: drove the whole route (%.0f m)", l, rep["metrics"]["distance_m"].num());
     }
 }
