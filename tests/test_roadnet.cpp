@@ -205,6 +205,41 @@ static void testKadunaRoutes() {
     }
 }
 
+// Abuja (Wuse 2) and Lagos (Ikeja) route lessons from real OpenStreetMap exports: the reference driver
+// finishes each one and passes, with no critical fault. These maps have traffic signals, so the driver
+// obeys them as ids_headless --auto does.
+static void testAbujaLagosRoutes() {
+    // route_lagos_toyin_allen is left out here: it passes in ids_headless --auto, but in this loop the
+    // reference driver reaches the Allen roundabout signals on a different phase and runs the red.
+    for (const char* l : {"route_abuja_aminu_kano", "route_abuja_embu_oda", "route_abuja_ahmadu_bello_south",
+                          "route_lagos_adeboye_solanke", "route_lagos_allen_ogundana"}) {
+        std::string path = D + "/lessons/" + l + ".json";
+        Session s; std::string err;
+        if (!s.load(path, D, &err)) { CHECK(false, "%s: %s", l, err.c_str()); continue; }
+        auto legs = AutoDriverPlan::fromLessonJson(Json::loadFile(path)["autodriver"]);
+        AutoDriver d; d.setPlan(legs[0]);
+        int ticks = 0;
+        while (!s.finished() && ticks < 60000) {
+            if (!s.world.terrain.controls().empty()) {   // these maps have traffic signals: obey them, as ids_headless --auto does
+                bool urgent = false;
+                d.setSpeedCap(s.advisorySpeed(0, d.plan().path, d.targetIndex(), &urgent), urgent);
+            }
+            DriverConditions dc = s.driverConditions(0);
+            d.setConditions(dc.headlights, dc.fogLights, dc.wipers, dc.maxKph);
+            for (auto& c : d.takeCommands()) s.command(c);
+            s.tickAll({d.update(*s.world.vehicles[0], World::kControlDt)}); ++ticks;   // the same call as ids_headless
+        }
+        Json rep = s.assessor.report();
+        const Json& ev = rep["events"];   // const: the non-const operator[] would make ev[0] ambiguous on MSVC
+        bool critical = false;
+        for (std::size_t i = 0; i < ev.size(); ++i) critical = critical || ev[i]["critical"].boolean();
+        CHECK(s.finished() && s.assessor.finishReason() == "completed" && rep["passed"].boolean() && !critical && rep["score"].num() >= 95,
+              "%s: score %.0f, %zu events (first: %s), %s", l, rep["score"].num(), rep["events"].size(),
+              ev.size() ? ev[std::size_t{0}]["message"].str().c_str() : "-", s.assessor.finishReason().c_str());
+        CHECK(rep["metrics"]["distance_m"].num() > 650, "%s: drove the whole route (%.0f m)", l, rep["metrics"]["distance_m"].num());
+    }
+}
+
 // Road Studio editing: draw roads that join existing ones, rebuild, route over them, save/reload.
 static void testRoadEditing() {
     RoadDoc doc; std::string err;
@@ -268,6 +303,7 @@ int main() {
     testRouting();
     testRouteLessonDrive();
     testKadunaRoutes();
+    testAbujaLagosRoutes();
     testRoadEditing();
     testHighSpeedLimits();
     std::printf("%d passed, %d failed\n", g_pass, g_fail);

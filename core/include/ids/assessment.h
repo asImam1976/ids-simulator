@@ -75,6 +75,8 @@ public:
     // Scoring from outside the rule list (traffic interaction rules) and extra report metrics.
     void addEvent(double t, const std::string& rule, const std::string& msg, double pen, bool crit) { if (!finished_) add(t, rule, msg, pen, crit); }
     void setMetric(const std::string& name, const Json& value) { measured_[name] = value; }
+    // Ends the lesson from outside the rule list (convoy debus point): no-op once finished.
+    void finishNow(const std::string& reason) { if (!finished_) { finished_ = true; finishReason_ = reason; } }
     bool finished() const { return finished_; }
     std::string finishReason() const { return finishReason_; }
     double score() const;

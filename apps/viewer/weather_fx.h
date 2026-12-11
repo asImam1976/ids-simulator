@@ -29,6 +29,11 @@ public:
     // Rain drops on the windscreen and the wiper blades (2D, driver view only).
     void drawWindscreen(const ids::Session& s, int own, int W, int H);
     std::size_t lampCount() const { return lamps_.size(); }
+    // Night-vision device in use for the next views: the lit pass is amplified by this gain (1 = off).
+    void setNightVisionGain(float g) { nvgGain_ = g; }
+    // Scene light of the last setupView (sky and moon), before any amplification.
+    float ambient() const { return ambient_; }
+    float daylight() const { return daylight_; }
 
 private:
     struct Drop { Vector3 p; };
@@ -48,7 +53,7 @@ private:
     unsigned rng_ = 12345;
     float rnd() { rng_ = rng_ * 1664525u + 1013904223u; return static_cast<float>((rng_ >> 8) & 0xFFFFFF) / 16777216.0f; }
     // light state of this frame
-    float ambient_ = 1, daylight_ = 1;
+    float ambient_ = 1, daylight_ = 1, nvgGain_ = 1;
     Vector3 lampColor_{1.0f, 0.82f, 0.6f};
 };
 

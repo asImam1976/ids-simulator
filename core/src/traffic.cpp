@@ -350,6 +350,22 @@ bool TrafficSystem::init(const TrafficConfig& cfg, const World& world) {
     return true;
 }
 
+void TrafficSystem::enableWithoutLanes(const World& world) {
+    if (enabled_) return;
+    clear();
+    ctl_ = &world.terrain.controls(); now_ = world.time();
+    rng_.s = cfg_.seed * 0x2545F4914F6CDD1DULL + 12345;
+    enabled_ = true;
+}
+
+int TrafficSystem::addExternal(int kind, int id) {
+    TrafficVehicle c;
+    c.id = id; c.external = true; c.active = true; c.lane = -1;
+    setKind(c, kind);
+    cars_.push_back(c);
+    return static_cast<int>(cars_.size()) - 1;
+}
+
 std::vector<TrafficSystem::Trainee> TrafficSystem::trainees(const World& w) const {
     std::vector<Trainee> out;
     for (std::size_t i = 0; i < w.vehicles.size(); ++i) {
@@ -660,6 +676,7 @@ bool TrafficSystem::mustYield(const TrafficVehicle& c, int ci, const std::vector
     double tClear = (toLine + me.length() + c.length + 4.0) / vAI;
     // distance along another vehicle's path to the end of lane `from` (its lane or the next one)
     auto distTo = [&](const TrafficVehicle& o, int from, int to) {
+        if (o.lane < 0) return 1e9;
         const GLane& ol = lanes_[static_cast<std::size_t>(o.lane)];
         if (!o.inConnector && o.lane == from && o.next == to) return ol.length() - o.s;
         if (o.next == from && o.next2 == to) {
@@ -1141,6 +1158,7 @@ void TrafficSystem::update(World& world) {
     ctl_ = &world.terrain.controls(); now_ = world.time();
     auto tr = trainees(world);
     for (auto& c : cars_) {
+        if (c.external) continue;   // moved by the convoy system before this update
         if (c.active) {
             stepVehicle(c, tr, dt);
             if (c.kind == 4) c.trailerYaw = wrapAngle(c.trailerYaw + dt * c.speed / 7.8 * std::sin(wrapAngle(c.yaw - c.trailerYaw)));
@@ -1306,7 +1324,7 @@ double TrafficSystem::advisorySpeed(const World& world, int vi, const std::vecto
             if (rel < deg2rad(25)) continue;   // same direction of travel
             // oncoming traffic only matters if we turn across it; it rarely shares our path otherwise
             if (dn < 12.0 && c.speed > 0.5) conflict = true;
-            else if (c.speed > 1.0) {
+            else if (c.speed > 1.0 && c.lane >= 0) {
                 // distance along its path to this junction (this lane or the next one)
                 const GLane& cl = lanes_[static_cast<std::size_t>(c.lane)];
                 double dn2 = 1e9;

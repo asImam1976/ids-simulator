@@ -508,6 +508,7 @@ void Vehicle::applyCouple(const Vec3& M) {
 void Vehicle::controlUpdate(double dt, const DriverInputs& in, double time) {
     if (prof_.towed()) { towedControl(dt, time); return; }
     in_ = in;
+    if (in_.blackout) { in_.headlights = false; in_.highBeam = false; in_.fogLights = false; }   // blackout switch: no white light
     const auto& S = prof_.steering;
     // Steering: absolute wheel angle clamped to the vehicle's lock, rate-limited by the rack/assist.
     double lock = S.lockToLockDeg / 2;

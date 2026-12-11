@@ -1,0 +1,201 @@
+{
+  "id": "blackout_tracked_apc_periscope",
+  "title": "Tactical 2: blackout drive hatch down with the night periscope, tracked APC (VP1 Type 89)",
+  "level": "tactical",
+  "description": "The tracked APC course at 02:30 on a moonless night under light discipline. Drive hatch down: select blackout lights and the night-vision device (the driver's night periscope), then drive the course using the vision blocks only. Starlight gives the shortest night-vision reach, so keep the speed down. Scored as the tracked course plus light discipline, night vision in use and speed for the distance you can see (docs/BLACKOUT.md).",
+  "map": "maps/offroad_training_area.json",
+  "vehicle": "vehicles/vp1_type89_tracked.json",
+  "start": {
+    "position": [
+      0,
+      -5
+    ],
+    "heading_deg": 0,
+    "engine_running": true
+  },
+  "environment": {
+    "time": "02:30",
+    "moon": 0.0
+  },
+  "conditions": {
+    "blackout": {
+      "required": true,
+      "penalty": 10,
+      "grace_s": 3,
+      "markers_penalty": 3,
+      "nvg_required": true,
+      "nvg_penalty": 3
+    },
+    "speed": {
+      "penalty": 5,
+      "tolerance_kph": 5,
+      "min_duration_s": 3,
+      "min_kph": 8
+    }
+  },
+  "time_limit_s": 600,
+  "pass_mark": 70,
+  "rules": [
+    {
+      "type": "procedure",
+      "name": "move_off_procedure",
+      "steps": [
+        "handbrake_release"
+      ],
+      "penalty": 3,
+      "window_s": 8
+    },
+    {
+      "type": "speed_limit",
+      "name": "offroad_speed",
+      "kph": 25,
+      "tolerance_kph": 3,
+      "critical_over_kph": 45,
+      "penalty": 5
+    },
+    {
+      "type": "rollover",
+      "name": "rollover",
+      "max_ltr": 0.9,
+      "min_duration_s": 0.3,
+      "angle_deg": 50,
+      "penalty": 15,
+      "critical": true
+    },
+    {
+      "type": "slope_limit",
+      "name": "slope_limits",
+      "min_duration_s": 1.0,
+      "penalty": 10
+    },
+    {
+      "type": "descent_control",
+      "name": "steep_descent",
+      "min_grade_percent": 15,
+      "kph": 12,
+      "penalty": 5
+    },
+    {
+      "type": "stall",
+      "name": "stall",
+      "penalty": 3
+    },
+    {
+      "type": "gear_grind",
+      "name": "gear_selection",
+      "penalty": 2
+    },
+    {
+      "type": "collision",
+      "name": "collision",
+      "penalty_cone": 3,
+      "penalty_collision": 30,
+      "critical_collision": true
+    },
+    {
+      "type": "pivot_turn",
+      "name": "pivot_turn",
+      "penalty": 10,
+      "forbidden_surfaces": [
+        "asphalt",
+        "concrete"
+      ],
+      "area": {
+        "center": [
+          270,
+          -30
+        ],
+        "length": 16,
+        "width": 16,
+        "heading_deg": 0
+      },
+      "min_turn_deg": 180,
+      "required": true,
+      "penalty_missed": 10
+    }
+  ],
+  "finish": {
+    "center": [
+      300,
+      -30
+    ],
+    "length": 16,
+    "width": 10,
+    "heading_deg": 0,
+    "handbrake": true
+  },
+  "autodriver": [
+    {
+      "path": [
+        [
+          0,
+          -5
+        ],
+        [
+          25,
+          -6
+        ],
+        [
+          40,
+          -10
+        ],
+        [
+          50,
+          -17
+        ],
+        [
+          57,
+          -25
+        ],
+        [
+          64,
+          -29.5
+        ],
+        [
+          74,
+          -30,
+          7,
+          1
+        ],
+        [
+          84,
+          -30,
+          7,
+          1
+        ],
+        [
+          118,
+          -30,
+          7,
+          1
+        ],
+        [
+          128,
+          -30,
+          7,
+          1
+        ],
+        [
+          210,
+          -30,
+          7,
+          1
+        ],
+        [
+          255,
+          -30
+        ],
+        [
+          270,
+          -30
+        ],
+        [
+          300,
+          -30
+        ]
+      ],
+      "cruise_kph": 10,
+      "procedure": false
+    }
+  ]
+}

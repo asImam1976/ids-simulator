@@ -38,6 +38,7 @@ These commands support `ids_instructor` (see [INSTRUCTOR.md](INSTRUCTOR.md)). No
 | `lessons` | `lessons[]`: `id`, `title`, `level`, `vehicle` for every file in the station's `data/lessons` |
 | `load <lesson id>` | loads `data/lessons/<id>.json` and starts a new session and recording. Only plain ids are accepted, never paths. The lesson and its vehicle are checked first, and a failed load leaves the running session untouched |
 | `trainee <service no> [name]` | tags the session with a trainee, kept across restarts and written into the recording as `trainee_id` and `trainee_name`. `trainee -` clears it |
+| `exam <text>` | driving test conditions (docs/DRIVING_TEST.md): the trainee display shows `<text>` instead of the score and hides the fault list. Kept across restarts and lesson loads, reported by `info` as `exam`, never recorded or replayed. `exam -` ends them |
 | `log <from>` | `lines[]` of the event log from index `from` (at most 60 per reply), with `next`, `size` and `generation`. If `from` is beyond the log, for example after a restart, the reply starts again from 0 |
 | `fetch_recording <offset>` | `data` holds up to 8000 characters of the recording JSON from `offset`, with `total`. Offset 0 takes a fresh snapshot, and later offsets read from that snapshot |
 | `subscribe <port>` / `unsubscribe <port>` | sends 100 Hz telemetry to the requesting host on `<port>` as well. A subscription lasts 10 s and is renewed by repeating the command (the instructor station renews every 3 s), with at most 8 subscribers. This feed is separate from `--telemetry`, so it never takes over the motion platform feed |
@@ -56,7 +57,7 @@ A shared lesson (see [MULTIDRIVER.md](MULTIDRIVER.md)) has one driver slot per s
 | `join` | a driver station claims the slot. Replies with the `info` fields plus `lesson_id` (the lesson the station loads to draw the world), or `ok: false` if another station used the slot in the last 2 s |
 | `leave` | frees the slot |
 
-Driver stations also exchange binary packets on the slot's port: `IDSI` inputs (station to host, every frame) and, every tick, `IDSW` world snapshots and `IDSB` vehicle states (host to station). The layouts are in `core/include/ids/station_net.h`. `IDSI` carries the headlight, main beam, fog lamp and wiper controls; `IDSW` carries the session's weather and light; `IDSB` carries each vehicle's lights and wipers (so other stations draw them). A station that goes quiet for 0.5 s gets an input fault (controlled stop), and after 10 s its slot is free again.
+Driver stations also exchange binary packets on the slot's port: `IDSI` inputs (station to host, every frame) and, every tick, `IDSW` world snapshots and `IDSB` vehicle states (host to station). The layouts are in `core/include/ids/station_net.h`. `IDSI` carries the headlight, main beam, fog lamp and wiper controls; `IDSW` carries the session's weather and light; `IDSB` carries each vehicle's lights and wipers (so other stations draw them). Bit 25 of the `IDSB` flags tells a station that its slot is under driving test conditions (`exam`), so it hides the score. A station that goes quiet for 0.5 s gets an input fault (controlled stop), and after 10 s its slot is free again.
 
 ## 2. Telemetry (UDP, binary, 100 Hz)
 

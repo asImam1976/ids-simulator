@@ -109,7 +109,8 @@ vec3 skyColor(vec3 d) {
     float h = clamp(d.y, 0.0, 1.0);
     vec3 c = mix(uHorizon, uZenith, pow(h, 0.5));
     float sd = max(dot(d, uSunDir), 0.0);
-    c += vec3(1.0, 0.9, 0.75) * (pow(sd, 6.0) * 0.25 + pow(sd, 90.0) * 0.6);
+    float sunK = clamp(length(uSunColor) / 13.8, 0.0, 1.0);   // no sun glow after sunset (the direction stays clamped above the horizon)
+    c += vec3(1.0, 0.9, 0.75) * (pow(sd, 6.0) * 0.25 + pow(sd, 90.0) * 0.6) * sunK;
     return c;
 }
 // Radiance seen in a reflection: sky above the horizon, ground and the haze band below it.
@@ -207,7 +208,7 @@ void main() {
         vec3 d = normalize(fragPos - uCamPos);
         col = skyColor(d);
         float sd = dot(d, uSunDir);
-        col += vec3(30.0, 27.0, 22.0) * smoothstep(0.9994, 0.9997, sd) * (1.0 - uSkyFog);
+        col += vec3(30.0, 27.0, 22.0) * smoothstep(0.9994, 0.9997, sd) * (1.0 - uSkyFog) * clamp(length(uSunColor) / 2.0, 0.0, 1.0);
         if (d.y < 0.0) col = mix(uHorizon, uHorizon * 0.8, clamp(-d.y * 4.0, 0.0, 1.0));
         col = mix(col, uFogColor, uSkyFog * (1.0 - 0.35 * clamp(d.y, 0.0, 1.0)));
         finalColor = vec4(pow(aces(col * uExposure), vec3(1.0 / 2.2)), 1.0);

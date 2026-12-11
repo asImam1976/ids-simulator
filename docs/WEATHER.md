@@ -75,6 +75,7 @@ weather fog 80                     visibility in metres (0 = no fog); haze N for
 weather wetness 1 drying off       road water 0..1; drying on/off
 weather time 18:00 rate 60         clock speed: 0 frozen (default), 1 real time, 60 = a minute per second
 weather street_lights off          street lamps that exist in the map data switch on at dusk unless off
+weather moon 0.5                   moonlight 0..1 (presets moonless, half_moon, full_moon); see BLACKOUT.md
 ```
 
 The reply carries the new `environment`. `info` replies always include `environment`: `time`,
@@ -141,4 +142,6 @@ there are no sun shadows. This still needs checking on the stations' real graphi
 * Wet friction uses one wet value per surface type (asphalt 0.70 of dry). The aquaplaning model uses
   Horne's formula with typical tyre pressures (250 kPa car, 690 kPa truck). A vehicle file can give
   `"pressure_kpa"` per axle tyre.
-* There is no moon, stars, lightning or puddle splash sound yet, and no glare from low sun.
+* Moonlight is a setting (`moon`, see [BLACKOUT.md](BLACKOUT.md)) but the moon and stars are not drawn yet. No lightning,
+  puddle splash sound or glare from low sun yet.
+* The sun disc and its glow are no longer drawn after sunset (they showed in rear-facing mirrors at night).

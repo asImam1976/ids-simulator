@@ -53,6 +53,79 @@ The reference driver passes the first two with no penalties (this is checked by 
 
 ![Kaduna route 1 in the viewer](images/kaduna_route.png)
 
+## Shipped Abuja and Lagos routes
+
+Both maps are built from real OpenStreetMap exports that the training team downloaded from openstreetmap.org (about 1 km square each, plus the full length of every road that crosses the box). Elevation comes from SRTM 1 arc-second tiles (AWS Terrain Tiles), averaged over 150 m as for Kaduna.
+
+**Abuja, Wuse 2** (`data/maps/abuja_wuse2.json`, source `data/maps/osm/abuja_wuse2.osm`, bounds 9.0760–9.0850 N, 7.4660–7.4760 E). Aminu Kano Crescent (dual carriageway), Ahmadu Bello Way and Kashim Ibrahim Way (dual carriageways), and the Wuse 2 side streets: Monrovia, Embu, Dar es Salaam, Oda, Agadez and Alexandria. It includes 7 traffic-signal groups. Roads range from 463 m to 506 m above sea level.
+
+**Lagos, Ikeja** (`data/maps/lagos_ikeja_allen.json`, source `data/maps/osm/lagos_ikeja_allen.osm`, bounds 6.5960–6.6050 N, 3.3500–3.3600 E). Allen Avenue and Toyin Street (both dual carriageways), the Allen roundabout signals, and the residential streets of Ikeja east of Allen Avenue. Roads range from 8 m to 40 m above sea level.
+
+| Lesson | Route | Vehicle |
+|---|---|---|
+| `route_abuja_aminu_kano` | Aminu Kano Crescent north-east, then right into Monrovia Street. About 910 m. | Hilux |
+| `route_abuja_embu_oda` | Embu Street onto Aminu Kano Crescent, across Ahmadu Bello Way, then Dar es Salaam Street to Oda Crescent. About 990 m with several junction turns. | Hiace |
+| `route_abuja_ahmadu_bello_south` | Ahmadu Bello Way south-east through the Kashim Ibrahim Way junction (80 km/h). About 1.0 km. | TATA LPT 1618 |
+| `route_lagos_adeboye_solanke` | Allen Avenue, then right into Adeboye Solanke Avenue and Dotun JolaOsho Close. About 720 m. | Hilux |
+| `route_lagos_toyin_allen` | Toyin Street east, through the Allen roundabout signals, then the full length of Allen Avenue north-west. About 2.0 km. | Hiace |
+| `route_lagos_allen_ogundana` | Allen Avenue north-west, then right into Ogundana Street. About 990 m. | Coaster |
+
+The reference driver passes all six with `ids_headless --auto` (scores 97 to 100). `ids_roadnet_tests` checks five of them. Speed limits come from the defaults table because these OSM ways have no `maxspeed` tags, so the dual carriageways are 80 km/h and the side streets 50 km/h. Confirm them before you use these routes for assessment.
+
+Known limits of these maps:
+* In Abuja, the west end of Aminu Kano Crescent, where its south-west carriageway meets Ahmadu Bello Way, makes the reference driver leave its lane. No shipped route uses that turn.
+* Turns across the median of Allen Avenue are only possible where OSM joins the side street to both carriageways.
+* The SRTM tiles used (`N09E007.hgt`, `N06E003.hgt`) are not in the repository, because the heights are already stored in the maps. To re-import or edit these maps in the Road Studio with heights, download the tile from `https://elevation-tiles-prod.s3.amazonaws.com/skadi/N09/N09E007.hgt.gz` (or `N06/N06E003`), unzip it and put it in `data/elevation/`.
+
+## More Nigerian areas
+
+31 more maps were built from OpenStreetMap exports the training team downloaded for barracks towns and operation areas (about 1 km boxes). Each source file in `data/maps/osm/` keeps only the roads, clipped to 1 km around the export box, so the maps stay small. Elevation is from SRTM, as above. Every map has a title in the form *State: town*.
+
+Each map with enough connected roads has one Hilux route lesson, made with `ids_roadimport route` between two points on the network and passed by the reference driver (`ids_headless --auto`). Most of these OSM roads have no names or speed limits, so the defaults table applies. Treat the routes as starting points: an instructor can draw better ones in the Road Studio *Route* tab.
+
+| Lesson | Map | Length | Reference driver |
+|---|---|---|---|
+| `route_abuja_asokoro` | Abuja: Asokoro | 1735 m | 100 |
+| `route_kaduna_jaji` | Kaduna: Jaji | 1138 m | 100 |
+| `route_zaria_sabon_gari` | Zaria: Sabon Gari | 1339 m | 100 |
+| `route_adamawa_madagali` | Adamawa: Madagali | 1050 m | 97 |
+| `route_adamawa_michika` | Adamawa: Michika | 697 m | 100 |
+| `route_borno_gwoza` | Borno: Gwoza | 1361 m | 100 |
+| `route_borno_maiduguri` | Borno: Maiduguri city centre | 1322 m | 100 |
+| `route_borno_konduga` | Borno: Konduga | 1494 m | 100 |
+| `route_borno_dikwa` | Borno: Dikwa | 851 m | 100 |
+| `route_borno_monguno` | Borno: Monguno | 1189 m | 100 |
+| `route_borno_damasak` | Borno: Damasak | 645 m | 100 |
+| `route_borno_biu` | Borno: Biu | 869 m | 97 |
+| `route_zamfara_gusau` | Zamfara: Gusau | 1215 m | 100 |
+| `route_zamfara_tsafe` | Zamfara: Tsafe | 900 m | 100 |
+| `route_kaduna_birnin_gwari` | Kaduna: Birnin Gwari | 1036 m | 97 |
+| `route_katsina_kankara` | Katsina: Kankara | 779 m | 100 |
+| `route_katsina_faskari` | Katsina: Faskari | 916 m | 100 |
+| `route_sokoto_sabon_birni` | Sokoto: Sabon Birni | 413 m | 100 |
+| `route_plateau_bokkos` | Plateau: Bokkos | 655 m | 100 |
+| `route_benue_makurdi` | Benue: Makurdi | 1384 m | 100 |
+| `route_niger_new_bussa` | Niger: New Bussa (Kainji) | 1200 m | 100 |
+| `route_imo_orlu` | Imo: Orlu | 1383 m | 100 |
+| `route_imo_okigwe` | Imo: Okigwe | 791 m | 100 |
+| `route_anambra_ihiala` | Anambra: Ihiala | 1758 m | 97 |
+| `route_rivers_port_harcourt` | Rivers: Port Harcourt Old GRA | 2199 m | 100 |
+| `route_delta_warri` | Delta: Warri | 1276 m | 100 |
+
+Maps with no route lesson yet (drivable in free drive and in the Road Studio):
+
+* `abuja_kugbo_expressway`: Abuja: Kugbo, Abuja-Keffi Expressway, the reference driver could not finish any route in the estate streets; the expressway itself has no turn within the box.
+* `borno_baga`: Borno: Baga, only 18 short roads mapped.
+* `yobe_buni_yadi`: Yobe: Buni Yadi, no route between mapped roads could be planned.
+* `plateau_jos`: Plateau: Jos city centre, few connected roads inside the box.
+* `anambra_nnewi`: Anambra: Nnewi, the reference driver could not finish any route (steep, 74 m of relief).
+
+Notes on the exports:
+* The box meant for Mogadishu Cantonment covers Kugbo on the Abuja–Keffi Expressway instead, and the box meant for Depot NA Zaria covers Sabon Gari. Neither barracks is inside its box.
+* No export for Bama was received, and the Gusau export arrived twice.
+* Kaduna–Abuja highway (Katari, Rijana), Agatu, Mariga and Gbaramatu were not exported.
+* The SRTM tiles for these areas are not in the repository (about 25 MB each). Download them as described above if you re-import a map.
+
 ## Quick start
 
 ```bash

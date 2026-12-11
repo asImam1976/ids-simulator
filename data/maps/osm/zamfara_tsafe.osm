@@ -1,0 +1,69 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<osm version="0.6" generator="openstreetmap-cgimap 2.1.1 (1905485 spike-07.openstreetmap.org)" copyright="OpenStreetMap and contributors" attribution="http://www.openstreetmap.org/copyright" license="http://opendatacommons.org/licenses/odbl/1-0/">
+ <bounds minlat="11.9535000" minlon="6.9164000" maxlat="11.9625000" maxlon="6.9256000" />
+ <node id="464911163" visible="true" version="2" changeset="20674691" timestamp="2014-02-20T13:01:52Z" user="Map-Guy" uid="153208" lat="11.9587817" lon="6.9180129" />
+ <node id="464911168" visible="true" version="2" changeset="20674691" timestamp="2014-02-20T13:01:52Z" user="Map-Guy" uid="153208" lat="11.9542920" lon="6.9206815" />
+ <node id="464911170" visible="true" version="3" changeset="20674691" timestamp="2014-02-20T13:01:52Z" user="Map-Guy" uid="153208" lat="11.9467456" lon="6.9274972" />
+ <node id="464911175" visible="true" version="4" changeset="20674691" timestamp="2014-02-20T13:01:52Z" user="Map-Guy" uid="153208" lat="11.9451297" lon="6.9290875" />
+ <node id="2681970209" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:48Z" user="Map-Guy" uid="153208" lat="11.9495248" lon="6.9256481" />
+ <node id="2681970216" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:48Z" user="Map-Guy" uid="153208" lat="11.9462195" lon="6.9278330" />
+ <node id="2681970231" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:48Z" user="Map-Guy" uid="153208" lat="11.9570443" lon="6.9190448" />
+ <node id="2681970235" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:48Z" user="Map-Guy" uid="153208" lat="11.9457018" lon="6.9283477" />
+ <node id="2681970242" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:48Z" user="Map-Guy" uid="153208" lat="11.9531458" lon="6.9213893" />
+ <node id="2681970244" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:48Z" user="Map-Guy" uid="153208" lat="11.9707502" lon="6.9108732" />
+ <node id="2681970248" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:48Z" user="Map-Guy" uid="153208" lat="11.9449641" lon="6.9292924" />
+ <node id="2681970249" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:48Z" user="Map-Guy" uid="153208" lat="11.9487985" lon="6.9262937" />
+ <node id="2681970258" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:48Z" user="Map-Guy" uid="153208" lat="11.9522738" lon="6.9222860" />
+ <node id="2681970261" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:48Z" user="Map-Guy" uid="153208" lat="11.9464410" lon="6.9276828" />
+ <node id="2681970264" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:48Z" user="Map-Guy" uid="153208" lat="11.9578496" lon="6.9185770" />
+ <node id="2681970274" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:49Z" user="Map-Guy" uid="153208" lat="11.9652775" lon="6.9141712" />
+ <node id="2681970284" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:49Z" user="Map-Guy" uid="153208" lat="11.9527110" lon="6.9217973" />
+ <node id="2681970285" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:49Z" user="Map-Guy" uid="153208" lat="11.9565334" lon="6.9193449" />
+ <node id="2681970286" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:49Z" user="Map-Guy" uid="153208" lat="11.9555379" lon="6.9199473" />
+ <node id="2681970291" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:49Z" user="Map-Guy" uid="153208" lat="11.9534027" lon="6.9212090" />
+ <node id="2681970295" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:49Z" user="Map-Guy" uid="153208" lat="11.9525131" lon="6.9220164" />
+ <node id="2681970306" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:49Z" user="Map-Guy" uid="153208" lat="11.9484967" lon="6.9264839" />
+ <node id="2681970312" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:49Z" user="Map-Guy" uid="153208" lat="11.9460350" lon="6.9279797" />
+ <node id="2681970313" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:49Z" user="Map-Guy" uid="153208" lat="11.9458611" lon="6.9281640" />
+ <node id="2681970315" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:49Z" user="Map-Guy" uid="153208" lat="11.9481789" lon="6.9266703" />
+ <node id="2681970317" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:50Z" user="Map-Guy" uid="153208" lat="11.9445608" lon="6.9296687" />
+ <node id="2681970324" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:50Z" user="Map-Guy" uid="153208" lat="11.9549585" lon="6.9202770" />
+ <node id="2681970328" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:50Z" user="Map-Guy" uid="153208" lat="11.9497342" lon="6.9254145" />
+ <node id="2681970329" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:50Z" user="Map-Guy" uid="153208" lat="11.9529306" lon="6.9215795" />
+ <node id="2681970357" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:50Z" user="Map-Guy" uid="153208" lat="11.9447852" lon="6.9294740" />
+ <node id="2681970361" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:50Z" user="Map-Guy" uid="153208" lat="11.9560430" lon="6.9196413" />
+ <node id="2681970363" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:50Z" user="Map-Guy" uid="153208" lat="11.9492999" lon="6.9258766" />
+ <node id="2681970364" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:50Z" user="Map-Guy" uid="153208" lat="11.9695333" lon="6.9116110" />
+ <node id="2681970367" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:50Z" user="Map-Guy" uid="153208" lat="11.9519600" lon="6.9226556" />
+ <node id="2681970369" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:50Z" user="Map-Guy" uid="153208" lat="11.9537060" lon="6.9210170" />
+ <node id="2681970378" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:51Z" user="Map-Guy" uid="153208" lat="11.9490575" lon="6.9260925" />
+ <node id="2681970381" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:51Z" user="Map-Guy" uid="153208" lat="11.9665948" lon="6.9133786" />
+ <node id="2681970389" visible="true" version="1" changeset="20674691" timestamp="2014-02-20T13:01:51Z" user="Map-Guy" uid="153208" lat="11.9499683" lon="6.9251261" />
+ <node id="2846314076" visible="true" version="2" changeset="59356818" timestamp="2018-05-29T05:24:43Z" user="Gushiv01" uid="7449656" lat="11.9528613" lon="6.9216496" />
+ <node id="2846820941" visible="true" version="1" changeset="22238662" timestamp="2014-05-09T19:58:31Z" user="Anna_AG" uid="20163" lat="11.9556187" lon="6.9330621" />
+ <node id="2846820952" visible="true" version="1" changeset="22238662" timestamp="2014-05-09T19:58:31Z" user="Anna_AG" uid="20163" lat="11.9567592" lon="6.9299176" />
+ <node id="2846820955" visible="true" version="1" changeset="22238662" timestamp="2014-05-09T19:58:31Z" user="Anna_AG" uid="20163" lat="11.9576466" lon="6.9279187" />
+ <node id="2846820958" visible="true" version="1" changeset="22238662" timestamp="2014-05-09T19:58:31Z" user="Anna_AG" uid="20163" lat="11.9580903" lon="6.9269142" />
+ <node id="2846820959" visible="true" version="1" changeset="22238662" timestamp="2014-05-09T19:58:31Z" user="Anna_AG" uid="20163" lat="11.9582830" lon="6.9263465" />
+ <node id="2846820961" visible="true" version="1" changeset="22238662" timestamp="2014-05-09T19:58:31Z" user="Anna_AG" uid="20163" lat="11.9586061" lon="6.9251468" />
+ <node id="2846820963" visible="true" version="1" changeset="22238662" timestamp="2014-05-09T19:58:31Z" user="Anna_AG" uid="20163" lat="11.9587820" lon="6.9180127" />
+ <node id="2846820964" visible="true" version="1" changeset="22238662" timestamp="2014-05-09T19:58:31Z" user="Anna_AG" uid="20163" lat="11.9591081" lon="6.9185998" />
+ <node id="2846820965" visible="true" version="1" changeset="22238662" timestamp="2014-05-09T19:58:31Z" user="Anna_AG" uid="20163" lat="11.9591592" lon="6.9237143" />
+ <node id="2846820966" visible="true" version="1" changeset="22238662" timestamp="2014-05-09T19:58:32Z" user="Anna_AG" uid="20163" lat="11.9593219" lon="6.9190226" />
+ <node id="2846820968" visible="true" version="1" changeset="22238662" timestamp="2014-05-09T19:58:32Z" user="Anna_AG" uid="20163" lat="11.9594636" lon="6.9194075" />
+ <node id="2846820969" visible="true" version="1" changeset="22238662" timestamp="2014-05-09T19:58:32Z" user="Anna_AG" uid="20163" lat="11.9595357" lon="6.9201843" />
+ <node id="2846820970" visible="true" version="1" changeset="22238662" timestamp="2014-05-09T19:58:32Z" user="Anna_AG" uid="20163" lat="11.9595891" lon="6.9225313" />
+ <node id="2846820971" visible="true" version="1" changeset="22238662" timestamp="2014-05-09T19:58:32Z" user="Anna_AG" uid="20163" lat="11.9596193" lon="6.9208613" />
+ <node id="2846820972" visible="true" version="1" changeset="22238662" timestamp="2014-05-09T19:58:32Z" user="Anna_AG" uid="20163" lat="11.9596844" lon="6.9217925" />
+ <node id="2846820973" visible="true" version="1" changeset="22238662" timestamp="2014-05-09T19:58:32Z" user="Anna_AG" uid="20163" lat="11.9596914" lon="6.9221061" />
+ <node id="3723283874" visible="true" version="1" changeset="33705507" timestamp="2015-08-31T14:40:05Z" user="femtope" uid="2004378" lat="11.9667281" lon="6.9132984" />
+ <node id="3723309488" visible="true" version="1" changeset="33706117" timestamp="2015-08-31T15:04:09Z" user="femtope" uid="2004378" lat="11.9583923" lon="6.9259408" />
+ <way id="262533946" visible="true" version="6" changeset="183823782" timestamp="2026-06-08T11:26:07Z" user="LakeNakuru" uid="22951835"><nd ref="2681970317" /><nd ref="2681970357" /><nd ref="2681970248" /><nd ref="464911175" /><nd ref="2681970235" /><nd ref="2681970313" /><nd ref="2681970312" /><nd ref="2681970216" /><nd ref="2681970261" /><nd ref="464911170" /><nd ref="2681970315" /><nd ref="2681970306" /><nd ref="2681970249" /><nd ref="2681970378" /><nd ref="2681970363" /><nd ref="2681970209" /><nd ref="2681970328" /><nd ref="2681970389" /><nd ref="2681970367" /><nd ref="2681970258" /><nd ref="2681970295" /><nd ref="2681970284" /><nd ref="2846314076" /><nd ref="2681970329" /><nd ref="2681970242" /><nd ref="2681970291" /><nd ref="2681970369" /><nd ref="464911168" /><nd ref="2681970324" /><nd ref="2681970286" /><nd ref="2681970361" /><nd ref="2681970285" /><nd ref="2681970231" /><nd ref="2681970264" /><nd ref="464911163" /><nd ref="2846820963" /><nd ref="2681970274" /><nd ref="2681970381" /><nd ref="3723283874" /><nd ref="2681970364" /><nd ref="2681970244" /><tag k="highway" v="trunk" />
+  <tag k="lanes" v="2" />
+  <tag k="oneway" v="no" />
+  <tag k="ref" v="A126" />
+  <tag k="surface" v="paved" />
+ </way><way id="280589681" visible="true" version="7" changeset="75922242" timestamp="2019-10-19T07:33:28Z" user="katsipis" uid="10341767"><nd ref="2846820963" /><nd ref="2846820964" /><nd ref="2846820966" /><nd ref="2846820968" /><nd ref="2846820969" /><nd ref="2846820971" /><nd ref="2846820972" /><nd ref="2846820973" /><nd ref="2846820970" /><nd ref="2846820965" /><nd ref="2846820961" /><nd ref="3723309488" /><nd ref="2846820959" /><nd ref="2846820958" /><nd ref="2846820955" /><nd ref="2846820952" /><nd ref="2846820941" /><tag k="highway" v="tertiary" />
+  <tag k="source" v="Bing" />
+  <tag k="surface" v="unpaved" />
+ </way></osm>

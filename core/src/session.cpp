@@ -52,7 +52,7 @@ bool Session::load(const std::string& path, const std::string& dir, std::string*
             labels.push_back("Station 1");
         }
         // keep trainee tags of slots that still exist
-        for (std::size_t i = 0; i < extra.size() && i < extra_.size(); ++i) { extra[i]->traineeId = extra_[i]->traineeId; extra[i]->traineeName = extra_[i]->traineeName; }
+        for (std::size_t i = 0; i < extra.size() && i < extra_.size(); ++i) { extra[i]->traineeId = extra_[i]->traineeId; extra[i]->traineeName = extra_[i]->traineeName; extra[i]->exam = extra_[i]->exam; }
         lessonPath = path; dataDir = dir;
         lesson = std::move(first);
         extra_ = std::move(extra);
@@ -62,6 +62,24 @@ bool Session::load(const std::string& path, const std::string& dir, std::string*
         sharedTitle = isShared ? j["title"].str(sharedId) : std::string();
         trafficCfg_ = TrafficConfig::fromJson(j["traffic"]);
         interactionRules_ = InteractionRules::fromJson(j["interaction"]);
+        convoyCfg_ = ConvoyConfig{};
+        if (j.has("convoy")) {
+            if (!isShared) throw std::runtime_error("convoy: only a shared lesson (with \"drivers\") can have a convoy block");
+            const Json& cj = j["convoy"];
+            std::string ref = cj.has("route_lesson") ? cj.get("route_lesson", "") : j["drivers"][0].get("lesson", "");
+            std::vector<Vec3> route;
+            if (!cj.has("path")) {
+                Json rl = Json::loadFile(driverLessonPath(ref, dir));
+                const Json& legs = rl["autodriver"];
+                if (legs.size() > 0) for (auto& p : legs[0]["path"].items()) route.push_back({p[0].num(), p[1].num(), 0});
+            }
+            convoyCfg_ = ConvoyConfig::fromJson(cj, route);
+            int n = 1 + static_cast<int>(extra_.size());
+            for (int i = 0; i < n; ++i)
+                if (convoyCfg_.memberOfSlot(i) < 0) throw std::runtime_error("convoy: driver " + std::to_string(i + 1) + " (slot " + std::to_string(i) + ") is not a convoy member");
+            for (auto& m : convoyCfg_.members)
+                if (!m.ai && (m.slot < 0 || m.slot >= n)) throw std::runtime_error("convoy: member slot " + std::to_string(m.slot) + " has no driver");
+        }
         sharedEnv_ = isShared ? j["environment"] : Json();
         sharedCond_ = isShared ? j["conditions"] : Json();
         Environment::fromJson(isShared && sharedEnv_.isObject() ? sharedEnv_ : lesson.environment);   // validate before use
@@ -87,10 +105,18 @@ void Session::reset() {
     if (lesson.wet || world.terrain.globalWet()) { env.wetness = 1.0; env.roadDries = false; }   // fixed wet-pad lessons and maps
     applyEnvironmentToWorld();
     std::vector<VehicleProfile> profs;
+    for (int i = 0; i < N; ++i) profs.push_back(VehicleProfile::loadFile(lessonOf(i).vehiclePath));
+    std::vector<ConvoySystem::Pose> convoyStart;
+    if (convoyCfg_.enabled) {
+        // convoy: every trainee starts in their place in the line, on the convoy route
+        std::vector<double> lengths;
+        for (auto& p : profs) lengths.push_back(p.length);
+        convoyStart = ConvoySystem::startPoses(convoyCfg_, lengths);
+    }
     for (int i = 0; i < N; ++i) {
         const Lesson& L = lessonOf(i);
-        profs.push_back(VehicleProfile::loadFile(L.vehiclePath));
-        world.addVehicle(profs.back(), L.startX, L.startY, deg2rad(L.startHeadingDeg));
+        if (!convoyStart.empty()) world.addVehicle(profs[static_cast<std::size_t>(i)], convoyStart[static_cast<std::size_t>(i)].x, convoyStart[static_cast<std::size_t>(i)].y, convoyStart[static_cast<std::size_t>(i)].yaw);
+        else world.addVehicle(profs[static_cast<std::size_t>(i)], L.startX, L.startY, deg2rad(L.startHeadingDeg));
     }
     bool anyPayload = false;
     for (int i = 0; i < N; ++i) {
@@ -126,6 +152,7 @@ void Session::reset() {
     for (int i = 0; i < N; ++i) { assessorOf(i).setVehicle(i); assessorOf(i).begin(lessonOf(i), world); }
     // AI traffic is placed after the trainee vehicles so it starts clear of them
     if (trafficCfg_.enabled) traffic.init(trafficCfg_, world); else traffic.clear();
+    if (convoyCfg_.enabled) convoy.begin(convoyCfg_, world, traffic); else convoy.clear();
     interact_.assign(static_cast<std::size_t>(N), InteractionAssessor{});
     for (int i = 0; i < N; ++i) interact_[static_cast<std::size_t>(i)].begin(interactionRules_, i);
     cond_.assign(static_cast<std::size_t>(N), ConditionsAssessor{});
@@ -160,7 +187,14 @@ void Session::reset() {
                    std::to_string(tc.count(ControlKind::NoEntry)) + " NO ENTRY, " + std::to_string(tc.count(ControlKind::SpeedLimit)) + " speed-limit signs, " +
                    std::to_string(tc.count(ControlKind::PedCrossing)) + " crossings");
     }
-    if (traffic.enabled())
+    if (convoy.enabled()) {
+        const auto& cc = convoy.config();
+        int ai = 0; for (auto& m : cc.members) ai += m.ai;
+        char b[200]; std::snprintf(b, sizeof b, "convoy: %d vehicles (%d AI), %.0f m route, %g km/h (max %g), spacing %g-%g m, %d halts, moves off at %g s",
+                                   static_cast<int>(cc.members.size()), ai, convoy.routeLength(), cc.speedKph, cc.maxKph, cc.minGap, cc.maxGap, static_cast<int>(cc.halts.size()), cc.startDelay);
+        logLine(0, b);
+    }
+    if (traffic.enabled() && trafficCfg_.enabled)
         logLine(0, "traffic: " + std::to_string(traffic.vehicles().size()) + " vehicles, " + std::to_string(traffic.pedestrians().size()) + " pedestrians (seed " + std::to_string(trafficCfg_.seed) + ")");
 }
 
@@ -248,6 +282,16 @@ void Session::tickAll(const std::vector<DriverInputs>& rawIn) {
     applyScripted();
     env.step(World::kControlDt);
     applyEnvironmentToWorld();
+    if (convoy.enabled()) {
+        const std::string before = convoy.state();
+        convoy.step(world, traffic);
+        const std::string now = convoy.state();
+        if (now != before) {
+            const char* text = now == "moving" ? (before == "forming_up" ? "convoy moving off" : "convoy moving on")
+                             : now == "at_halt" ? "convoy halted at a halt point" : now == "halted" ? "convoy halted by order" : "convoy lead at the debus point";
+            logLine(world.time(), text);
+        }
+    }
     traffic.update(world);
     world.tick(in);
     auto ev = world.drainEvents();
@@ -269,6 +313,7 @@ void Session::tickAll(const std::vector<DriverInputs>& rawIn) {
         cond_[static_cast<std::size_t>(i)].update(world, traffic, env, a);
         if (interactions) interact_[static_cast<std::size_t>(i)].update(world, traffic, notices, a);
         controlMon_[static_cast<std::size_t>(i)].update(world, a);
+        if (convoy.enabled()) convoy.assess(world, i, a, lessonOf(i).timeLimit);
         for (std::size_t k = before; k < a.events().size(); ++k) {
             const auto& e = a.events()[k];
             char b[260]; std::snprintf(b, sizeof b, "%sSCORE %s: %s (-%.1f%s)", shared ? ("[" + slotLabel(i) + "] ").c_str() : "", e.rule.c_str(), e.message.c_str(), e.penalty, e.critical ? ", CRITICAL" : "");
@@ -283,6 +328,7 @@ double Session::advisorySpeed(int slot, const std::vector<Vec3>& path, std::size
     if (urgent) *urgent = false;
     double cap = 1e9;
     if (traffic.enabled()) cap = traffic.advisorySpeed(world, slot, path, from, urgent);
+    if (convoy.enabled()) cap = std::min(cap, convoy.advisorySpeed(world, slot));
     if (slot >= 0 && static_cast<std::size_t>(slot) < controlMon_.size()) {
         bool u = false;
         double c2 = controlMon_[static_cast<std::size_t>(slot)].advisorySpeed(world, path, from, &u);
@@ -368,15 +414,23 @@ Json Session::commandForSlot(const std::string& rawCmd, int slot) {
     }
     else if (c == "critical") { std::string reason; std::getline(is, reason); as.instructorPenalty(t, 0, reason.empty() ? "instructor critical" : reason.substr(1), true); }
     else if (c == "note") { affectsSim = false; }
-    else if (c == "info" || c == "log" || c == "lessons" || c == "trainee" || c == "load" || c == "fetch_recording" || c == "traffic") {
+    else if (c == "convoy") {
+        // convoy [status] | halt | go | speed KPH | max KPH | spacing MIN MAX (docs/CONVOY.md)
+        std::string rest; std::getline(is, rest);
+        std::string logText;
+        if (!convoy.command(rest, t, r, logText)) { r["ok"] = false; r["error"] = "convoy status|halt|go|speed KPH|max KPH|spacing MIN MAX"; }
+        if (logText.empty()) affectsSim = false;
+        else c = "convoy_order";
+    }
+    else if (c == "info" || c == "log" || c == "lessons" || c == "trainee" || c == "load" || c == "fetch_recording" || c == "traffic" || c == "exam") {
         Json sr = stationCommand(cmdLine, c, is, slot);
-        if (c == "trainee" && sr["ok"].boolean()) logLine(t, (shared ? "[" + slotLabel(slot) + "] " : std::string()) + "instructor " + cmdLine);
+        if ((c == "trainee" || c == "exam") && sr["ok"].boolean()) logLine(t, (shared ? "[" + slotLabel(slot) + "] " : std::string()) + "instructor " + cmdLine);
         return sr;
     }
     else { r["ok"] = false; r["error"] = "unknown command"; affectsSim = false; }
 
-    if (r["ok"].boolean() && c != "status") {
-        bool global = c == "pause" || c == "resume" || c == "estop" || c == "wet" || c == "weather";
+    if (r["ok"].boolean() && c != "status" && c != "convoy") {
+        bool global = c == "pause" || c == "resume" || c == "estop" || c == "wet" || c == "weather" || c == "convoy_order";
         std::string tag = shared && !global ? "[" + slotLabel(slot) + "] " : std::string();
         logLine(t, tag + (scripted ? "event " : (c == "trailer" ? "control " : "instructor ")) + cmdLine);
         std::string rec = slot > 0 ? "@" + std::to_string(slot) + " " + cmdLine : cmdLine;
@@ -407,11 +461,19 @@ Json Session::stationCommand(const std::string& cmdLine, const std::string& c, s
         r["validation_status"] = v.profile().validationStatus;
         r["map"] = world.terrain.name();
         r["trainee_id"] = traineeIdOf(slot); r["trainee_name"] = traineeNameOf(slot);
+        r["exam"] = examOf(slot);
         r["time"] = world.time(); r["paused"] = paused; r["estop"] = emergencyStop; r["input_fault"] = inputFaultOf(slot);
         r["finished"] = as.finished(); r["finish_reason"] = as.finishReason();
         r["score"] = as.score(); r["passed"] = as.passed();
         r["wet"] = world.terrain.globalWet(); r["payload_kg"] = v.payload();
         r["environment"] = env.toJson();
+        {   // the trainee's lamps as lit, for the instructor (light discipline on blackout drives)
+            const DriverInputs& li = v.lastInputs();
+            Json l = Json::object();
+            l["headlights"] = li.headlights; l["high_beam"] = li.highBeam; l["fog"] = li.fogLights;
+            l["blackout"] = li.blackout; l["night_vision"] = li.nightVision;
+            r["lights"] = l;
+        }
         Json f = Json::object();
         f["brake_fade"] = v.faults().brakeFade; f["assist_loss"] = v.faults().steeringAssistLoss;
         f["abs_failure"] = v.faults().absFailure; f["oil_warning"] = v.faults().oilPressureWarning;
@@ -445,6 +507,10 @@ Json Session::stationCommand(const std::string& cmdLine, const std::string& c, s
                 SignalMode m = tcs.mode();
                 r["signal_mode"] = m == SignalMode::Off ? "off" : m == SignalMode::FlashingAmber ? "flashing" : "auto";
             }
+        }
+        if (convoy.enabled()) {
+            r["convoy"] = convoy.status();
+            r["convoy_hud"] = convoy.hudLine(world, slot);
         }
         if (traffic.enabled()) {
             int cars = 0, peds = 0;
@@ -489,6 +555,14 @@ Json Session::stationCommand(const std::string& cmdLine, const std::string& c, s
         if (slot == 0) { traineeId = id; traineeName = name; }
         else { extra_[static_cast<std::size_t>(slot - 1)]->traineeId = id; extra_[static_cast<std::size_t>(slot - 1)]->traineeName = name; }
         r["trainee_id"] = id; r["trainee_name"] = name;
+    } else if (c == "exam") {
+        // exam <label...> : driving test conditions on this station (label shown to the trainee); "exam -" ends them
+        std::string label; std::getline(is, label);
+        while (!label.empty() && label[0] == ' ') label = label.substr(1);
+        if (label == "-" || label == "off") label.clear();
+        if (label.size() > 80) label = label.substr(0, 80);
+        if (slot == 0) examLabel = label; else extra_[static_cast<std::size_t>(slot - 1)]->exam = label;
+        r["exam"] = label;
     } else if (c == "load") {
         // load <lesson id> : only ids from <data>/lessons, never arbitrary paths
         std::string id; is >> id;
@@ -723,7 +797,7 @@ void Session::handleDatagram(int slot, const char* buf, int n, const std::string
     }
     else if (head == "pause" || head == "resume" || head == "estop" || head == "status" || head == "reset" || head == "note" ||
         head == "info" || head == "log" || head == "lessons" || head == "trainee" || head == "load" || head == "fetch_recording" ||
-        head == "report" || head == "traffic" || paused) reply = command(target);
+        head == "exam" || head == "report" || head == "traffic" || paused) reply = command(target);
     else { pending_.push_back(target); reply = Json::object(); reply["ok"] = true; reply["queued"] = cmd; }
     if (head == "report") {
         int sl = std::min(slot, slots() - 1);
@@ -794,6 +868,7 @@ std::uint64_t Session::stateHash() const {
     auto mix = [&](std::uint64_t u) { for (int i = 0; i < 8; ++i) { h ^= (u >> (i * 8)) & 0xFF; h *= 1099511628211ULL; } };
     for (auto& v : world.vehicles) mix(v->stateHash());
     if (traffic.enabled()) mix(traffic.stateHash());
+    if (convoy.enabled()) mix(convoy.stateHash());
     if (!env.isDefault()) mix(env.hash());
     return h;
 }
