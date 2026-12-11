@@ -129,6 +129,10 @@ VehicleProfile VehicleProfile::fromJson(const Json& j) {
     p.coupling.captureLateral = cp.get("capture_lateral_m", p.coupling.captureLateral);
     p.coupling.highHitchTol = cp.get("high_hitch_m", p.coupling.highHitchTol);
     p.coupling.lowHitchTol = cp.get("low_hitch_m", p.coupling.lowHitchTol);
+    p.tracks = TrackSpec::fromJson(j["tracks"]);
+    p.runFlat = j["tyre_default"].getBool("run_flat", false);
+    p.gradientLimitPct = j["limits"].get("gradient_percent", 0.0);
+    p.sideSlopeLimitPct = j["limits"].get("side_slope_percent", 0.0);
     return p;
 }
 
@@ -363,6 +367,14 @@ void Vehicle::build() {
         }
         legDown_ = zb + legStandOffset_;
     }
+    // Tracked vehicles: the track runs up from the first/last road wheel to the idler and sprocket,
+    // so ground met by the hull ends (steep slopes, banks) is climbed on the track, not dug into.
+    if (P.tracks.enabled) {
+        for (int c : chassis_) {
+            Node& nd = body_.nodes[static_cast<std::size_t>(c)];
+            if (nd.pos.x > frontAxleX() + 0.1 || nd.pos.x < rearAxleX() - 0.1) nd.friction = 0.05;
+        }
+    }
     baseMass_.clear(); for (auto& n : body_.nodes) baseMass_.push_back(n.mass);
     buildOrigin_ = {};
     pt_.configure(P.engine, P.gearbox, P.brakes);
@@ -380,7 +392,8 @@ void Vehicle::spawn(const Terrain& t, double x, double y, double heading) {
         if (i % 20 == 0) controlUpdate(0.01, hold, 0);
         physicsStep(0.0005, t);
     }
-    for (auto& w : wheels_) { w.omega = 0; w.ts = TyreState{}; }
+    for (auto& w : wheels_) { w.omega = 0; w.ts = TyreState{}; w.shearX = w.shearY = 0; }
+    track_ = TrackState{};
     body_.zeroVelocities();
     pt_.reset();
     havePrev_ = false;
@@ -400,6 +413,11 @@ void Vehicle::puncture(int i) {
     Wheel& w = wheels_[static_cast<std::size_t>(i)];
     if (w.punctured) return;
     w.punctured = true;
+    if (prof_.tracks.enabled) return;   // road wheels have solid tyres
+    if (prof_.runFlat) {   // run-flat insert: the tyre keeps most of its shape and grip
+        w.tyre.verticalStiffness *= 0.7; w.tyre.mu *= 0.9; w.tyre.radius *= 0.97; w.tyre.peakSlipAngle *= 1.3;
+        return;
+    }
     w.tyre.verticalStiffness *= 0.25; w.tyre.mu *= 0.6; w.tyre.radius *= 0.9; w.tyre.peakSlipAngle *= 1.8;
 }
 
@@ -512,6 +530,7 @@ void Vehicle::controlUpdate(double dt, const DriverInputs& in, double time) {
         w.steerAngle = sign(d) * lerp(std::fabs(d), ack, S.ackermann);
     }
 
+    if (prof_.tracks.enabled) controlUpdateTracked(dt, delta);
     if (faults_.engineStall) { pt_.forceStall(); faults_.engineStall = false; }
 
     // Vehicle speed along heading.
@@ -602,6 +621,7 @@ void Vehicle::towedControl(double dt, double time) {
 // ---------------------------------------------------------------- physics (2 kHz)
 
 void Vehicle::physicsStep(double dt, const Terrain& t) {
+    if (prof_.tracks.enabled) { physicsStepTracked(dt, t); return; }
     physicsForces(dt, t);
     if (trailer_) { trailer_->physicsForces(dt, t); hitchForces(dt, t); }
     body_.integrate(dt);
@@ -690,12 +710,19 @@ void Vehicle::physicsForces(double dt, const Terrain& t) {
     }
 }
 
+double Vehicle::loadTransferRatio() const {
+    double l = 0, r = 0;
+    for (auto& w : wheels_) (w.side > 0 ? l : r) += std::max(0.0, w.ts.fz);
+    return l + r > 1 ? std::fabs(l - r) / (l + r) : 0.0;
+}
+
 std::uint64_t Vehicle::stateHash() const {
     // FNV-1a over node positions/velocities and wheel speeds: used to verify deterministic replay.
     std::uint64_t h = 1469598103934665603ULL;
     auto mix = [&](double d) { std::uint64_t u; std::memcpy(&u, &d, 8); for (int i = 0; i < 8; ++i) { h ^= (u >> (i * 8)) & 0xFF; h *= 1099511628211ULL; } };
     for (auto& n : body_.nodes) { mix(n.pos.x); mix(n.pos.y); mix(n.pos.z); mix(n.vel.x); mix(n.vel.y); mix(n.vel.z); }
     for (auto& w : wheels_) mix(w.omega);
+    if (prof_.tracks.enabled) { mix(track_.omega[0]); mix(track_.omega[1]); }
     mix(pt_.state().engineOmega);
     if (trailer_) {
         std::uint64_t th = trailer_->stateHash(); double td; std::memcpy(&td, &th, 8); mix(td);

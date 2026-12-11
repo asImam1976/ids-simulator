@@ -353,6 +353,85 @@ void Assessor::update(const World& world, const std::vector<SimEvent>& simEvents
                     s.done = true; add(t, name, "did not respond to fault in time", pen, r.getBool("critical", false));
                 }
             }
+        } else if (type == "rollover") {
+            // Protected / heavy vehicles: rollover (critical) and rollover risk, measured as the lateral
+            // load-transfer ratio |Fz_left - Fz_right| / Fz_total (1 = one side's wheels lifted).
+            double ltr = v.loadTransferRatio();
+            measured_[name + "_max_ltr"] = std::max(measured_[name + "_max_ltr"].num(0), std::round(ltr * 100) / 100);
+            double rollDeg = std::fabs(rad2deg(tel.roll));
+            if (!s.done && (rollDeg > r.get("angle_deg", 50.0) || v.frame().c2.z < 0.2)) {
+                s.done = true; add(t, name, "vehicle rolled over", 0, r.getBool("critical", true));
+            }
+            if (ltr > r.get("max_ltr", 0.9) && speed > 0.5) {
+                s.timer += dt;
+                if (!s.active && s.timer > r.get("min_duration_s", 0.3)) {
+                    s.active = true;
+                    char b[96]; std::snprintf(b, sizeof b, "rollover risk: wheels unloaded on one side (load transfer %.0f %%)", ltr * 100);
+                    add(t, name, b, pen, false);
+                }
+            } else if (ltr < r.get("reset_ltr", 0.6)) { s.timer = 0; s.active = false; }
+        } else if (type == "slope_limit") {
+            // Side slope and gradient against the vehicle's stated limits (profile "limits") or the rule's.
+            double sideMax = r.get("side_slope_percent", v.profile().sideSlopeLimitPct);
+            double gradeMax = r.get("gradient_percent", v.profile().gradientLimitPct);
+            // Ground slope under the vehicle (terrain normal on the vehicle's heading and lateral axes),
+            // so suspension roll does not count against the trainee.
+            Vec3 n = world.terrain.normal(pos.x, pos.y);
+            double ch = std::cos(tel.yaw), sh = std::sin(tel.yaw);
+            double nz = std::max(0.2, n.z);
+            double side = std::fabs(-sh * n.x + ch * n.y) / nz * 100, grade = std::fabs(ch * n.x + sh * n.y) / nz * 100;
+            measured_[name + "_max_side_slope_pct"] = std::max(measured_[name + "_max_side_slope_pct"].num(0), std::round(side));
+            measured_[name + "_max_gradient_pct"] = std::max(measured_[name + "_max_gradient_pct"].num(0), std::round(grade));
+            bool over = (sideMax > 0 && side > sideMax) || (gradeMax > 0 && grade > gradeMax);
+            if (over) {
+                s.timer += dt;
+                if (!s.active && s.timer > r.get("min_duration_s", 1.0)) {
+                    s.active = true;
+                    char b[128];
+                    if (sideMax > 0 && side > sideMax) std::snprintf(b, sizeof b, "side slope %.0f %% beyond the vehicle limit of %.0f %%", side, sideMax);
+                    else std::snprintf(b, sizeof b, "gradient %.0f %% beyond the vehicle limit of %.0f %%", grade, gradeMax);
+                    add(t, name, b, pen, r.getBool("critical", false));
+                }
+            } else { s.timer = 0; s.active = false; }
+        } else if (type == "descent_control") {
+            // Steep descents: keep the speed down and stay in gear (no coasting with the clutch down or in neutral).
+            double grade = -std::tan(tel.pitch) * 100 * (tel.forwardSpeed >= 0 ? 1 : -1);   // + = going downhill
+            bool descending = grade > r.get("min_grade_percent", 15.0) && speed > 0.5;
+            bool manualBox = v.profile().gearbox.type == TransmissionType::Manual;
+            bool coasting = descending && (manualBox ? (ps.gear == 0 || in.clutch > 0.6) : ps.autoMode == 'N');
+            bool fast = descending && kph > r.get("kph", 10.0);
+            if (fast || coasting) {
+                s.timer += dt;
+                if (!s.active && s.timer > r.get("min_duration_s", 1.0)) {
+                    s.active = true;
+                    add(t, name, coasting ? "coasting down a steep slope out of gear" : "descending a steep slope too fast", pen, false);
+                }
+            } else if (!descending) { s.timer = 0; s.active = false; }
+        } else if (type == "pivot_turn") {
+            // Tracked vehicles: no pivot (neutral) turns on sealed roads (they tear the surface and
+            // the pads); optionally a pivot of at least min_turn_deg must be made inside 'area'.
+            bool pivot = v.tracked() && speed < v.profile().tracks.pivotMaxKph / 3.6 &&
+                         std::fabs(tel.angVelBody.z) > deg2rad(r.get("min_rate_deg_s", 8.0));
+            if (pivot) {
+                Surface sf = world.terrain.surface(pos.x, pos.y);
+                bool forbidden = false;
+                if (r.has("forbidden_surfaces")) { for (auto& f : r["forbidden_surfaces"].items()) if (surfaceFromName(f.str()) == sf) forbidden = true; }
+                else forbidden = sf == Surface::Asphalt || sf == Surface::Concrete;
+                if (forbidden) {
+                    s.timer += dt;
+                    if (!s.active && s.timer > 0.5) { s.active = true; add(t, name, std::string("pivot turn on ") + surfaceName(sf) + " (damages the road surface)", pen, false); }
+                } else { s.timer = 0; s.active = false; }
+                if (r.has("area") && !s.done) {
+                    OrientedRect a = rectJ(r["area"]);
+                    if (a.contains(pos.x, pos.y)) {
+                        s.accum += std::fabs(tel.angVelBody.z) * dt;
+                        if (rad2deg(s.accum) >= r.get("min_turn_deg", 90.0)) {
+                            s.done = true; measured_[name + "_turn_deg"] = std::round(rad2deg(s.accum));
+                            add(t, name, "pivot turn completed in the pivot area", 0, false);
+                        }
+                    }
+                }
+            } else { s.timer = 0; s.active = false; }
         }
     }
 
@@ -374,6 +453,14 @@ void Assessor::update(const World& world, const std::vector<SimEvent>& simEvents
     if (t >= lesson_->timeLimit && !finished_) {
         finished_ = true; finishReason_ = "time_limit";
         if (lesson_->hasFinish) add(t, "time_limit", "lesson not completed within time limit", 20, false);
+    }
+    // Exercises marked "required" (e.g. the pivot turn) cost their penalty if the lesson ends without them.
+    if (finished_) {
+        for (std::size_t i = 0; i < lesson_->rules.size(); ++i) {
+            const Json& r = lesson_->rules[i];
+            if (r.getBool("required", false) && !rs_[i].done)
+                add(t, r["name"].str(r.get("type", "")), "required exercise not completed", r.get("penalty_missed", r.get("penalty", 10.0)), false);
+        }
     }
     for (auto& e : events_) if (e.critical && !finished_) { finished_ = true; finishReason_ = "critical_error"; }
 

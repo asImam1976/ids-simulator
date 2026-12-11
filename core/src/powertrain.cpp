@@ -30,6 +30,10 @@ void Powertrain::autoShift(double vehicleSpeed, double throttle) {
     double up = lerp(gb_.downshiftRpm + 300, gb_.upshiftRpm, clamp(throttle, 0, 1));
     double down = lerp(gb_.downshiftRpm * 0.8, gb_.downshiftRpm * 1.25, clamp(throttle, 0, 1));
     auto power = [&](double rpm) { return eng_.torqueCurve.eval(rpm) * rpm; };
+    // In the torque-converter gears of heavy vehicles the converter can slip a lot at full load;
+    // there the shift is scheduled on turbine (gearbox input) speed instead of engine speed.
+    bool conv = s_.gear >= 1 && s_.gear < 3;
+    double inRpm = s_.engineRpm * (1.0 - s_.clutchSlip);
     if (throttle > 0.85) {
         // Wide-open throttle (kickdown): hold each gear towards the redline and pick the gear that
         // gives the most engine power, as a real automatic does under full load.
@@ -37,14 +41,14 @@ void Powertrain::autoShift(double vehicleSpeed, double throttle) {
             double rpmLower = s_.engineRpm * gb_.forward[static_cast<std::size_t>(s_.gear - 2)] / gb_.forward[static_cast<std::size_t>(s_.gear - 1)];
             if (rpmLower < 0.92 * eng_.redlineRpm && power(rpmLower) > 1.08 * power(s_.engineRpm)) { --s_.gear; shiftTimer_ = 0.8; return; }
         }
-        if (s_.gear >= 1 && s_.gear < n && s_.clutchSlip < 0.15) {
+        if (s_.gear >= 1 && s_.gear < n && (s_.clutchSlip < 0.15 || (conv && inRpm > 0.8 * eng_.redlineRpm))) {
             double rpmUpper = s_.engineRpm * gb_.forward[static_cast<std::size_t>(s_.gear)] / gb_.forward[static_cast<std::size_t>(s_.gear - 1)];
             bool morePower = s_.engineRpm > 0.8 * eng_.redlineRpm && power(rpmUpper) >= power(s_.engineRpm);
-            if (morePower || s_.engineRpm > 0.98 * eng_.limiterRpm) { ++s_.gear; shiftTimer_ = 0.6; }
+            if (morePower || s_.engineRpm > 0.98 * eng_.limiterRpm || (conv && s_.clutchSlip >= 0.15)) { ++s_.gear; shiftTimer_ = 0.6; }
         }
         return;
     }
-    if (s_.gear >= 1 && s_.gear < n && s_.engineRpm > up && s_.clutchSlip < 0.15) { ++s_.gear; shiftTimer_ = 0.6; }
+    if (s_.gear >= 1 && s_.gear < n && ((s_.engineRpm > up && s_.clutchSlip < 0.15) || (conv && s_.clutchSlip >= 0.15 && inRpm > up))) { ++s_.gear; shiftTimer_ = 0.6; }
     else if (s_.gear > 1 && s_.engineRpm < down) { --s_.gear; shiftTimer_ = 0.6; }
 }
 
@@ -119,6 +123,7 @@ double Powertrain::physicsStep(double dt, double wheelOmegaAvg, double loadTorqu
     double pumping = (1.0 - thr) * eng_.engineBrakeTorque * clamp(rpm / eng_.redlineRpm, 0.0, 1.2);
     double te = (s_.running ? thr * (full + friction) : 0) - (s_.engineOmega > 0 ? friction + pumping : 0);
     if (s_.cranking && rpm < eng_.starterMaxRpm) te += eng_.starterTorque;
+    if (s_.engineOmega > 0) te -= auxLoad_;
     s_.engineTorque = te;
 
     // Clutch / converter coupling.

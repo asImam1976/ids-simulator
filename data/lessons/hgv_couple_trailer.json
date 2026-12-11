@@ -2,7 +2,7 @@
   "id": "hgv_couple_trailer",
   "title": "Heavy 1: Coupling a semi-trailer (TATA tractor)",
   "level": "heavy",
-  "description": "The trailer stands on its landing legs with its parking brake on. Line up, reverse slowly under the trailer until the jaws lock (the plate lifts the trailer slightly: it should stand a little lower than the fifth wheel). Do a tug test in low gear against the trailer brake, connect the air lines, wind the legs up, release the trailer brake, then drive forward and stop in the box with the parking brake applied. Trailer controls in the viewer: T legs up/down, Y air lines, U trailer brake, O release handle.",
+  "description": "The trailer stands on its landing legs with its parking brake on. Line up, reverse slowly under the trailer until the jaws lock (the plate lifts the trailer slightly: it should stand a little lower than the fifth wheel). Do a tug test in low gear against the trailer brake, connect the air lines, wind the legs up, release the trailer brake, then drive forward and stop in the box with the parking brake applied. Trailer controls in the viewer: T legs up/down, Y air lines, P trailer brake, O release handle.",
   "map": "maps/hgv_yard.json",
   "vehicle": "vehicles/tata_lps4018_tractor.json",
   "start": { "position": [-7.0, -15.0], "heading_deg": 0, "engine_running": true },

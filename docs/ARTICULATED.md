@@ -95,7 +95,7 @@ does the same for a bay. Reference-driver legs (`autodriver`) may add `"commands
 |---|---|---|
 | T | `trailer legs up` / `trailer legs down` | wind the landing legs |
 | Y | `trailer lines connect` / `trailer lines disconnect` | air and electrical lines (only when coupled or within 1.5 m) |
-| U | `trailer brake on` / `trailer brake off` | trailer parking brake valve |
+| P | `trailer brake on` / `trailer brake off` | trailer parking brake valve |
 | O | `trailer release` | pull the fifth-wheel release handle (vehicle stopped) |
 | | `trailer payload KG` | load the trailer |
 

@@ -2,7 +2,7 @@
   "id": "hgv_uncouple_trailer",
   "title": "Heavy 2: Parking and uncoupling a semi-trailer (TATA tractor)",
   "level": "heavy",
-  "description": "Drive the coupled combination forward and stop with the trailer in the drop bay. Apply the tractor parking brake, apply the trailer parking brake, wind the landing legs fully down, disconnect the air lines, then pull the release handle. Drive the tractor out slowly and stop in the box with the parking brake applied. Releasing with the legs up drops the trailer. Trailer controls in the viewer: T legs up/down, Y air lines, U trailer brake, O release handle.",
+  "description": "Drive the coupled combination forward and stop with the trailer in the drop bay. Apply the tractor parking brake, apply the trailer parking brake, wind the landing legs fully down, disconnect the air lines, then pull the release handle. Drive the tractor out slowly and stop in the box with the parking brake applied. Releasing with the legs up drops the trailer. Trailer controls in the viewer: T legs up/down, Y air lines, P trailer brake, O release handle.",
   "map": "maps/hgv_yard.json",
   "vehicle": "vehicles/tata_lps4018_tractor.json",
   "start": { "position": [-50.0, -40.0], "heading_deg": 0, "engine_running": true },
