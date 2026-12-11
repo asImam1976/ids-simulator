@@ -1,0 +1,14 @@
+{
+  "name": "Three 32 inch 16:9 monitors in a flat row (classroom desk)",
+  "notes": "Flat rows give a narrower and less natural view than angled side screens; turn them in if the desk allows.",
+  "mode": "triple",
+  "screen_width_mm": 708.4,
+  "screen_height_mm": 398.5,
+  "bezel_mm": 12,
+  "eye_distance_mm": 800,
+  "side_angle_deg": 0,
+  "eye_height_mm": 0,
+  "window": "span",
+  "mirrors": "world",
+  "hud_screen": "centre"
+}

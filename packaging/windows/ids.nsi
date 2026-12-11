@@ -117,6 +117,9 @@ Section "Driver station (3D simulator, wheel/pedals/shifter, network station)" S
   CreateShortCut "${SMDIR}\IDS Driver Station.lnk" "$INSTDIR\ids_viewer.exe" '--devices data\devices\station.json' "$INSTDIR\ids_viewer.exe" 0
   CreateShortCut "${SMDIR}\IDS Driver Station (full screen).lnk" "$INSTDIR\ids_viewer.exe" '--devices data\devices\station.json --fullscreen' "$INSTDIR\ids_viewer.exe" 0
   CreateShortCut "${SMDIR}\IDS Driver Station (low graphics).lnk" "$INSTDIR\ids_viewer.exe" '--devices data\devices\station.json --quality low' "$INSTDIR\ids_viewer.exe" 0
+  CreateShortCut "${SMDIR}\IDS Driver Station (triple screen).lnk" "$INSTDIR\ids_viewer.exe" '--devices data\devices\station.json --display data\display\triple_27in_45deg.json' "$INSTDIR\ids_viewer.exe" 0
+  CreateShortCut "${SMDIR}\Edit triple-screen measurements.lnk" "$WINDIR\notepad.exe" '"$INSTDIR\data\display\triple_27in_45deg.json"'
+  CreateShortCut "${SMDIR}\IDS Driver Station (VR headset).lnk" "$INSTDIR\ids_viewer.exe" '--devices data\devices\station.json --vr' "$INSTDIR\ids_viewer.exe" 0
   CreateShortCut "${SMDIR}\Wheel, pedals and shifter check.lnk" "$SYSDIR\cmd.exe" '/K ids_viewer.exe --list-devices' "$INSTDIR\ids_viewer.exe" 0
   CreateShortCut "${SMDIR}\IDS Network Station (no graphics).lnk" "$SYSDIR\cmd.exe" '/K ids_headless.exe --serve' "$INSTDIR\ids_headless.exe" 0
   ; shared driving (several trainees, AI traffic): docs\MULTIDRIVER.md
