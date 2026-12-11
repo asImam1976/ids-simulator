@@ -5,6 +5,7 @@
 #include <set>
 #include <string>
 #include <vector>
+#include "ids/recovery.h"
 #include "ids/terrain.h"
 #include "ids/vehicle.h"
 
@@ -55,6 +56,7 @@ public:
     std::vector<std::unique_ptr<Vehicle>> vehicles;
     std::vector<DynamicBody> dynamics;   // AI traffic and pedestrians (empty without traffic)
     ExternalPhysics* external = nullptr; // not owned; null = built-in physics
+    Recovery recovery;                   // towing / winching (recovery.h); idle unless a lesson sets it up
 
     int addVehicle(const VehicleProfile& p, double x, double y, double headingRad);
     // Advance one control tick (10 ms) with one DriverInputs per vehicle.

@@ -1,0 +1,81 @@
+{
+  "id": "recovery_tow_bar",
+  "title": "Recovery 2: Towing with a rigid bar (Hilux towing a Hiace)",
+  "level": "intermediate",
+  "description": "A Hiace has broken down (engine failure: no power steering or brake servo). Line up in front of it with the towing eyes 2.5 to 3.5 m apart and attach the 3 m rigid bar (tow attach). Hazards on, move off gently, tow at no more than 25 km/h, turn wide at the bend so the casualty clears the inside, and deliver it to the workshop bay. Stop, handbrake on, detach (tow detach). Bar and limits are PROVISIONAL training figures.",
+  "map": "maps/recovery_training_area.json",
+  "vehicle": "vehicles/toyota_hilux.json",
+  "start": {
+    "position": [
+      45,
+      0
+    ],
+    "heading_deg": 0,
+    "engine_running": true
+  },
+  "time_limit_s": 900,
+  "pass_mark": 70,
+  "recovery": {
+    "casualty": {
+      "vehicle": "vehicles/toyota_hiace.json",
+      "position": [
+        34,
+        0
+      ],
+      "heading_deg": 0,
+      "faults": [
+        "engine_failure"
+      ]
+    },
+    "tow": {
+      "type": "bar",
+      "length_m": 3.0,
+      "breaking_kg": 8000,
+      "snatch_fraction": 0.5
+    }
+  },
+  "rules": [
+    {
+      "type": "towing",
+      "name": "towing",
+      "max_kph": 25,
+      "tolerance_kph": 2,
+      "hazards": true,
+      "penalty_snatch": 10,
+      "penalty_bump": 15,
+      "penalty_speed": 5,
+      "penalty_hazards": 5,
+      "penalty_break": 30,
+      "critical_break": true,
+      "delivered_area": {
+        "center": [
+          220,
+          95
+        ],
+        "length": 14,
+        "width": 8,
+        "heading_deg": 90
+      },
+      "ends_lesson": true,
+      "required": true,
+      "penalty_missed": 30
+    },
+    {
+      "type": "stall",
+      "name": "stall",
+      "penalty": 3
+    },
+    {
+      "type": "gear_grind",
+      "name": "gear_selection",
+      "penalty": 2
+    },
+    {
+      "type": "collision",
+      "name": "collision",
+      "penalty_cone": 5,
+      "penalty_collision": 30,
+      "critical_collision": true
+    }
+  ]
+}

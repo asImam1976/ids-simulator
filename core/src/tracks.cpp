@@ -199,6 +199,8 @@ void Vehicle::physicsStepTracked(double dt, const Terrain& t) {
         w.spinAngle = std::fmod(track_.travel[si] / std::max(0.05, w.tyre.radius), 2 * kPi);
     }
 
+    for (auto& ef : extForces_) body_.nodes[static_cast<std::size_t>(ef.first)].force += ef.second;
+    extForces_.clear();
     body_.integrate(dt);
 }
 

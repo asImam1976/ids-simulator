@@ -1,0 +1,77 @@
+{
+  "id": "intermediate_stuck_throttle",
+  "title": "Intermediate 5: Stuck accelerator (Hilux)",
+  "level": "intermediate",
+  "description": "Drive along the main road at up to 40 km/h. Past the marker the accelerator sticks half open. Press the clutch (or select neutral), brake to a stop at the side, switch the ignition off, hazards on and handbrake on.",
+  "map": "maps/training_ground.json",
+  "vehicle": "vehicles/toyota_hilux.json",
+  "start": {
+    "position": [
+      -120,
+      -1.75
+    ],
+    "heading_deg": 0,
+    "engine_running": true
+  },
+  "time_limit_s": 300,
+  "pass_mark": 70,
+  "events": [
+    {
+      "id": "throttle_stuck",
+      "command": "fault stuck_throttle 0.5",
+      "area": {
+        "center": [
+          0,
+          -1.75
+        ],
+        "length": 4,
+        "width": 4,
+        "heading_deg": 0
+      }
+    }
+  ],
+  "rules": [
+    {
+      "type": "fault_response",
+      "name": "fault_response",
+      "event": "throttle_stuck",
+      "max_s": 30,
+      "penalty": 30,
+      "critical": true,
+      "handbrake": true,
+      "ignition_off": true,
+      "ends_lesson": true
+    },
+    {
+      "type": "speed_limit",
+      "name": "speed",
+      "kph": 40,
+      "tolerance_kph": 3,
+      "penalty": 5,
+      "critical_over_kph": 65
+    },
+    {
+      "type": "lane_keeping",
+      "name": "lane_position",
+      "penalty": 5,
+      "tolerance": 0.4
+    },
+    {
+      "type": "stall",
+      "name": "stall",
+      "penalty": 3
+    },
+    {
+      "type": "gear_grind",
+      "name": "gear_selection",
+      "penalty": 2
+    },
+    {
+      "type": "collision",
+      "name": "collision",
+      "penalty_cone": 5,
+      "penalty_collision": 30,
+      "critical_collision": true
+    }
+  ]
+}

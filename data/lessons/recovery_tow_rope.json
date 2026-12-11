@@ -1,0 +1,83 @@
+{
+  "id": "recovery_tow_rope",
+  "title": "Recovery 1: Towing a broken-down vehicle with a rope (Hilux)",
+  "level": "intermediate",
+  "description": "A Hilux has broken down on the gravel track (engine failure). Reverse up to it until the towing eyes are within the 4.5 m rope, stop, apply the handbrake and have the crew attach the rope (tow attach). Switch the hazard lights on, take up the slack gently, tow it at no more than 25 km/h round the bend to the workshop bay and stop smoothly so it does not run into you. Stop with the casualty in the bay, apply the handbrake and detach the tow (tow detach). A crew member steers and brakes the casualty. Rope and limits are PROVISIONAL training figures.",
+  "map": "maps/recovery_training_area.json",
+  "vehicle": "vehicles/toyota_hilux.json",
+  "start": {
+    "position": [
+      52,
+      0
+    ],
+    "heading_deg": 0,
+    "engine_running": true
+  },
+  "time_limit_s": 900,
+  "pass_mark": 70,
+  "recovery": {
+    "casualty": {
+      "vehicle": "vehicles/toyota_hilux.json",
+      "position": [
+        40,
+        0
+      ],
+      "heading_deg": 0,
+      "faults": [
+        "engine_failure"
+      ],
+      "steersman_reaction_s": 0.6
+    },
+    "tow": {
+      "type": "rope",
+      "length_m": 4.5,
+      "breaking_kg": 5000,
+      "snatch_fraction": 0.5,
+      "stretch_at_break": 0.12
+    }
+  },
+  "rules": [
+    {
+      "type": "towing",
+      "name": "towing",
+      "max_kph": 25,
+      "tolerance_kph": 2,
+      "hazards": true,
+      "penalty_snatch": 10,
+      "penalty_bump": 15,
+      "penalty_speed": 5,
+      "penalty_hazards": 5,
+      "penalty_break": 30,
+      "critical_break": true,
+      "delivered_area": {
+        "center": [
+          220,
+          95
+        ],
+        "length": 14,
+        "width": 8,
+        "heading_deg": 90
+      },
+      "ends_lesson": true,
+      "required": true,
+      "penalty_missed": 30
+    },
+    {
+      "type": "stall",
+      "name": "stall",
+      "penalty": 3
+    },
+    {
+      "type": "gear_grind",
+      "name": "gear_selection",
+      "penalty": 2
+    },
+    {
+      "type": "collision",
+      "name": "collision",
+      "penalty_cone": 5,
+      "penalty_collision": 30,
+      "critical_collision": true
+    }
+  ]
+}

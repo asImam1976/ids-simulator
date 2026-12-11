@@ -1,0 +1,96 @@
+{
+  "id": "intermediate_tyre_blowout",
+  "title": "Intermediate 3: Front tyre blowout at 60 km/h (Hilux)",
+  "level": "intermediate",
+  "description": "Drive along the main road at up to 60 km/h. The front right tyre blows out past the marker. Hold the steering firmly against the pull, do not brake hard, ease off and let the vehicle slow, brake gently once under control, stop at the side, switch the hazards on and apply the handbrake.",
+  "map": "maps/training_ground.json",
+  "vehicle": "vehicles/toyota_hilux.json",
+  "start": {
+    "position": [
+      -150,
+      -1.75
+    ],
+    "heading_deg": 0,
+    "engine_running": true
+  },
+  "time_limit_s": 300,
+  "pass_mark": 70,
+  "events": [
+    {
+      "id": "blowout_fr",
+      "command": "fault blowout 1",
+      "area": {
+        "center": [
+          40,
+          -1.75
+        ],
+        "length": 4,
+        "width": 4,
+        "heading_deg": 0
+      }
+    }
+  ],
+  "rules": [
+    {
+      "type": "fault_response",
+      "name": "fault_response",
+      "event": "blowout_fr",
+      "max_s": 40,
+      "penalty": 30,
+      "critical": true,
+      "handbrake": true,
+      "max_decel_g": 0.45,
+      "penalty_harsh": 15,
+      "ends_lesson": true
+    },
+    {
+      "type": "speed_limit",
+      "name": "speed",
+      "kph": 60,
+      "tolerance_kph": 3,
+      "penalty": 5,
+      "critical_over_kph": 85
+    },
+    {
+      "type": "lane_keeping",
+      "name": "lane_position",
+      "penalty": 5,
+      "tolerance": 0.4
+    },
+    {
+      "type": "stall",
+      "name": "stall",
+      "penalty": 3
+    },
+    {
+      "type": "gear_grind",
+      "name": "gear_selection",
+      "penalty": 2
+    },
+    {
+      "type": "collision",
+      "name": "collision",
+      "penalty_cone": 5,
+      "penalty_collision": 30,
+      "critical_collision": true
+    }
+  ],
+  "autodriver": [
+    {
+      "path": [
+        [
+          -150,
+          -1.75
+        ],
+        [
+          150,
+          -1.75
+        ]
+      ],
+      "cruise_kph": 55,
+      "brake_decel": 1.5,
+      "procedure": false,
+      "hazard_when_stopped": true
+    }
+  ]
+}

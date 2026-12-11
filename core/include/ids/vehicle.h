@@ -96,6 +96,8 @@ struct Wheel {
     double brakeMax = 2500;
     bool driven = false, steer = false;
     bool punctured = false;
+    bool blownOut = false;         // sudden blowout (fault blowout): tyre off the bead, rim close to the road
+    double blowoutTimer = 0;       // [s] left of the blowout transient (tread flailing, strong drag)
     bool absRelease = false;
     double driveTorque = 0, brakeTorque = 0;
     double spinAngle = 0;          // for rendering
@@ -109,10 +111,22 @@ struct Wheel {
 
 struct Faults {
     double brakeFade = 1.0;        // multiplier on brake effectiveness
+    double brakeFadeTarget = 1.0;  // progressive fade: brakeFade moves to this over brakeFadeRamp seconds
+    double brakeFadeRamp = 0;
     bool steeringAssistLoss = false;
     bool absFailure = false;
     bool engineStall = false;      // forces the engine off once
     bool oilPressureWarning = false, overheatWarning = false;
+    // Faults added for v0.1.1 (docs/FAULTS.md). Figures are PROVISIONAL training values.
+    bool engineFailure = false;    // engine stops and will not restart until cleared; power steering and
+                                   // (hydraulic brakes) the vacuum servo go once the engine is off
+    double stuckThrottle = 0;      // throttle held open at least this much (0 = no fault)
+    double powerFactor = 1.0;      // limp mode: share of engine power still available
+    bool brakeFailure = false;     // service brakes almost gone (fluid loss); handbrake still works
+    bool any() const {
+        return brakeFade < 0.999 || brakeFadeTarget < 0.999 || steeringAssistLoss || absFailure || oilPressureWarning || overheatWarning ||
+               engineFailure || stuckThrottle > 0 || powerFactor < 0.999 || brakeFailure;
+    }
 };
 
 // State of the fifth-wheel coupling between a tractor and its semi-trailer.
@@ -151,7 +165,16 @@ public:
     void physicsStep(double dt, const Terrain& t);
     void setPayload(double kg);
     void puncture(int wheelIndex);
+    void blowout(int wheelIndex);       // sudden tyre blowout (stronger than a puncture, with a pull)
     void repair();
+    // Brake servo reserve 0..1 (hydraulic brakes, engine off after an engine failure): each pedal
+    // application uses part of the vacuum left in the booster.
+    double servoReserve() const { return servoReserve_; }
+    // Forces from outside the vehicle (tow ropes, winch cable: recovery.h), set before each physics
+    // step and applied once, after the vehicle's own forces.
+    void addExternalForce(int node, const Vec3& f) { extForces_.push_back({node, f}); }
+    // Nearest chassis nodes to a body-frame point (tow eyes, winch fairlead).
+    std::vector<int> nearestChassisNodes(const Vec3& bodyPoint, int count) const;
 
     const VehicleProfile& profile() const { return prof_; }
     SoftBody& body() { return body_; }
@@ -232,6 +255,9 @@ private:
     std::vector<Wheel> wheels_;
     Powertrain pt_;
     Faults faults_;
+    double servoReserve_ = 1.0;
+    bool servoPedalDown_ = false;
+    std::vector<std::pair<int, Vec3>> extForces_;
     DriverInputs in_;
     VehicleTelemetry tel_;
     Mat3 frame_;

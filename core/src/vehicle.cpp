@@ -422,9 +422,38 @@ void Vehicle::puncture(int i) {
     w.tyre.verticalStiffness *= 0.25; w.tyre.mu *= 0.6; w.tyre.radius *= 0.9; w.tyre.peakSlipAngle *= 1.8;
 }
 
+void Vehicle::blowout(int i) {
+    // A blowout deflates the tyre at once: the tread comes off the bead, the rim nearly touches the
+    // road and the flailing tyre drags hard for a moment, pulling the vehicle towards that side.
+    // Solid road wheels (tracks) cannot blow out; run-flat inserts keep the behaviour of a puncture.
+    if (i < 0 || i >= static_cast<int>(wheels_.size())) return;
+    Wheel& w = wheels_[static_cast<std::size_t>(i)];
+    if (w.blownOut || prof_.tracks.enabled) return;
+    if (prof_.runFlat) { puncture(i); w.blowoutTimer = 0.3; return; }
+    w.tyre = prof_.axles[static_cast<std::size_t>(w.axle)].tyre;   // from the healthy tyre, even if already punctured
+    w.punctured = true; w.blownOut = true;
+    w.tyre.verticalStiffness *= 0.12; w.tyre.mu *= 0.45; w.tyre.radius *= 0.84; w.tyre.peakSlipAngle *= 2.4;
+    w.blowoutTimer = 0.8;   // PROVISIONAL duration of the drag transient
+}
+
+std::vector<int> Vehicle::nearestChassisNodes(const Vec3& bodyPoint, int count) const {
+    Vec3 p = bodyToWorld(bodyPoint);
+    std::vector<std::pair<double, int>> d;
+    for (int c : chassis_) d.push_back({(body_.nodes[static_cast<std::size_t>(c)].pos - p).length2(), c});
+    std::sort(d.begin(), d.end());
+    std::vector<int> out;
+    for (int k = 0; k < count && k < static_cast<int>(d.size()); ++k) out.push_back(d[static_cast<std::size_t>(k)].second);
+    return out;
+}
+
 void Vehicle::repair() {
     Faults f; faults_ = f;
-    for (auto& w : wheels_) { if (w.punctured) { w.tyre = prof_.axles[static_cast<std::size_t>(w.axle)].tyre; w.punctured = false; } }
+    servoReserve_ = 1.0; servoPedalDown_ = false;
+    pt_.setNoFire(false);
+    for (auto& w : wheels_) {
+        if (w.punctured) { w.tyre = prof_.axles[static_cast<std::size_t>(w.axle)].tyre; w.punctured = false; }
+        w.blownOut = false; w.blowoutTimer = 0;
+    }
 }
 
 // ---------------------------------------------------------------- frame / helpers
@@ -513,7 +542,9 @@ void Vehicle::controlUpdate(double dt, const DriverInputs& in, double time) {
     // Steering: absolute wheel angle clamped to the vehicle's lock, rate-limited by the rack/assist.
     double lock = S.lockToLockDeg / 2;
     double target = clamp(in.steeringWheelDeg, -lock, lock);
-    double rate = S.rateDegPerSec * (faults_.steeringAssistLoss ? 0.5 : 1.0) * dt;
+    // Engine failure: the engine-driven power-steering pump stops with the engine.
+    const bool assistLost = faults_.steeringAssistLoss || (faults_.engineFailure && !pt_.state().running);
+    double rate = S.rateDegPerSec * (assistLost ? 0.5 : 1.0) * dt;
     steerWheelDeg_ += clamp(target - steerWheelDeg_, -rate, rate);
     double ratio = lock / S.maxRoadWheelDeg;
     double delta = deg2rad(steerWheelDeg_ / ratio);  // mean road-wheel angle
@@ -532,15 +563,49 @@ void Vehicle::controlUpdate(double dt, const DriverInputs& in, double time) {
         w.steerAngle = sign(d) * lerp(std::fabs(d), ack, S.ackermann);
     }
 
+    // A blown front tyre drags the wheels towards its side through the steering compliance: a sharp
+    // tug just after the blowout, then a steady pull the driver has to hold. PROVISIONAL angles.
+    double blowSteer = 0, blowTug = 0;
+    for (const auto& w : wheels_) if (w.steer && w.blownOut) {
+        blowSteer += w.side * deg2rad(w.blowoutTimer > 0 ? 2.5 : 0.8);
+        if (w.blowoutTimer > 0) blowTug += w.side * 8.0;   // [N m] at the steering wheel
+    }
+    if (blowSteer != 0) for (auto& w : wheels_) if (w.steer) w.steerAngle += blowSteer;
+
     if (prof_.tracks.enabled) controlUpdateTracked(dt, delta);
     if (faults_.engineStall) { pt_.forceStall(); faults_.engineStall = false; }
+    pt_.setNoFire(faults_.engineFailure);
+    if (faults_.engineFailure && pt_.state().running) pt_.forceStall();
 
     // Vehicle speed along heading.
     Vec3 v = body_.averageVelocity();
     double fwd = v.dot(frame_.c0);
 
-    pt_.controlUpdate(dt, in.throttle, in.clutch, in.brake, in.gear, in.shiftUp, in.shiftDown, in.autoSelector,
-                      in.ignition, in.starter, fwd, faults_.brakeFade);
+    // Brake effectiveness after faults: fade (optionally progressive), fluid loss, and the vacuum
+    // servo running out once a failed engine stops (hydraulic brakes only; air brakes have their own
+    // reserve in the powertrain model). Figures are PROVISIONAL training values (docs/FAULTS.md).
+    Faults& F = faults_;
+    if (F.brakeFadeRamp > 0 && std::fabs(F.brakeFade - F.brakeFadeTarget) > 1e-6) {
+        double step = dt * (1.0 - F.brakeFadeTarget) / F.brakeFadeRamp;
+        F.brakeFade += clamp(F.brakeFadeTarget - F.brakeFade, -step, step);
+    }
+    double brakeFactor = F.brakeFade;
+    if (F.brakeFailure) brakeFactor *= 0.05;
+    if (!prof_.brakes.airBrakes) {
+        bool down = in.brake > 0.3;
+        if (F.engineFailure && !pt_.state().running) {
+            if (down && !servoPedalDown_) servoReserve_ = std::max(0.0, servoReserve_ - 0.34);   // about three assisted applications
+        } else servoReserve_ = std::min(1.0, servoReserve_ + dt * 0.5);
+        servoPedalDown_ = down;
+        brakeFactor *= 0.3 + 0.7 * servoReserve_;   // unassisted pedal: about 30 % of normal braking
+    }
+    // Stuck throttle holds the pedal open while the ignition is on; limp mode cuts engine power.
+    double throttle = in.throttle;
+    if (F.stuckThrottle > 0 && in.ignition) throttle = std::max(throttle, F.stuckThrottle);
+    throttle *= clamp(F.powerFactor, 0.0, 1.0);
+
+    pt_.controlUpdate(dt, throttle, in.clutch, in.brake, in.gear, in.shiftUp, in.shiftDown, in.autoSelector,
+                      in.ignition, in.starter, fwd, brakeFactor);
 
     // ABS (per wheel, simple threshold control).
     bool absOn = prof_.brakes.abs && !faults_.absFailure;
@@ -577,12 +642,13 @@ void Vehicle::controlUpdate(double dt, const DriverInputs& in, double time) {
     // ratio, reduced by power assist; plus dry-park scrub and soft-lock.
     double kingpin = 0, frontLoad = 0;
     for (auto& w : wheels_) if (w.steer) { kingpin += w.ts.mz - w.ts.fy * S.casterTrail; frontLoad += w.ts.fz; }
-    double assist = faults_.steeringAssistLoss ? 0.0 : S.assist;
+    double assist = assistLost ? 0.0 : S.assist;
     double swTorque = -kingpin / ratio * (1.0 - 0.85 * assist);  // + = pushes wheel to the left
     double park = clamp(1.0 - tel_.speed / 4.0, 0.0, 1.0) * frontLoad * 0.0009 * (1.0 - 0.85 * assist);
     double steerRate = (target - steerWheelDeg_);
     swTorque -= park * std::tanh(steerRate * 0.2);
     if (std::fabs(in.steeringWheelDeg) > lock) swTorque -= sign(in.steeringWheelDeg) * 25.0 * std::min(1.0, (std::fabs(in.steeringWheelDeg) - lock) / 10.0);
+    swTorque += blowTug;
     ffbSmoothed_ = ffbSmoothed_ * 0.6 + swTorque * 0.4;
     tel_.ffbTorqueNm = ffbSmoothed_;
 
@@ -625,6 +691,8 @@ void Vehicle::towedControl(double dt, double time) {
 void Vehicle::physicsStep(double dt, const Terrain& t) {
     if (prof_.tracks.enabled) { physicsStepTracked(dt, t); return; }
     physicsForces(dt, t);
+    for (auto& ef : extForces_) body_.nodes[static_cast<std::size_t>(ef.first)].force += ef.second;
+    extForces_.clear();
     if (trailer_) { trailer_->physicsForces(dt, t); hitchForces(dt, t); }
     body_.integrate(dt);
     if (trailer_) trailer_->body_.integrate(dt);
@@ -670,7 +738,10 @@ void Vehicle::physicsForces(double dt, const Terrain& t) {
         double surfMu = t.friction(hub.pos.x, hub.pos.y);
         if (double film = t.waterFilm(hub.pos.x, hub.pos.y); film > 0) surfMu *= aquaplaneGrip(w.tyre, std::fabs(vx), film);
         tyreUpdate(w.tyre, w.ts, vx, vy, w.omega * effR, fz, surfMu, dt);
-        double roll = -t.rolling(hub.pos.x, hub.pos.y) * fz * std::tanh(vx / 0.3);
+        double rollCoef = t.rolling(hub.pos.x, hub.pos.y);
+        if (w.blownOut) rollCoef += 0.10;                                   // running on a flat: rim and carcass drag
+        if (w.blowoutTimer > 0) { rollCoef += 0.5; w.blowoutTimer -= dt; }   // flailing tread just after the blowout
+        double roll = -rollCoef * fz * std::tanh(vx / 0.3);
         Vec3 ft = f * (w.ts.fx + roll) + l * w.ts.fy;
         hub.force += ft + n * fz;
         w.contactPoint = hub.pos - n * dist;

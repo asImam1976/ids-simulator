@@ -53,7 +53,9 @@ Each lesson in the list is marked with its syllabus state for the trainee at the
 
 **Control.** **Pause** freezes the simulation clock and **E-STOP** pauses with the emergency flag set, so motion platforms wash out to neutral. Press Resume or Clear E-stop to continue. The shortcuts are F3 and F12.
 
-**Fault injection.** Engine stall, steering assist loss, ABS failure, oil pressure and overheat warnings, a puncture on any wheel (0 front left, 1 front right, 2 rear left, 3 rear right, and so on along the axles), and brake fade as a percentage loss. Active faults are shown in amber. **Clear all faults** repairs the vehicle.
+**Fault injection.** Engine stall, steering assist loss, ABS failure, oil pressure and overheat warnings, a puncture on any wheel (0 front left, 1 front right, 2 rear left, 3 rear right, and so on along the axles), and brake fade as a percentage loss; also a tyre **Blowout** on the same wheel number, **Engine failure** (will not restart; power steering and brake servo go), **Brake failure**, **Stuck throttle 50%** and **Limp mode 40%** ([FAULTS.md](FAULTS.md)). Active faults are shown in amber. **Clear all faults** repairs the vehicle.
+
+**Recovery.** In towing and winching lessons a RECOVERY panel shows the winch and tow state and has buttons for the crew's actions: attach the winch to the nearest anchor (or through a snatch block), winch in, stop, winch out, detach, and attach or detach the tow ([RECOVERY.md](RECOVERY.md)).
 
 **Conditions.** Wet surface on or off, and the payload in kg. On a map with traffic signals, **Normal / Failed / Flashing** sets every signal to normal operation, dark (failed) or flashing amber for signal-failure drills; the map shows each signal head in its current colour ([SIGNALS.md](SIGNALS.md)).
 

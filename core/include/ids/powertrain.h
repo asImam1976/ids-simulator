@@ -76,6 +76,8 @@ public:
     const GearboxParams& gearbox() const { return gb_; }
     const BrakeParams& brakes() const { return br_; }
     void forceStall() { s_.running = false; }
+    // Engine failure fault: the starter still cranks but the engine never fires.
+    void setNoFire(bool on) { noFire_ = on; }
     // Extra torque drawn from the crankshaft by an auxiliary drive (tracked-vehicle steering
     // unit), applied in the next physicsStep [N m at engine speed].
     void setAuxLoad(double torque) { auxLoad_ = torque; }
@@ -90,6 +92,7 @@ private:
     double throttleCmd_ = 0, clutchEngage_ = 1, brakeCmd_ = 0;
     double auxLoad_ = 0;
     double shiftTimer_ = 0, startGrace_ = 0;
+    bool noFire_ = false;
     bool prevUp_ = false, prevDown_ = false, prevStarter_ = false;
     int prevRequested_ = 0;
 };

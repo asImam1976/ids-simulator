@@ -763,12 +763,55 @@ static void drawLive(App& app, int W, int H) {
         numbox(r4[1], app.punctureWheel, 0, 9);
         bool punct = f["punctured"].size() > 0;
         faultBtn(r4[2], "Puncture", ("fault puncture " + std::to_string(app.punctureWheel.v)).c_str(), punct);
+        // v0.1.1 faults (docs/FAULTS.md): blowout uses the same wheel number as the puncture
+        auto r4b = c.cells(27, 3);
+        faultBtn(r4b[0], "Blowout", ("fault blowout " + std::to_string(app.punctureWheel.v)).c_str(), f["blown_out"].size() > 0);
+        faultBtn(r4b[1], "Engine failure", "fault engine_failure", f.getBool("engine_failure", false));
+        faultBtn(r4b[2], "Brake failure", "fault brake_failure", f.getBool("brake_failure", false));
+        auto r4c = c.cells(27, 2);
+        faultBtn(r4c[0], "Stuck throttle 50%", "fault stuck_throttle 0.5", f.get("stuck_throttle", 0.0) > 0);
+        faultBtn(r4c[1], "Limp mode 40%", "fault power_loss 0.4", f.get("power_factor", 1.0) < 0.999);
         auto r5 = c.cells(27, 3);
         double fade = f.get("brake_fade", 1.0);
         T(r5[0].x, r5[0].y + 5, 15, fade < 0.999 ? kWarn : kDim, "Brake fade %%");
         numbox(r5[1], app.brakeFadePct, 0, 100);
         if (button(r5[2], "Apply fade", fade < 0.999 ? Color{150, 90, 20, 255} : BLANK)) {
             char b[64]; std::snprintf(b, sizeof b, "fault brake_fade %.2f", 1.0 - app.brakeFadePct.v / 100.0); s.request(b);
+        }
+    }
+    if (info["recovery"].getBool("enabled", false)) {
+        // recovery drills (docs/RECOVERY.md): the crew's actions on the winch and tow line
+        const Json& rc = info["recovery"];
+        sectionTitle(c, "RECOVERY");
+        auto rq = [&](const std::string& cmd) {
+            s.request(cmd, [&app](bool ok, const Json& r) { if (!ok) app.say("Refused: " + r.get("error", "no reply"), kBad); });
+        };
+        const Json& w = rc["winch"];
+        if (w.getBool("fitted", false)) {
+            T(c.x, c.y, 14, w.getBool("attached", false) ? kWarn : kDim, "%s", clip(w.getBool("attached", false)
+                ? TextFormat("Winch on %s%s: %s, %.1f m out, %.0f of %.0f kg", w.get("anchor", "").c_str(), w.getBool("snatch_block", false) ? " (block)" : "",
+                             w.get("mode", "").c_str(), w.get("cable_out_m", 0.0), w.get("tension_kg", 0.0), w.get("rated_kg", 0.0))
+                : TextFormat("Winch stowed (%.0f kg, %.0f m)", w.get("rated_kg", 0.0), w.get("cable_m", 0.0)), 14, c.w).c_str());
+            c.y += 18;
+            auto r1 = c.cells(27, 3);
+            if (button(r1[0], "Attach nearest")) rq("winch attach");
+            if (button(r1[1], "Attach + block")) rq("winch attach block");
+            if (button(r1[2], "Detach")) rq("winch detach");
+            auto r2 = c.cells(27, 3);
+            std::string mode = w.get("mode", "hold");
+            if (button(r2[0], "Winch in", mode == "in" ? Color{40, 90, 60, 255} : BLANK)) rq("winch in");
+            if (button(r2[1], "Stop", BLANK)) rq("winch stop");
+            if (button(r2[2], "Winch out", mode == "out" ? Color{40, 90, 60, 255} : BLANK)) rq("winch out");
+        }
+        const Json& cz = rc["casualty"];
+        if (cz.isObject()) {
+            bool on = cz.getBool("tow_attached", false);
+            T(c.x, c.y, 14, on ? kWarn : kDim, "%s", clip(TextFormat("Casualty %s: %s %s, gap %.1f m, %.0f kg", cz.get("vehicle_name", "").c_str(), cz.get("tow_type", "").c_str(),
+                                                                 on ? "on" : "off", cz.get("gap_m", 0.0), cz.get("tow_tension_kg", 0.0)), 14, c.w).c_str());
+            c.y += 18;
+            auto r3 = c.cells(27, 2);
+            if (button(r3[0], "Attach tow")) rq("tow attach");
+            if (button(r3[1], "Detach tow")) rq("tow detach");
         }
     }
     sectionTitle(c, "CONDITIONS");
@@ -873,7 +916,12 @@ static void drawLive(App& app, int W, int H) {
     if (f.getBool("abs_failure", false)) fl += "ABS failure, ";
     if (f.getBool("oil_warning", false)) fl += "oil warning, ";
     if (f.getBool("overheat", false)) fl += "overheat, ";
-    if (f["punctured"].size()) fl += "puncture, ";
+    if (f["blown_out"].size()) fl += "blowout, ";
+    else if (f["punctured"].size()) fl += "puncture, ";
+    if (f.getBool("engine_failure", false)) fl += "engine failure, ";
+    if (f.getBool("brake_failure", false)) fl += "brake failure, ";
+    if (f.get("stuck_throttle", 0.0) > 0) fl += "stuck throttle, ";
+    if (f.get("power_factor", 1.0) < 0.999) fl += "limp mode, ";
     if (info.getBool("wet", false)) fl += "wet surface, ";
     if (info["environment"].getBool("headlights_required", false)) fl += "headlights needed, ";
     if (info["lights"].getBool("blackout", false)) fl += "BLACKOUT lights, ";

@@ -59,6 +59,7 @@ struct Lesson {
     int finishCoupled = -1;            // 1: must finish coupled, 0: must finish uncoupled (trailer lessons)
     bool finishUsesTrailer = false;    // the trailer (not the tractor) must stand in the finish area
     TrailerSetup trailer;
+    Json recovery;                     // "recovery" block: casualty, tow line, winch, anchors (recovery.h)
 
     static Lesson loadFile(const std::string& path, const std::string& dataDir);
 };
