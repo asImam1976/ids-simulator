@@ -34,6 +34,7 @@ TrafficConfig TrafficConfig::fromJson(const Json& j) {
         const Json& m = j["mix"];
         c.mixCar = m.get("car", c.mixCar); c.mixBus = m.get("minibus", c.mixBus);
         c.mixTricycle = m.get("tricycle", c.mixTricycle); c.mixTruck = m.get("truck", c.mixTruck);
+        c.mixArtic = m.get("artic", c.mixArtic);
     }
     c.vehicles = std::max(0, std::min(c.vehicles, 120));
     c.pedestrians = std::max(0, std::min(c.pedestrians, 120));
@@ -375,6 +376,20 @@ std::vector<TrafficSystem::Trainee> TrafficSystem::trainees(const World& w) cons
             }
         }
         out.push_back(t);
+        if (const Vehicle* trl = v.trailer()) {
+            // a trainee's semi-trailer is an obstacle for traffic too (same trainee index)
+            Trainee u = t;
+            u.pos = trl->position();
+            u.vel = trl->telemetry().velocity;
+            u.yaw = std::atan2(trl->frame().c0.y, trl->frame().c0.x);
+            u.speed = std::max(0.0, trl->telemetry().forwardSpeed);
+            u.length = trl->profile().length; u.width = trl->profile().width;
+            double la = 0;
+            u.lane = matchLane(u.pos, u.yaw, u.s, la);
+            u.onLane = u.lane >= 0;
+            if (u.lane != t.lane) u.likelyConn = -1;
+            out.push_back(u);
+        }
     }
     return out;
 }
@@ -403,13 +418,27 @@ static void vehicleKind(int kind, TrafficVehicle& c) {
         case 1: c.length = 4.9; c.width = 1.9; c.height = 2.1; c.mass = 2300; break;     // minibus (danfo)
         case 2: c.length = 2.7; c.width = 1.35; c.height = 1.75; c.mass = 450; break;    // tricycle (keke)
         case 3: c.length = 8.5; c.width = 2.4; c.height = 3.0; c.mass = 9000; break;     // truck
+        case 4: c.length = 15.3; c.width = 2.5; c.height = 4.0; c.mass = 30000; break;   // articulated truck (whole combination)
         default: c.length = 4.5; c.width = 1.8; c.height = 1.45; c.mass = 1300; break;   // car
     }
 }
 
 void TrafficSystem::setKind(TrafficVehicle& c, int kind) { c.kind = kind; vehicleKind(kind, c); }
 
-static double kindMaxKph(int kind) { return kind == 2 ? 45 : kind == 3 ? 80 : kind == 1 ? 100 : 200; }
+static double kindMaxKph(int kind) { return kind == 2 ? 45 : kind == 4 ? 70 : kind == 3 ? 80 : kind == 1 ? 100 : 200; }
+
+TrafficSystem::ArticBodies TrafficSystem::articBodies(const TrafficVehicle& c) {
+    // The combination's centre follows the lane; the tractor sits at the front and the trailer
+    // hangs off the fifth wheel (1.3 m behind the tractor centre) with its kingpin 4.9 m ahead of
+    // its own centre, heading `trailerYaw`.
+    ArticBodies b;
+    Vec3 dir{std::cos(c.yaw), std::sin(c.yaw), 0};
+    b.tractorYaw = c.yaw; b.trailerYaw = c.trailerYaw;
+    b.tractor = c.pos + dir * (c.length / 2 - b.tractorLength / 2);
+    Vec3 king = b.tractor - dir * 1.3;
+    b.trailer = king - Vec3{std::cos(c.trailerYaw), std::sin(c.trailerYaw), 0} * 4.9;
+    return b;
+}
 
 bool TrafficSystem::spawnVehicle(TrafficVehicle& c, const std::vector<Trainee>& tr, double minDist, bool initial) {
     c.active = false;
@@ -444,8 +473,9 @@ bool TrafficSystem::spawnVehicle(TrafficVehicle& c, const std::vector<Trainee>& 
         for (auto& n : nodes_) if (ok && dist2d(n, p) < 18) ok = false;
         for (auto& o : cars_) if (ok && o.active && &o != &c && dist2d(o.pos, p) < 22) ok = false;
         if (!ok) continue;
-        double u = rng_.uniform() * (cfg_.mixCar + cfg_.mixBus + cfg_.mixTricycle + cfg_.mixTruck);
-        int kind = u < cfg_.mixCar ? 0 : u < cfg_.mixCar + cfg_.mixBus ? 1 : u < cfg_.mixCar + cfg_.mixBus + cfg_.mixTricycle ? 2 : 3;
+        double u = rng_.uniform() * (cfg_.mixCar + cfg_.mixBus + cfg_.mixTricycle + cfg_.mixTruck + cfg_.mixArtic);
+        int kind = u < cfg_.mixCar ? 0 : u < cfg_.mixCar + cfg_.mixBus ? 1 : u < cfg_.mixCar + cfg_.mixBus + cfg_.mixTricycle ? 2
+                 : u < cfg_.mixCar + cfg_.mixBus + cfg_.mixTricycle + cfg_.mixTruck ? 3 : 4;
         vehicleKind(kind, c);
         c.kind = kind;
         c.lane = li; c.s = s; c.inConnector = false;
@@ -457,6 +487,7 @@ bool TrafficSystem::spawnVehicle(TrafficVehicle& c, const std::vector<Trainee>& 
         c.next2 = c.next >= 0 ? chooseNext(c.next) : -1;
         c.active = true;
         placeVehicle(c);
+        c.trailerYaw = c.yaw;
         return true;
     }
     return false;
@@ -984,6 +1015,7 @@ void TrafficSystem::update(World& world) {
     for (auto& c : cars_) {
         if (c.active) {
             stepVehicle(c, tr, dt);
+            if (c.kind == 4) c.trailerYaw = wrapAngle(c.trailerYaw + dt * c.speed / 7.8 * std::sin(wrapAngle(c.yaw - c.trailerYaw)));
             if (c.active) {
                 double nearest = 1e9;
                 for (auto& t : tr) nearest = std::min(nearest, dist2d(t.pos, c.pos));
@@ -1022,6 +1054,15 @@ void TrafficSystem::update(World& world) {
         d.id = c.id; d.center = c.pos; d.heading = c.yaw;
         d.length = c.length; d.width = c.width; d.height = c.height; d.mass = c.mass;
         d.velocity = Vec3{std::cos(c.yaw), std::sin(c.yaw), 0} * c.speed;
+        if (c.kind == 4) {
+            // tractor and semi-trailer are separate boxes
+            ArticBodies b = articBodies(c);
+            DynamicBody t = d;
+            d.center = b.tractor; d.length = b.tractorLength; d.height = 3.0; d.mass = 7000;
+            t.center = b.trailer; t.heading = b.trailerYaw; t.length = b.trailerLength; t.mass = c.mass - 7000;
+            t.velocity = Vec3{std::cos(b.trailerYaw), std::sin(b.trailerYaw), 0} * c.speed;
+            world.dynamics.push_back(t); dynMap_.push_back({false, static_cast<int>(i)});
+        }
         world.dynamics.push_back(d); dynMap_.push_back({false, static_cast<int>(i)});
     }
     for (std::size_t i = 0; i < peds_.size(); ++i) {
@@ -1040,7 +1081,7 @@ void TrafficSystem::update(World& world) {
 std::uint64_t TrafficSystem::stateHash() const {
     std::uint64_t h = 1469598103934665603ULL;
     auto mix = [&](double d) { std::uint64_t u; std::memcpy(&u, &d, 8); for (int i = 0; i < 8; ++i) { h ^= (u >> (i * 8)) & 0xFF; h *= 1099511628211ULL; } };
-    for (auto& c : cars_) { mix(c.active ? 1 : 0); mix(c.pos.x); mix(c.pos.y); mix(c.speed); mix(c.lane); mix(c.crashed ? 1 : 0); }
+    for (auto& c : cars_) { mix(c.active ? 1 : 0); mix(c.pos.x); mix(c.pos.y); mix(c.speed); mix(c.lane); mix(c.crashed ? 1 : 0); if (c.kind == 4) mix(c.trailerYaw); }
     for (auto& p : peds_) { mix(p.active ? 1 : 0); mix(p.pos.x); mix(p.pos.y); mix(static_cast<double>(static_cast<int>(p.state))); }
     mix(static_cast<double>(rng_.s));
     return h;

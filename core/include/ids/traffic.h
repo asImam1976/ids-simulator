@@ -36,8 +36,8 @@ struct TrafficConfig {
     double carelessPedestrianShare = 0.12;   // share of pedestrians that accept short gaps
     double crossingIntervalMin = 25, crossingIntervalMax = 120;  // s between a pedestrian's crossing decisions
     double joinTolerance = 12;       // lane end to lane start join distance (as the route planner)
-    // vehicle mix weights: car, minibus, tricycle (keke), truck
-    double mixCar = 0.55, mixBus = 0.25, mixTricycle = 0.12, mixTruck = 0.08;
+    // vehicle mix weights: car, minibus, tricycle (keke), truck, articulated truck (tractor + semi-trailer)
+    double mixCar = 0.55, mixBus = 0.25, mixTricycle = 0.12, mixTruck = 0.08, mixArtic = 0.0;
 
     static TrafficConfig fromJson(const Json& j);
     Json toJson() const;
@@ -45,7 +45,7 @@ struct TrafficConfig {
 
 struct TrafficVehicle {
     int id = 0;
-    int kind = 0;                    // 0 car, 1 minibus, 2 tricycle, 3 truck
+    int kind = 0;                    // 0 car, 1 minibus, 2 tricycle, 3 truck, 4 articulated truck (length = whole combination)
     double length = 4.5, width = 1.8, height = 1.5, mass = 1300;
     bool active = false;
     int lane = -1;                   // current lane (or source lane while in a connector)
@@ -64,6 +64,7 @@ struct TrafficVehicle {
     double leaderSince = 0;          // how long that trainee has been its leader [s]
     double hardBrakeTimer = 0;
     int colour = 0;
+    double trailerYaw = 0;           // articulated truck: semi-trailer heading (follows the tractor kinematically)
 };
 
 struct Pedestrian {
@@ -120,6 +121,9 @@ public:
     double advisorySpeed(const World& world, int vehicle, const std::vector<Vec3>& path, std::size_t from, bool* urgent = nullptr) const;
 
     static void setKind(TrafficVehicle& c, int kind);   // body size and mass of a vehicle kind
+    // Articulated truck (kind 4): tractor and trailer boxes (ground centres, headings, lengths).
+    struct ArticBodies { Vec3 tractor, trailer; double tractorYaw = 0, trailerYaw = 0; double tractorLength = 6.0, trailerLength = 12.2; };
+    static ArticBodies articBodies(const TrafficVehicle& c);
     // Remote display (driver station joined to a host): replace the state wholesale.
     void setRemote(const std::vector<TrafficVehicle>& cars, const std::vector<Pedestrian>& peds) { cars_ = cars; peds_ = peds; enabled_ = true; }
 

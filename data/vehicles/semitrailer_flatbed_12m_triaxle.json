@@ -1,0 +1,36 @@
+{
+  "id": "semitrailer_flatbed_12m_triaxle",
+  "name": "12.2 m (40 ft) tri-axle flatbed semi-trailer (generic)",
+  "category": "semi_trailer",
+  "validation_status": "GENERIC / PROVISIONAL: representative 40 ft tri-axle flat-deck container trailer as commonly run in Nigeria. Kingpin setback, axle positions, tare mass and brake torques are ESTIMATES; replace with the school's own trailer data (plate and weighbridge) before assessment.",
+  "notes": "Kingpin 1.2 m from the front, axle group centre 7.8 m behind the kingpin (1.31 m spread), landing legs 2.4 m behind the kingpin, air service and spring parking brakes on all axles, 295/80R22.5 duals. The physics lattice spans the frame and deck (1.2 to 2.1 m) so the 12 m chassis keeps realistic bending stiffness; the deck is drawn at about 1.4 m. Payload is carried on the deck (container twist-locks); set it with the lesson's trailer.payload_kg.",
+  "render": { "style": "flatbed", "colour": [56, 60, 68], "container": true, "container_colour": [158, 40, 30] },
+  "dimensions": { "length": 12.19, "width": 2.5, "height": 2.1, "frame_height": 1.2 },
+  "body_sections": [ { "x_from": -6.095, "x_to": 6.095, "top": 2.1 } ],
+  "mass": { "curb": 6500, "cg_height": 1.5, "cg_x": 0.0, "payload_max": 30000, "payload_region": [-5.9, 5.9] },
+  "aero": { "cd": 0.3, "frontal_area": 2.0 },
+  "tyre_default": {
+    "radius": 0.52, "width": 0.295, "vertical_stiffness": 900000, "vertical_damping": 3200, "mu": 0.85,
+    "nominal_load": 25000, "peak_slip_ratio": 0.1, "peak_slip_angle_deg": 6.0, "relax_long": 0.3, "relax_lat": 0.8, "pneumatic_trail": 0.06,
+    "dual": true
+  },
+  "axles": [
+    { "x": -1.6, "track": 1.85, "ride_frequency_hz": 1.8, "damping_ratio": 0.3, "unsprung_mass": 420, "brake_torque": 12000,
+      "arm_length": 0.6, "spring_length": 0.55, "wheel_inertia": 14, "bump_travel": 0.12 },
+    { "x": -2.91, "track": 1.85, "ride_frequency_hz": 1.8, "damping_ratio": 0.3, "unsprung_mass": 420, "brake_torque": 12000,
+      "arm_length": 0.6, "spring_length": 0.55, "wheel_inertia": 14, "bump_travel": 0.12 },
+    { "x": -4.22, "track": 1.85, "ride_frequency_hz": 1.8, "damping_ratio": 0.3, "unsprung_mass": 420, "brake_torque": 12000,
+      "arm_length": 0.6, "spring_length": 0.55, "wheel_inertia": 14, "bump_travel": 0.12 }
+  ],
+  "brakes": { "abs": false, "air_brakes": true, "lag_time": 0.45, "handbrake_torque": 9000 },
+  "coupling": {
+    "kingpin": { "x": 4.895, "height": 1.2, "mass": 150 },
+    "landing_gear": { "x": 2.5, "track": 1.9, "mass": 60, "raise": 0.45, "wind_time_s": 3.0 },
+    "max_articulation_deg": 85,
+    "jackknife_deg": 75
+  },
+  "reference": {
+    "kingpin_to_axle_group_m": 7.805,
+    "source_note": "Generic dimensions for a 40 ft tri-axle skeletal/flatbed trailer; no single manufacturer."
+  }
+}

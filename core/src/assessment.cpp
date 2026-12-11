@@ -45,6 +45,21 @@ Lesson Lesson::loadFile(const std::string& path, const std::string& dataDir) {
     if (j.has("finish")) {
         L.hasFinish = true; L.finish = rectJ(j["finish"]);
         L.finishNeedsHandbrake = j["finish"].getBool("handbrake", false);
+        if (j["finish"].has("coupled")) L.finishCoupled = j["finish"].getBool("coupled", true) ? 1 : 0;
+        L.finishUsesTrailer = j["finish"].getBool("trailer", false);
+    }
+    if (j.has("trailer")) {
+        const Json& t = j["trailer"];
+        L.trailer.present = true;
+        L.trailer.vehiclePath = joinPath(dataDir, t.get("vehicle", "vehicles/semitrailer_flatbed_12m_triaxle.json"));
+        L.trailer.coupled = t.getBool("coupled", true);
+        L.trailer.x = t["position"][0].num(); L.trailer.y = t["position"][1].num();
+        L.trailer.headingDeg = t.get("heading_deg", L.startHeadingDeg);
+        L.trailer.kingpinHeight = t.get("kingpin_height", -1.0);
+        L.trailer.payloadKg = t.get("payload_kg", 0.0);
+        if (t.has("lines_connected")) L.trailer.linesConnected = t.getBool("lines_connected", true) ? 1 : 0;
+        if (t.has("trailer_brake")) L.trailer.trailerBrake = t.getBool("trailer_brake", false) ? 1 : 0;
+        if (t.has("legs_down")) L.trailer.legsDown = t.getBool("legs_down", false) ? 1 : 0;
     }
     return L;
 }
@@ -69,6 +84,10 @@ void Assessor::instructorPenalty(double t, double points, const std::string& rea
     add(t, "instructor", reason, points, critical);
 }
 
+static bool footprintInside(const Vehicle& v, const OrientedRect& r);
+static bool comboInside(const Vehicle& v, const OrientedRect& r, bool trailer) {
+    return trailer && v.trailer() ? footprintInside(*v.trailer(), r) : footprintInside(v, r);
+}
 static bool footprintInside(const Vehicle& v, const OrientedRect& r) {
     double hl = v.profile().length / 2, hw = v.profile().width / 2;
     for (double sx : {-1.0, 1.0}) for (double sy : {-1.0, 1.0}) {
@@ -245,11 +264,13 @@ void Assessor::update(const World& world, const std::vector<SimEvent>& simEvents
         } else if (type == "park_bay") {
             if (s.done) continue;
             OrientedRect bay = rectJ(r);
-            if (still && footprintInside(v, bay)) {
+            bool useTrailer = r.getBool("trailer", false) && v.trailer();
+            if (still && comboInside(v, bay, useTrailer)) {
                 s.timer += dt;
                 if (s.timer > 1.0) {
                     s.done = true;
-                    double herr = std::fabs(rad2deg(wrapAngle(tel.yaw - bay.heading)));
+                    double yaw = useTrailer ? std::atan2(v.trailer()->frame().c0.y, v.trailer()->frame().c0.x) : tel.yaw;
+                    double herr = std::fabs(rad2deg(wrapAngle(yaw - bay.heading)));
                     if (r.getBool("either_direction", true)) herr = std::min(herr, 180.0 - herr);
                     measured_[name + "_heading_error_deg"] = herr;
                     double tol = r.get("heading_tolerance_deg", 6.0);
@@ -257,6 +278,67 @@ void Assessor::update(const World& world, const std::vector<SimEvent>& simEvents
                     add(t, name, b, herr > tol ? pen : 0, false);
                 }
             } else s.timer = 0;
+        } else if (type == "coupling" && v.trailer()) {
+            // Coupling and uncoupling procedure of an articulated vehicle (docs/ARTICULATED.md).
+            enum : unsigned { kTug = 1, kLegsEarly = 2, kLegs = 4, kLines = 8, kPark = 16, kAway = 32, kCoupledOnce = 64 };
+            const HitchState& h = v.hitch();
+            double tugN = r.get("tug_force_n", 6000.0);
+            for (auto& e : simEvents) {
+                if (e.vehicle != vehicle_) continue;
+                if (e.type == "coupled") { s.flags = (s.flags | kCoupledOnce) & ~static_cast<unsigned>(kTug | kLegsEarly); s.timer = 0; add(e.time, name, "coupled: " + e.detail, 0, false); }
+                else if (e.type == "high_hitch") add(e.time, name, "high hitch: " + e.detail, r.get("penalty_high_hitch", 25.0), r.getBool("critical_high_hitch", true));
+                else if (e.type == "coupling_strike") add(e.time, name, e.detail, r.get("penalty_strike", 15.0), false);
+                else if (e.type == "trailer_dropped") add(e.time, name, e.detail, r.get("penalty_dropped", 30.0), r.getBool("critical_dropped", true));
+                else if (e.type == "uncoupled") {
+                    if (h.legs < 0.99) add(e.time, name, "uncoupled with the landing legs not fully lowered", pen, false);
+                    if (!h.trailerBrake) add(e.time, name, "uncoupled without applying the trailer parking brake", pen, false);
+                    if (h.linesConnected) add(e.time, name, "uncoupled with the air lines still connected", pen * 0.5, false);
+                    if (in.handbrake < 0.5) add(e.time, name, "uncoupled without the tractor parking brake applied", pen * 0.5, false);
+                }
+            }
+            if (h.coupled) {
+                // tug test: pull gently against the trailer brake with the legs still down
+                if (!(s.flags & kTug) && h.trailerBrake && h.forceLong > tugN) {
+                    s.timer += dt;
+                    if (s.timer > 0.5) { s.flags |= kTug; add(t, name, "tug test completed", 0, false); }
+                } else if (!(s.flags & kTug)) s.timer = 0;
+                if ((s.flags & kCoupledOnce) && !(s.flags & (kTug | kLegsEarly)) && h.legsTarget < 0.5) {
+                    s.flags |= kLegsEarly; add(t, name, "landing legs raised before a tug test", pen, false);
+                }
+                double ts = std::fabs(v.trailer()->telemetry().forwardSpeed);
+                if (ts > 0.5) {
+                    if (h.legs > 0.01 && !(s.flags & kLegs)) { s.flags |= kLegs; add(t, name, "drove with the landing legs lowered", pen, false); }
+                    if (!h.linesConnected && !(s.flags & kLines)) { s.flags |= kLines; add(t, name, "drove without the air lines connected (trailer brakes dragging)", pen, false); }
+                    if (h.trailerBrake && h.linesConnected && !(s.flags & kPark)) { s.flags |= kPark; add(t, name, "drove with the trailer parking brake applied", pen, false); }
+                }
+                if (h.legs < 0.01) s.flags &= ~static_cast<unsigned>(kLegs);
+                if (h.linesConnected) s.flags &= ~static_cast<unsigned>(kLines);
+                if (!h.trailerBrake) s.flags &= ~static_cast<unsigned>(kPark);
+            } else if (h.linesConnected && speed > 0.5 && (v.trailer()->position() - pos).length() > v.trailer()->profile().length / 2 + 3.0 && !(s.flags & kAway)) {
+                s.flags |= kAway; add(t, name, "drove away with the air lines still connected", pen, false);
+            }
+        } else if (type == "articulation" && v.trailer()) {
+            // Trailer swing and jack-knife: articulation angle against speed and direction.
+            const HitchState& h = v.hitch();
+            double art = std::fabs(rad2deg(h.articulation));
+            measured_[name + "_max_deg"] = std::max(measured_[name + "_max_deg"].num(0), art);
+            double jk = r.get("jackknife_deg", v.trailer()->profile().coupling.jackknifeDeg);
+            if (art > jk && h.coupled) {
+                if (!s.done) { s.done = true; char b[96]; std::snprintf(b, sizeof b, "jack-knife: articulation %.0f deg", art); add(t, name, b, r.get("penalty_jackknife", 30.0), r.getBool("critical", true)); }
+            } else if (art < jk - 10) s.done = false;
+            double warn = r.get("swing_deg", 30.0), warnKph = r.get("swing_kph", 25.0);
+            bool swing = tel.forwardSpeed > 0 && kph > warnKph && art > warn;
+            double revMax = r.get("reverse_max_deg", 55.0);
+            bool over = tel.forwardSpeed < -0.1 && art > revMax;
+            if (swing || over) {
+                if (!s.active) {
+                    s.active = true;
+                    char b[120];
+                    if (swing) std::snprintf(b, sizeof b, "trailer swing: articulation %.0f deg at %.0f km/h", art, kph);
+                    else std::snprintf(b, sizeof b, "trailer over-steered while reversing (%.0f deg): stop and pull forward", art);
+                    add(t, name, b, pen, false);
+                }
+            } else if (art < std::min(warn, revMax) - 5 || (tel.forwardSpeed >= 0 && kph < warnKph - 5)) s.active = false;
         } else if (type == "fault_response") {
             // After a scripted fault id fires, the trainee must stop within max_s and switch hazards on.
             if (s.done) continue;
@@ -283,7 +365,8 @@ void Assessor::update(const World& world, const std::vector<SimEvent>& simEvents
     }
     // Finish conditions.
     if (lesson_->hasFinish) {
-        if (still && footprintInside(v, lesson_->finish) && (!lesson_->finishNeedsHandbrake || in.handbrake > 0.5)) {
+        bool hitchOk = lesson_->finishCoupled < 0 || !v.trailer() || v.hitch().coupled == (lesson_->finishCoupled == 1);
+        if (still && hitchOk && comboInside(v, lesson_->finish, lesson_->finishUsesTrailer) && (!lesson_->finishNeedsHandbrake || in.handbrake > 0.5)) {
             stoppedTimer_ += dt;
             if (stoppedTimer_ > 1.5) { finished_ = true; finishReason_ = "completed"; }
         } else stoppedTimer_ = 0;

@@ -9,8 +9,8 @@
 // The shell follows the soft-body lattice on the GPU, so crash deformation stays visible.
 //
 // Shapes are original and generic (no manufacturer logos, badges or copied assets). A vehicle
-// JSON may add "render": {"style": "pickup|suv|van|bus|truck|sedan", "colour": [r,g,b],
-// "metallic": 0..1} to choose the body style and paint; otherwise both come from the id.
+// JSON may add "render": {"style": "pickup|suv|van|bus|truck|sedan|tractor|flatbed", "colour": [r,g,b],
+// "metallic": 0..1} (a flatbed may add "container": true and "container_colour", drawn while laden) to choose the body style and paint; otherwise both come from the id.
 #pragma once
 #include <map>
 #include <memory>
@@ -36,6 +36,7 @@ public:
 
 private:
     VehicleVisual& visualFor(const ids::Vehicle& v);
+    void drawBody(Renderer& r, const ids::Vehicle& v, bool interior, double time, const ids::Vehicle& lampsFrom);
     VehicleVisual& trafficVisual(int kind);
     std::map<std::string, std::unique_ptr<VehicleVisual>> cache_;
     std::map<int, std::unique_ptr<VehicleVisual>> traffic_;

@@ -1,0 +1,26 @@
+{
+  "id": "hgv_couple_trailer",
+  "title": "Heavy 1: Coupling a semi-trailer (TATA tractor)",
+  "level": "heavy",
+  "description": "The trailer stands on its landing legs with its parking brake on. Line up, reverse slowly under the trailer until the jaws lock (the plate lifts the trailer slightly: it should stand a little lower than the fifth wheel). Do a tug test in low gear against the trailer brake, connect the air lines, wind the legs up, release the trailer brake, then drive forward and stop in the box with the parking brake applied. Trailer controls in the viewer: T legs up/down, Y air lines, U trailer brake, O release handle.",
+  "map": "maps/hgv_yard.json",
+  "vehicle": "vehicles/tata_lps4018_tractor.json",
+  "start": { "position": [-7.0, -15.0], "heading_deg": 0, "engine_running": true },
+  "trailer": { "vehicle": "vehicles/semitrailer_flatbed_12m_triaxle.json", "coupled": false, "position": [-30.0, -15.0], "heading_deg": 0, "kingpin_height": 1.17 },
+  "time_limit_s": 420,
+  "pass_mark": 70,
+  "rules": [
+    { "type": "coupling", "name": "coupling_procedure", "penalty": 10 },
+    { "type": "articulation", "name": "articulation", "penalty": 10 },
+    { "type": "collision", "name": "collision", "penalty_cone": 5, "penalty_collision": 30, "critical_collision": true },
+    { "type": "speed_limit", "name": "yard_speed", "kph": 10, "tolerance_kph": 2, "penalty": 5 },
+    { "type": "stall", "name": "stall", "penalty": 5 },
+    { "type": "gear_grind", "name": "gear_selection", "penalty": 2 }
+  ],
+  "finish": { "center": [40, -15], "length": 10, "width": 4.0, "heading_deg": 0, "handbrake": true, "coupled": true },
+  "autodriver": [
+    { "path": [[-7, -15], [-30, -15]], "cruise_kph": 3, "reverse": true, "procedure": false, "until_coupled": true, "stop_at_end": false },
+    { "path": [[-9, -15], [20, -15]], "tug_test": true, "procedure": false, "pause_s": 1.0 },
+    { "commands": ["trailer lines connect", "trailer legs up", "trailer brake off"], "pause_s": 4.5, "path": [[-9, -15], [44.2, -15]], "cruise_kph": 8, "procedure": true }
+  ]
+}

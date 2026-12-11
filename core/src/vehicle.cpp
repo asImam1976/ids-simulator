@@ -1,6 +1,7 @@
 #include "ids/vehicle.h"
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <cstring>
 
 namespace ids {
@@ -106,6 +107,28 @@ VehicleProfile VehicleProfile::fromJson(const Json& j) {
     p.turningCircleRef = j["reference"].get("kerb_to_kerb_m", j["reference"].get("turning_circle_m", 0.0));
     p.wallToWallRef = j["reference"].get("wall_to_wall_m", 0.0);
     p.brakingRef100to0 = j["reference"].get("stopping_distance_50kph_m", 0.0);
+    const Json& cp = j["coupling"];
+    if (cp.has("fifth_wheel")) {
+        const Json& f = cp["fifth_wheel"];
+        p.coupling.fifthWheel = true;
+        p.coupling.fifthWheelX = f.get("x", 0.0); p.coupling.fifthWheelHeight = f.get("height", 1.2);
+        p.coupling.fifthWheelMass = f.get("mass", 150.0);
+    }
+    if (cp.has("kingpin")) {
+        const Json& k = cp["kingpin"];
+        p.coupling.kingpin = true;
+        p.coupling.kingpinX = k.get("x", p.length / 2 - 1.0); p.coupling.kingpinHeight = k.get("height", 1.2);
+        p.coupling.kingpinMass = k.get("mass", 150.0);
+        const Json& l = cp["landing_gear"];
+        p.coupling.legsX = l.get("x", p.coupling.kingpinX - 2.3); p.coupling.legsTrack = l.get("track", 1.9);
+        p.coupling.legsMass = l.get("mass", 60.0); p.coupling.legsRaise = l.get("raise", 0.3);
+        p.coupling.legsTime = l.get("wind_time_s", 3.0);
+    }
+    p.coupling.maxArticulationDeg = cp.get("max_articulation_deg", p.coupling.maxArticulationDeg);
+    p.coupling.jackknifeDeg = cp.get("jackknife_deg", p.coupling.jackknifeDeg);
+    p.coupling.captureLateral = cp.get("capture_lateral_m", p.coupling.captureLateral);
+    p.coupling.highHitchTol = cp.get("high_hitch_m", p.coupling.highHitchTol);
+    p.coupling.lowHitchTol = cp.get("low_hitch_m", p.coupling.lowHitchTol);
     return p;
 }
 
@@ -117,10 +140,16 @@ Vehicle::Vehicle(const VehicleProfile& p) : prof_(p) { build(); }
 
 double Vehicle::frontAxleX() const { double m = -1e9; for (auto& a : prof_.axles) m = std::max(m, a.x); return m; }
 double Vehicle::rearAxleX() const { double m = 1e9; for (auto& a : prof_.axles) m = std::min(m, a.x); return m; }
+double Vehicle::axleGroupX() const {
+    double s = 0; int n = 0;
+    for (auto& a : prof_.axles) if (!a.steer) { s += a.x; ++n; }
+    return n ? s / n : rearAxleX();
+}
 
 void Vehicle::build() {
     body_ = SoftBody{};
     wheels_.clear(); chassis_.clear(); panels_.clear();
+    fifthNode_ = kingpinNode_ = -1; legNodes_.clear();
     frontGroup_.clear(); rearGroup_.clear(); leftGroup_.clear(); rightGroup_.clear(); payloadNodes_.clear();
     const auto& P = prof_;
 
@@ -166,12 +195,16 @@ void Vehicle::build() {
         s[3] = body_.addNode({xs[i], -w2 * 0.92, zt}, mt);
         for (int k : s) { chassis_.push_back(k); body_.nodes[k].radius = 0.08; body_.nodes[k].friction = 0.5; }
         leftGroup_.push_back(s[0]); rightGroup_.push_back(s[1]);
-        if (xs[i] >= P.payloadXFrom && xs[i] <= P.payloadXTo) { payloadNodes_.push_back(s[0]); payloadNodes_.push_back(s[1]); }
+        if (xs[i] >= P.payloadXFrom && xs[i] <= P.payloadXTo) {
+            payloadNodes_.push_back(s[0]); payloadNodes_.push_back(s[1]);
+            if (P.towed()) { payloadNodes_.push_back(s[2]); payloadNodes_.push_back(s[3]); }   // deck load sits on the frame top
+        }
         st.push_back(s);
     }
     // Lever groups for applying couples: nearest stations to front and rear axles.
     auto nearestStation = [&](double x) { std::size_t b = 0; for (std::size_t i = 0; i < xs.size(); ++i) if (std::fabs(xs[i] - x) < std::fabs(xs[b] - x)) b = i; return b; };
-    std::size_t fs = nearestStation(frontAxleX()), rs = nearestStation(rearAxleX());
+    // A semi-trailer has no front axle: its frame runs from the kingpin to the rear axle.
+    std::size_t fs = nearestStation(P.towed() ? P.coupling.kingpinX : frontAxleX()), rs = nearestStation(rearAxleX());
     if (fs == rs) fs = std::min(xs.size() - 1, rs + 1);
     frontGroup_ = {st[fs][0], st[fs][1]};
     rearGroup_ = {st[rs][0], st[rs][1]};
@@ -185,11 +218,21 @@ void Vehicle::build() {
         double k = mr * w * w;
         return body_.addBeam(a, b, k, 2 * zeta * std::sqrt(k * mr), type);
     };
+    const double yScale = P.towed() ? 2.0 : 1.0;   // trailer frames are rated for their deck load
     auto structBeam = [&](int a, int b, double freqHz, double yield, double brk) {
         int id = tunedBeam(a, b, freqHz, 0.15, BeamType::Structure);
-        body_.beams[static_cast<std::size_t>(id)].yieldStrain = yield; body_.beams[static_cast<std::size_t>(id)].breakStrain = brk;
+        body_.beams[static_cast<std::size_t>(id)].yieldStrain = yield * yScale; body_.beams[static_cast<std::size_t>(id)].breakStrain = brk * yScale;
     };
     const double fFrame = 70, fBody = 55;
+    // A semi-trailer's payload can be several times its tare: tune its lattice for a part-laden
+    // deck so the 12 m frame does not sag like a rope under a full load (stays within the
+    // integrator's stability limit when empty).
+    std::vector<double> buildMass;
+    if (P.towed() && !payloadNodes_.empty()) {
+        for (auto& n : body_.nodes) buildMass.push_back(n.mass);
+        double each = 0.35 * P.payloadMax / payloadNodes_.size();
+        for (int n : payloadNodes_) body_.nodes[static_cast<std::size_t>(n)].mass += each;
+    }
     for (std::size_t i = 0; i < st.size(); ++i) {
         auto& s = st[i];
         structBeam(s[0], s[1], fFrame, 0.05, 0.3);   // bottom cross
@@ -212,6 +255,7 @@ void Vehicle::build() {
             panels_.push_back({s[1], t[1], t[0], s[0]});
         }
     }
+    for (std::size_t i = 0; i < buildMass.size(); ++i) body_.setNodeMass(static_cast<int>(i), buildMass[i]);
     panels_.push_back({st.back()[0], st.back()[1], st.back()[3], st.back()[2]});  // front face
     panels_.push_back({st.front()[1], st.front()[0], st.front()[2], st.front()[3]});  // rear face
 
@@ -221,7 +265,13 @@ void Vehicle::build() {
         // Group axles in front of / behind CG and use lever rule on the group centroids.
         double xf = 0, xr = 0; int nf = 0, nr = 0;
         for (auto& a : P.axles) { if (a.x >= P.cgX) { xf += a.x; ++nf; } else { xr += a.x; ++nr; } }
-        if (nf && nr) {
+        if (P.towed()) {
+            // semi-trailer: the kingpin carries the front share, the axle group the rest
+            double xg = 0; for (auto& a : P.axles) xg += a.x; xg /= std::max<std::size_t>(1, P.axles.size());
+            double kx = P.coupling.kingpinX;
+            double axleShare = kx > xg ? clamp((kx - P.cgX) / (kx - xg), 0.2, 1.0) : 1.0;
+            for (auto& l : axleLoad) l = sprung * axleShare / P.axles.size();
+        } else if (nf && nr) {
             xf /= nf; xr /= nr;
             double frontShare = (P.cgX - xr) / (xf - xr);
             for (std::size_t i = 0; i < P.axles.size(); ++i)
@@ -237,10 +287,17 @@ void Vehicle::build() {
         double xf = -1e9, xr = 1e9;
         for (auto& a : P.axles) { xf = std::max(xf, a.x); xr = std::min(xr, a.x); }
         double fShare = xf > xr ? clamp((xp - xr) / (xf - xr), 0.0, 1.0) : 0.5;
+        if (P.towed()) {
+            double kx = P.coupling.kingpinX;
+            double share = kx > xr ? clamp((kx - xp) / (kx - 0.5 * (xf + xr)), 0.2, 1.0) : 1.0;
+            for (std::size_t i = 0; i < P.axles.size(); ++i) payloadShare[i] = P.payloadMax * share / P.axles.size();
+            xf = xr = 0;   // skip the two-group split below
+        }
         int nf = 0, nr = 0;
         for (auto& a : P.axles) { if (a.x > 0.5 * (xf + xr)) ++nf; else ++nr; }
-        for (std::size_t i = 0; i < P.axles.size(); ++i)
-            payloadShare[i] = P.payloadMax * (P.axles[i].x > 0.5 * (xf + xr) ? fShare / std::max(1, nf) : (1 - fShare) / std::max(1, nr));
+        if (!P.towed())
+            for (std::size_t i = 0; i < P.axles.size(); ++i)
+                payloadShare[i] = P.payloadMax * (P.axles[i].x > 0.5 * (xf + xr) ? fShare / std::max(1, nf) : (1 - fShare) / std::max(1, nr));
     }
 
     // ---- suspension + wheels
@@ -286,6 +343,25 @@ void Vehicle::build() {
             if (w.tyre.nominalLoad <= 0) w.tyre.nominalLoad = (cornerSprung + A.unsprungMass) * kGravity;
             wheels_.push_back(w);
         }
+    }
+    // ---- coupling hardware: fifth wheel (tractor), kingpin and landing legs (semi-trailer)
+    const auto& C = P.coupling;
+    if (C.fifthWheel) {
+        fifthNode_ = body_.addNode({C.fifthWheelX, 0, C.fifthWheelHeight}, C.fifthWheelMass, "fifth_wheel");
+        body_.nodes[static_cast<std::size_t>(fifthNode_)].groundCollision = false;
+        connectNearest(fifthNode_, 8, 90);
+    }
+    if (C.kingpin) {
+        kingpinNode_ = body_.addNode({C.kingpinX, 0, C.kingpinHeight}, C.kingpinMass, "kingpin");
+        body_.nodes[static_cast<std::size_t>(kingpinNode_)].groundCollision = false;
+        connectNearest(kingpinNode_, 8, 90);
+        for (double sy : {1.0, -1.0}) {
+            int n = body_.addNode({C.legsX, sy * C.legsTrack / 2, zb}, C.legsMass, sy > 0 ? "leg_L" : "leg_R");
+            body_.nodes[static_cast<std::size_t>(n)].groundCollision = false;
+            connectNearest(n, 6, 90);
+            legNodes_.push_back(n);
+        }
+        legDown_ = zb + legStandOffset_;
     }
     baseMass_.clear(); for (auto& n : body_.nodes) baseMass_.push_back(n.mass);
     buildOrigin_ = {};
@@ -353,6 +429,18 @@ void Vehicle::updateFrame() {
 
 void Vehicle::applyRemoteState(const std::vector<Vec3>& nodePositions, const std::vector<std::array<double, 3>>& wheels,
                                const VehicleTelemetry& tel, const DriverInputs& in) {
+    if (trailer_) {
+        // a combination arrives as tractor nodes/wheels followed by the trailer's
+        std::size_t nn = body_.nodes.size(), nw = wheels_.size();
+        if (nodePositions.size() > nn) {
+            std::vector<Vec3> tn(nodePositions.begin() + static_cast<std::ptrdiff_t>(nn), nodePositions.end());
+            std::vector<std::array<double, 3>> tw;
+            if (wheels.size() > nw) tw.assign(wheels.begin() + static_cast<std::ptrdiff_t>(nw), wheels.end());
+            VehicleTelemetry tt = trailer_->tel_;
+            trailer_->applyRemoteState(tn, tw, tt, DriverInputs{});
+            trailer_->tel_.yaw = std::atan2(trailer_->frame_.c0.y, trailer_->frame_.c0.x);
+        }
+    }
     for (std::size_t i = 0; i < nodePositions.size() && i < body_.nodes.size(); ++i) {
         body_.nodes[i].vel = (nodePositions[i] - body_.nodes[i].pos) * 100.0;
         body_.nodes[i].pos = nodePositions[i];
@@ -363,6 +451,7 @@ void Vehicle::applyRemoteState(const std::vector<Vec3>& nodePositions, const std
     tel_ = tel;
     in_ = in;
     updateFrame();
+    if (trailer_) hitch_.articulation = wrapAngle(std::atan2(frame_.c0.y, frame_.c0.x) - std::atan2(trailer_->frame_.c0.y, trailer_->frame_.c0.x));
 }
 
 Vec3 Vehicle::bodyToWorld(const Vec3& b) const {
@@ -398,6 +487,7 @@ void Vehicle::applyCouple(const Vec3& M) {
 // ---------------------------------------------------------------- control (100 Hz)
 
 void Vehicle::controlUpdate(double dt, const DriverInputs& in, double time) {
+    if (prof_.towed()) { towedControl(dt, time); return; }
     in_ = in;
     const auto& S = prof_.steering;
     // Steering: absolute wheel angle clamped to the vehicle's lock, rate-limited by the rack/assist.
@@ -474,11 +564,51 @@ void Vehicle::controlUpdate(double dt, const DriverInputs& in, double time) {
     if (std::fabs(in.steeringWheelDeg) > lock) swTorque -= sign(in.steeringWheelDeg) * 25.0 * std::min(1.0, (std::fabs(in.steeringWheelDeg) - lock) / 10.0);
     ffbSmoothed_ = ffbSmoothed_ * 0.6 + swTorque * 0.4;
     tel_.ffbTorqueNm = ffbSmoothed_;
+
+    if (trailer_) {
+        // Landing legs wind towards their target; the trailer's brakes follow the tractor's air
+        // system through the lines: service brakes with the pedal, spring brakes when the lines are
+        // off, the trailer park valve is applied or the tractor's air is low.
+        HitchState& h = hitch_;
+        double step = dt / std::max(0.5, trailer_->prof_.coupling.legsTime);
+        h.legs += clamp(h.legsTarget - h.legs, -step, step);
+        const auto& tps = pt_.state();
+        bool lines = h.linesConnected && h.coupled;
+        bool spring = !lines || h.trailerBrake || tps.springBrakesApplied;
+        trailer_->setTowedBrakes(lines ? tps.brakePressure : 0.0, spring);
+        trailer_->towedControl(dt, time);
+    }
+}
+
+void Vehicle::towedControl(double dt, double time) {
+    in_ = DriverInputs{};
+    auto& st = pt_.state();
+    st.brakePressure = towService_;
+    st.springBrakesApplied = towSpring_;
+    Vec3 v = body_.averageVelocity();
+    double fwd = v.dot(frame_.c0);
+    tel_.time = time; tel_.position = pos_; tel_.velocity = v;
+    tel_.speed = v.length(); tel_.speedKph = tel_.speed * 3.6; tel_.forwardSpeed = fwd;
+    if (havePrev_) {
+        Vec3 ab = frame_.transposeMul((v - prevVel_) / dt + Vec3{0, 0, kGravity});
+        tel_.accelBody = tel_.accelBody * 0.7 + ab * 0.3;
+    }
+    prevVel_ = v; prevFrame_ = frame_; havePrev_ = true;
+    tel_.yaw = std::atan2(frame_.c0.y, frame_.c0.x);
+    tel_.pitch = std::asin(clamp(frame_.c0.z, -1.0, 1.0));
+    tel_.roll = std::atan2(frame_.c1.z, frame_.c2.z);
 }
 
 // ---------------------------------------------------------------- physics (2 kHz)
 
 void Vehicle::physicsStep(double dt, const Terrain& t) {
+    physicsForces(dt, t);
+    if (trailer_) { trailer_->physicsForces(dt, t); hitchForces(dt, t); }
+    body_.integrate(dt);
+    if (trailer_) trailer_->body_.integrate(dt);
+}
+
+void Vehicle::physicsForces(double dt, const Terrain& t) {
     updateFrame();
     body_.clearForces();
     body_.accumulateGravity();
@@ -530,7 +660,8 @@ void Vehicle::physicsStep(double dt, const Terrain& t) {
         w.compression = sb.originalRest - d.length();
     }
     double driveTotal = 0;
-    if (nDriven > 0) driveTotal = pt_.physicsStep(dt, drivenOmega / nDriven, drivenLoad, drivenInertia);
+    if (prof_.towed()) legForces(t);
+    else if (nDriven > 0) driveTotal = pt_.physicsStep(dt, drivenOmega / nDriven, drivenLoad, drivenInertia);
     else pt_.physicsStep(dt, 0, 0, 0);
 
     // Wheel spin integration with brake stiction.
@@ -543,7 +674,7 @@ void Vehicle::physicsStep(double dt, const Terrain& t) {
         w.driveTorque = w.driven && nDriven ? driveTotal / nDriven : 0;
         double pressure = ps.brakePressure * (w.absRelease ? 0.55 : 1.0);
         double tb = pressure * w.brakeMax;
-        if (std::fabs(prof_.axles[static_cast<std::size_t>(w.axle)].x - rearX) < 0.8) tb += hbIn * prof_.brakes.handbrakeTorque;
+        if (prof_.towed() || std::fabs(prof_.axles[static_cast<std::size_t>(w.axle)].x - rearX) < 0.8) tb += hbIn * prof_.brakes.handbrakeTorque;
         if (parkLock && w.driven) tb += 20000;
         w.brakeTorque = tb;
         double tNet = w.driveTorque + tTyre;
@@ -557,8 +688,6 @@ void Vehicle::physicsStep(double dt, const Terrain& t) {
         }
         w.spinAngle = std::fmod(w.spinAngle + w.omega * dt, 2 * kPi);
     }
-
-    body_.integrate(dt);
 }
 
 std::uint64_t Vehicle::stateHash() const {
@@ -568,7 +697,213 @@ std::uint64_t Vehicle::stateHash() const {
     for (auto& n : body_.nodes) { mix(n.pos.x); mix(n.pos.y); mix(n.pos.z); mix(n.vel.x); mix(n.vel.y); mix(n.vel.z); }
     for (auto& w : wheels_) mix(w.omega);
     mix(pt_.state().engineOmega);
+    if (trailer_) {
+        std::uint64_t th = trailer_->stateHash(); double td; std::memcpy(&td, &th, 8); mix(td);
+        mix(hitch_.coupled ? 1.0 : 0.0); mix(hitch_.legs); mix(hitch_.linesConnected ? 1.0 : 0.0); mix(hitch_.trailerBrake ? 1.0 : 0.0);
+    }
     return h;
+}
+
+
+// ---------------------------------------------------------------- articulation
+
+void Vehicle::applyYawCouple(double mz) {
+    Vec3 d = groupAvg(body_, frontGroup_) - groupAvg(body_, rearGroup_);
+    double d2 = d.length2();
+    if (d2 < 1e-6) return;
+    Vec3 f = (frame_.c2 * mz).cross(d) / d2;
+    for (int i : frontGroup_) body_.nodes[static_cast<std::size_t>(i)].force += f / static_cast<double>(frontGroup_.size());
+    for (int i : rearGroup_) body_.nodes[static_cast<std::size_t>(i)].force -= f / static_cast<double>(rearGroup_.size());
+}
+
+Vec3 Vehicle::fifthWheelWorld() const {
+    if (fifthNode_ >= 0) return body_.nodes[static_cast<std::size_t>(fifthNode_)].pos;
+    return bodyToWorld({prof_.coupling.fifthWheelX, 0, prof_.coupling.fifthWheelHeight});
+}
+
+Vec3 Vehicle::kingpinWorld() const {
+    if (kingpinNode_ >= 0) return body_.nodes[static_cast<std::size_t>(kingpinNode_)].pos;
+    return bodyToWorld({prof_.coupling.kingpinX, 0, prof_.coupling.kingpinHeight});
+}
+
+void Vehicle::legForces(const Terrain& t) {
+    // Landing legs: a foot below each leg node, extended (legs = 1) or wound up by `raise`.
+    double ext = legDown_ - (1.0 - hitch_.legs) * prof_.coupling.legsRaise;
+    for (int li : legNodes_) {
+        Node& n = body_.nodes[static_cast<std::size_t>(li)];
+        Vec3 foot = n.pos - frame_.c2 * ext;
+        double gz = t.height(foot.x, foot.y);
+        double pen = gz - foot.z;
+        if (pen <= 0) continue;
+        double fz = std::max(0.0, 1.5e6 * pen - 3.0e4 * n.vel.z);
+        Vec3 vt{n.vel.x, n.vel.y, 0};
+        double sp = vt.length();
+        Vec3 ft;
+        if (sp > 1e-6) ft = vt * (-std::min(0.7 * fz, 6.0e4 * sp) / sp);
+        n.force += Vec3{0, 0, fz} + ft;
+    }
+}
+
+void Vehicle::hitchForces(double dt, const Terrain& t) {
+    Vehicle& tr = *trailer_;
+    HitchState& h = hitch_;
+    const CouplingSpec& C = tr.prof_.coupling;
+    tr.hitch_.legs = h.legs;
+    if (fifthNode_ < 0 || tr.kingpinNode_ < 0) return;
+    Node& a = body_.nodes[static_cast<std::size_t>(fifthNode_)];
+    Node& b = tr.body_.nodes[static_cast<std::size_t>(tr.kingpinNode_)];
+    Vec3 rel = frame_.transposeMul(b.pos - a.pos);
+    h.kingpinLong = rel.x; h.kingpinLat = rel.y; h.kingpinDz = rel.z;
+    double art = wrapAngle(std::atan2(frame_.c0.y, frame_.c0.x) - std::atan2(tr.frame_.c0.y, tr.frame_.c0.x));
+    h.articulationRate = haveArtic_ ? h.articulationRate * 0.98 + 0.02 * wrapAngle(art - prevArtic_) / dt : 0.0;
+    prevArtic_ = art; haveArtic_ = true;
+    h.articulation = art;
+    double jk = deg2rad(std::min(C.jackknifeDeg, prof_.coupling.jackknifeDeg > 0 ? prof_.coupling.jackknifeDeg : C.jackknifeDeg));
+    if (h.coupled && !jackknifeActive_ && std::fabs(art) > jk) {
+        jackknifeActive_ = true;
+        char buf[64]; std::snprintf(buf, sizeof buf, "articulation %.0f deg", rad2deg(std::fabs(art)));
+        hitchEvents_.push_back({"jackknife", buf});
+    } else if (jackknifeActive_ && std::fabs(art) < jk - deg2rad(10)) jackknifeActive_ = false;
+
+    h.forceLong = 0; h.forceVert = 0; h.onPlate = false;
+    if (!h.coupled) {
+        // Uncoupled: the fifth-wheel plate supports the trailer's skid plate when it is underneath
+        // (the trailer rides up the plate if it stands slightly low), and the jaws lock when the
+        // kingpin reaches them inside the throat.
+        Vec3 relT = tr.frame_.transposeMul(a.pos - b.pos);   // fifth wheel in trailer frame, from the kingpin
+        double front = tr.prof_.length / 2 - C.kingpinX;
+        bool under = relT.x > -1.6 && relT.x < front + 0.1 && std::fabs(relT.y) < 0.9;
+        if (under && relT.z > 0) {
+            if (relT.z > C.lowHitchTol && !strikeReported_ && relT.x > front - 0.6) {
+                strikeReported_ = true;
+                hitchEvents_.push_back({"coupling_strike", "fifth wheel struck the trailer front (trailer too low)"});
+            }
+            Vec3 zt = tr.frame_.c2;
+            double closing = (a.vel - b.vel).dot(zt);
+            double f = clamp(5.0e6 * relT.z + 2.0e4 * closing, 0.0, 3.0e5);
+            b.force += zt * f; a.force -= zt * f;
+            h.onPlate = f > 0; h.forceVert = f;
+        }
+        if (releaseLatch_ && (rel.x < -0.6 || rel.x > 1.0 || std::fabs(rel.y) > 0.5)) releaseLatch_ = false;
+        if (!releaseLatch_ && std::fabs(rel.y) < C.captureLateral && rel.x > -0.03 && rel.x < 0.3) {
+            if (rel.z > C.highHitchTol) {
+                if (!highHitchReported_) {
+                    highHitchReported_ = true;
+                    char buf[96]; std::snprintf(buf, sizeof buf, "kingpin %.2f m above the fifth wheel: passed over the jaws", rel.z);
+                    hitchEvents_.push_back({"high_hitch", buf});
+                }
+            } else if (rel.z > -C.lowHitchTol) {
+                h.coupled = true; h.engage = 0; h.dropped = false;
+                char buf[96]; std::snprintf(buf, sizeof buf, "jaws locked (lateral %.2f m, height %.2f m)", rel.y, rel.z);
+                hitchEvents_.push_back({"coupled", buf});
+            }
+        }
+        if (rel.x < -1.5 || rel.x > 2.0) { highHitchReported_ = false; strikeReported_ = false; }
+        // trailer front on the ground: wound-up legs with nothing underneath
+        if (!h.dropped && !h.onPlate) {
+            double above = b.pos.z - t.height(b.pos.x, b.pos.y);
+            if (above < 0.55 * C.kingpinHeight) {
+                h.dropped = true;
+                hitchEvents_.push_back({"trailer_dropped", "trailer front fell: landing legs not lowered"});
+            }
+        }
+    } else {
+        h.engage = std::min(1.0, h.engage + dt / 0.4);
+        Vec3 d = b.pos - a.pos, dv = b.vel - a.vel;
+        Vec3 F = (d * 4.0e7 + dv * 5.0e4) * h.engage;
+        double cap = 6.0e5 * h.engage + 1.0;
+        if (h.engage < 1.0 && F.length() > cap) F = F * (cap / F.length());
+        a.force += F; b.force -= F;
+        h.forceLong = (F * -1.0).dot(frame_.c0);   // tension on the trailer along the tractor heading
+        h.forceVert = -F.z;
+        // The fifth-wheel plate resists relative roll; pitch about the plate trunnions is free.
+        double rollA = std::atan2(frame_.c1.z, frame_.c2.z), rollB = std::atan2(tr.frame_.c1.z, tr.frame_.c2.z);
+        double rr = wrapAngle(rollB - rollA);
+        double rate = (rr - prevRelRoll_) / dt; prevRelRoll_ = rr;
+        double M = (3.0e6 * rr + 1.5e5 * rate) * h.engage;
+        applyCouple(frame_.c0 * M);
+        tr.applyCouple(tr.frame_.c0 * (-M));
+        // Mechanical stop: the trailer front corner meets the cab.
+        double lim = deg2rad(std::min(C.maxArticulationDeg, prof_.coupling.maxArticulationDeg));
+        if (std::fabs(art) > lim) {
+            double ex = std::fabs(art) - lim;
+            double mz = sign(art) * 8.0e6 * ex + 4.0e5 * h.articulationRate;
+            applyYawCouple(-mz);
+            tr.applyYawCouple(mz);
+        }
+    }
+}
+
+void Vehicle::attachTrailer(const VehicleProfile& tp, const Terrain& t, bool coupled, double x, double y, double heading, double kpH) {
+    trailer_ = std::make_unique<Vehicle>(tp);
+    hitch_ = HitchState{};
+    haveArtic_ = false; highHitchReported_ = strikeReported_ = jackknifeActive_ = false; releaseLatch_ = false;
+    const CouplingSpec& C = tp.coupling;
+    if (coupled && fifthNode_ >= 0) {
+        Vec3 fw = fifthWheelWorld();
+        heading = std::atan2(frame_.c0.y, frame_.c0.x);
+        x = fw.x - std::cos(heading) * C.kingpinX;
+        y = fw.y - std::sin(heading) * C.kingpinX;
+        kpH = fw.z - t.height(fw.x, fw.y) - 0.01;
+    }
+    if (kpH <= 0) kpH = C.kingpinHeight;
+    // Extend the legs so the kingpin stands at kpH (the rear rests on the axle group).
+    double xg = trailer_->axleGroupX();
+    double lever = std::fabs(C.kingpinX - xg) > 0.5 ? (C.legsX - xg) / (C.kingpinX - xg) : 1.0;
+    trailer_->legStandOffset_ = (kpH - C.kingpinHeight) * lever;
+    trailer_->hitch_.legs = 1.0;
+    trailer_->setTowedBrakes(0, true);
+    trailer_->spawn(t, x, y, heading);
+    trailer_->standingFrontZ_ = kpH;
+    hitch_.legs = hitch_.legsTarget = 1.0;
+    hitch_.trailerBrake = true;
+    if (coupled) {
+        hitch_.coupled = true; hitch_.engage = 0;
+        hitch_.linesConnected = true; hitch_.trailerBrake = false;
+        hitch_.legs = hitch_.legsTarget = 0.0;
+        trailer_->hitch_.legs = 0.0;
+        DriverInputs hold; hold.brake = 1; hold.handbrake = 1;
+        for (int i = 0; i < 2400; ++i) {
+            if (i % 20 == 0) controlUpdate(0.01, hold, 0);
+            physicsStep(0.0005, t);
+        }
+        body_.zeroVelocities(); trailer_->body_.zeroVelocities();
+        for (auto& w : wheels_) { w.omega = 0; w.ts = TyreState{}; }
+        for (auto& w : trailer_->wheels_) { w.omega = 0; w.ts = TyreState{}; }
+        pt_.reset();
+        havePrev_ = false; trailer_->havePrev_ = false;
+        hitch_.engage = 1.0;
+    }
+    trailer_->updateFrame();
+    haveArtic_ = false;
+}
+
+bool Vehicle::trailerCommand(const std::string& action, std::string* reason) {
+    auto fail = [&](const char* r) { if (reason) *reason = r; return false; };
+    if (!trailer_) return fail("no trailer");
+    HitchState& h = hitch_;
+    if (action == "release") {
+        if (!h.coupled) return fail("not coupled");
+        if (tel_.speed > 0.3) return fail("vehicle moving: stop before pulling the release handle");
+        h.coupled = false; h.engage = 0;
+        releaseLatch_ = true;   // lines stay as they are (assessed)
+        char buf[128]; std::snprintf(buf, sizeof buf, "release handle pulled (legs %s, trailer brake %s, lines %s)",
+                                     h.legs > 0.99 ? "down" : (h.legs < 0.01 ? "up" : "part-way"), h.trailerBrake ? "on" : "off",
+                                     h.linesConnected ? "connected" : "disconnected");
+        hitchEvents_.push_back({"uncoupled", buf});
+        return true;
+    }
+    if (action == "legs_up") { h.legsTarget = 0; return true; }
+    if (action == "legs_down") { h.legsTarget = 1; return true; }
+    if (action == "lines_connect") {
+        Vec3 d = trailer_->kingpinWorld() - fifthWheelWorld();
+        if (!h.coupled && d.length() > 1.5) return fail("trailer out of reach of the lines");
+        h.linesConnected = true; return true;
+    }
+    if (action == "lines_disconnect") { h.linesConnected = false; return true; }
+    if (action == "brake_on") { h.trailerBrake = true; return true; }
+    if (action == "brake_off") { h.trailerBrake = false; return true; }
+    return fail("unknown trailer action");
 }
 
 }  // namespace ids

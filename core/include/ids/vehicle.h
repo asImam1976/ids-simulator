@@ -2,6 +2,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 #include "ids/input.h"
@@ -35,6 +36,24 @@ struct SteeringSpec {
     double rateDegPerSec = 720;   // steering wheel rate limit of the rack/assist
 };
 
+// Articulation (docs/ARTICULATED.md). A tractor unit carries a fifth wheel; a semi-trailer carries
+// a kingpin and landing legs. Positions are body coordinates (x from the body centre, forward +;
+// heights from the ground at the build ride height).
+struct CouplingSpec {
+    bool fifthWheel = false;           // tractor: has a fifth wheel coupling
+    double fifthWheelX = 0, fifthWheelHeight = 1.2, fifthWheelMass = 150;
+    bool kingpin = false;              // semi-trailer: has a kingpin (and is towed)
+    double kingpinX = 0, kingpinHeight = 1.2, kingpinMass = 150;
+    double legsX = 0, legsTrack = 1.9, legsMass = 60;
+    double legsRaise = 0.3;            // landing legs lift this far off the ground when wound up [m]
+    double legsTime = 3.0;             // seconds to wind the legs fully up or down
+    double maxArticulationDeg = 85;    // mechanical stop: trailer front corner meets the cab
+    double jackknifeDeg = 75;          // articulation reported as a jack-knife
+    double captureLateral = 0.2;       // fifth-wheel throat: kingpin guided into the jaws within this [m]
+    double highHitchTol = 0.06;        // kingpin this far above the plate passes over the jaws [m]
+    double lowHitchTol = 0.15;         // trailer this far below the plate: plate strikes the trailer front [m]
+};
+
 struct VehicleProfile {
     std::string id, name, category, validationStatus, notes;
     double length = 5.0, width = 1.85, height = 1.8, frameHeight = 0.5;
@@ -53,6 +72,8 @@ struct VehicleProfile {
     double turningCircleRef = 0;       // kerb-to-kerb (outer tyre path) diameter from fleet data [m] (0 = unknown)
     double wallToWallRef = 0;          // wall-to-wall (outer body clearance) diameter from fleet data [m] (0 = unknown)
     double brakingRef100to0 = 0;       // reference stopping distance [m] from 50 km/h (0 = unknown)
+    CouplingSpec coupling;
+    bool towed() const { return coupling.kingpin; }
     Json raw;
 
     static VehicleProfile fromJson(const Json& j);
@@ -85,6 +106,23 @@ struct Faults {
     bool absFailure = false;
     bool engineStall = false;      // forces the engine off once
     bool oilPressureWarning = false, overheatWarning = false;
+};
+
+// State of the fifth-wheel coupling between a tractor and its semi-trailer.
+struct HitchState {
+    bool coupled = false;              // jaws locked on the kingpin
+    double legs = 1.0;                 // landing legs: 1 fully down, 0 fully up
+    double legsTarget = 1.0;
+    bool linesConnected = false;       // air (emergency/service) and electrical lines
+    bool trailerBrake = true;          // trailer parking brake valve applied
+    double articulation = 0;           // tractor yaw - trailer yaw [rad], + = tractor turned left of the trailer
+    double articulationRate = 0;       // [rad/s]
+    double kingpinLong = 0, kingpinLat = 0, kingpinDz = 0;   // kingpin relative to the fifth wheel (tractor frame) [m]
+    double forceLong = 0;              // hitch force on the trailer along the tractor heading [N] (+ = pulling)
+    double forceVert = 0;              // vertical load carried by the fifth wheel [N]
+    double engage = 0;                 // 0..1 stiffness blend just after the jaws lock
+    bool dropped = false;              // trailer front fell to the ground
+    bool onPlate = false;              // uncoupled trailer resting on the fifth wheel plate
 };
 
 struct VehicleTelemetry {
@@ -128,6 +166,25 @@ public:
     const std::vector<int>& chassisNodes() const { return chassis_; }
     double frontAxleX() const;
     double rearAxleX() const;
+    double axleGroupX() const;          // mean x of the non-steered axles (trailer: its axle group centre)
+
+    // ---- articulation (tractor side owns the trailer; a trailer is a towed Vehicle with no driver)
+    // Builds the trailer and stands it on its landing legs at world (x, y, heading). With `coupled`
+    // the trailer is placed on the fifth wheel, the jaws lock and the legs are wound up.
+    void attachTrailer(const VehicleProfile& trailer, const Terrain& t, bool coupled, double x, double y, double headingRad,
+                       double kingpinHeight = -1);
+    Vehicle* trailer() { return trailer_.get(); }
+    const Vehicle* trailer() const { return trailer_.get(); }
+    HitchState& hitch() { return hitch_; }
+    const HitchState& hitch() const { return hitch_; }
+    // Driver/instructor actions on the coupling. Each returns false with a reason when refused.
+    bool trailerCommand(const std::string& action, std::string* reason = nullptr);
+    Vec3 fifthWheelWorld() const;
+    Vec3 kingpinWorld() const;          // trailer only
+    // Events since the last call: {"coupled"|"uncoupled"|"high_hitch"|"coupling_strike"|"trailer_dropped"|"jackknife", detail}
+    std::vector<std::pair<std::string, std::string>> drainHitchEvents() { auto e = std::move(hitchEvents_); hitchEvents_.clear(); return e; }
+    // Towed vehicles: brake demand comes from the tractor's air system.
+    void setTowedBrakes(double servicePressure, bool springBrakes) { towService_ = servicePressure; towSpring_ = springBrakes; }
     std::uint64_t stateHash() const;
     // Driver-station display of a vehicle simulated on a host (shared sessions, station_net.h):
     // node positions, wheel angles and telemetry come from the network and nothing is simulated
@@ -138,6 +195,23 @@ public:
 private:
     void updateFrame();
     void applyCouple(const Vec3& momentWorld);
+    void applyYawCouple(double mz);
+    void physicsForces(double dt, const Terrain& t);
+    void legForces(const Terrain& t);
+    void hitchForces(double dt, const Terrain& t);
+    void towedControl(double dt, double time);
+    std::unique_ptr<Vehicle> trailer_;
+    HitchState hitch_;
+    int fifthNode_ = -1, kingpinNode_ = -1;
+    std::vector<int> legNodes_;
+    double legDown_ = 1.0;             // foot extension below the leg node when fully down [m]
+    double legStandOffset_ = 0;        // extra leg extension so the kingpin stands at the wanted height [m]
+    double towService_ = 0; bool towSpring_ = true;
+    double prevRelRoll_ = 0, prevArtic_ = 0; bool haveArtic_ = false;
+    bool releaseLatch_ = false;        // release handle pulled: jaws stay open until the kingpin leaves them
+    bool highHitchReported_ = false, strikeReported_ = false, jackknifeActive_ = false;
+    double standingFrontZ_ = 0;
+    std::vector<std::pair<std::string, std::string>> hitchEvents_;
     VehicleProfile prof_;
     SoftBody body_;
     std::vector<Wheel> wheels_;

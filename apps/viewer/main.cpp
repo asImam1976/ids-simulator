@@ -410,6 +410,7 @@ int main(int argc, char** argv) {
     const bool sharedLocal = !joined && (s.slots() > 1 || s.traffic.enabled());
     auto ownAuto = [&]() {
         if (sharedLocal) { bool u = false; double cap = s.traffic.advisorySpeed(s.world, own, driver.plan().path, driver.targetIndex(), &u); driver.setSpeedCap(cap, u); }
+        for (auto& c : driver.takeCommands()) s.command(own > 0 ? "@" + std::to_string(own) + " " + c : c);   // trailer controls
         DriverInputs r = driver.update(*s.world.vehicles[static_cast<std::size_t>(own)], World::kControlDt);
         if (driver.done() && leg + 1 < legs.size()) driver.setPlan(legs[++leg]);
         return r;
@@ -424,6 +425,7 @@ int main(int argc, char** argv) {
             if (otherLegs[ui].empty() || s.assessorOf(i).finished()) { ins[ui].handbrake = 1; ins[ui].ignition = false; continue; }
             bool u = false; double cap = s.traffic.advisorySpeed(s.world, i, others[ui].plan().path, others[ui].targetIndex(), &u);
             others[ui].setSpeedCap(cap, u);
+            for (auto& c : others[ui].takeCommands()) s.command(i > 0 ? "@" + std::to_string(i) + " " + c : c);
             ins[ui] = others[ui].update(*s.world.vehicles[ui], World::kControlDt);
             if (others[ui].done() && otherLeg[ui] + 1 < otherLegs[ui].size()) others[ui].setPlan(otherLegs[ui][++otherLeg[ui]]);
         }
@@ -483,6 +485,19 @@ int main(int argc, char** argv) {
         if (IsKeyPressed(KEY_F3) && !joined) s.command(s.paused ? "resume" : "pause");   // a joined station leaves that to the instructor
         if (IsKeyPressed(KEY_F4) && !joined) { s.command("reset"); kb = DriverInputs{}; if (autoDrive) loadLegs(); loadOthers(); }
         if (IsKeyPressed(KEY_F9)) mirrorsOn = !mirrorsOn;
+        // semi-trailer controls: T landing legs, Y air/electrical lines, U trailer parking brake, O fifth-wheel release
+        if (const Vehicle& me = *s.world.vehicles[static_cast<std::size_t>(own)]; me.trailer()) {
+            const auto& h = me.hitch();
+            std::string tc;
+            if (IsKeyPressed(KEY_T)) tc = h.legsTarget > 0.5 ? "trailer legs up" : "trailer legs down";
+            if (IsKeyPressed(KEY_Y)) tc = h.linesConnected ? "trailer lines disconnect" : "trailer lines connect";
+            if (IsKeyPressed(KEY_U)) tc = h.trailerBrake ? "trailer brake off" : "trailer brake on";
+            if (IsKeyPressed(KEY_O)) tc = "trailer release";
+            if (!tc.empty()) {
+                if (joined) client.request(tc, 0.3);
+                else s.command(own > 0 ? "@" + std::to_string(own) + " " + tc : tc);
+            }
+        }
         if (IsKeyPressed(KEY_F10)) { autoDrive = !autoDrive; if (autoDrive) loadLegs(); }
 
         // ---- compose inputs
@@ -555,7 +570,7 @@ int main(int argc, char** argv) {
             Vec3 dir = F * Vec3{std::cos(y), std::sin(y), -0.06};
             cam.position = V(eye); cam.target = V(eye + dir * 10); cam.up = V(F.c2); cam.fovy = 65;
         } else if (camMode == 1) {
-            double L = veh.profile().length;
+            double L = veh.profile().length + (veh.trailer() ? veh.trailer()->profile().length * 0.8 : 0.0);
             Vec3 back = F * Vec3{-(L * 0.9 + 5), 0, 0}; back.z = 0;
             cam.position = V(vp + back + Vec3{0, 0, veh.profile().height + 2.0});
             cam.target = V(vp + Vec3{0, 0, veh.profile().height * 0.6});
@@ -634,8 +649,8 @@ int main(int argc, char** argv) {
         if (automatic) std::snprintf(buf, sizeof buf, "%c%s", ps.autoMode, ps.autoMode == 'D' ? std::to_string(ps.gear).c_str() : "");
         else std::snprintf(buf, sizeof buf, "%s", ps.gear < 0 ? "R" : (ps.gear == 0 ? "N" : std::to_string(ps.gear).c_str()));
         DrawText(buf, 290, dy + 18, 64, GOLD);
-        int lx = 400;
-        auto lamp = [&](const char* label, bool on, Color c) { int lw = MeasureText(label, 16) + 14; DrawRectangle(lx, dy + 20, lw, 26, on ? c : Fade(DARKGRAY, 0.6f)); DrawText(label, lx + 7, dy + 25, 16, on ? BLACK : GRAY); lx += lw + 6; };
+        int lx = 400, lrow = dy + 20;
+        auto lamp = [&](const char* label, bool on, Color c) { int lw = MeasureText(label, 16) + 14; DrawRectangle(lx, lrow, lw, 26, on ? c : Fade(DARKGRAY, 0.6f)); DrawText(label, lx + 7, lrow + 5, 16, on ? BLACK : GRAY); lx += lw + 6; };
         lamp("IGNITION", ps.ignition, YELLOW);
         lamp("ENGINE", ps.running, GREEN);
         lamp("HANDBRAKE", in.handbrake > 0.5 || ps.springBrakesApplied, RED);
@@ -646,12 +661,23 @@ int main(int argc, char** argv) {
         lamp("OIL", veh.faults().oilPressureWarning, RED);
         lamp("TEMP", veh.faults().overheatWarning, RED);
         if (veh.profile().brakes.airBrakes) lamp("LOW AIR", ps.lowAirWarning, RED);
+        if (veh.trailer()) {   // semi-trailer lamps on a strip above the dashboard
+            const auto& h = veh.hitch();
+            lx = 400; lrow = dy - 32;
+            DrawRectangle(lx - 6, lrow - 3, 560, 32, Fade(BLACK, 0.55f));
+            lamp("COUPLED", h.coupled, GREEN);
+            lamp(h.legs > 0.98 ? "LEGS DOWN" : (h.legs < 0.02 ? "LEGS UP" : "LEGS ..."), h.legs > 0.02, ORANGE);
+            lamp("LINES", h.linesConnected, GREEN);
+            lamp("TRL BRAKE", h.trailerBrake, RED);
+            std::snprintf(buf, sizeof buf, "articulation %+4.0f deg", rad2deg(h.articulation));
+            DrawText(buf, lx + 4, lrow + 5, 16, std::fabs(rad2deg(h.articulation)) > 45 ? ORANGE : LIGHTGRAY);
+        }
         std::snprintf(buf, sizeof buf, "steer %+5.0f deg  thr %3.0f%%  brk %3.0f%%  clutch %3.0f%%  FFB %+5.1f Nm%s%s",
                       tel.steeringWheelDeg, in.throttle * 100, in.brake * 100, in.clutch * 100, tel.ffbTorqueNm,
                       veh.profile().brakes.airBrakes ? "" : "", ownFault ? "   INPUT DEVICE LOST - CONTROLLED STOP" : "");
         DrawText(buf, 400, dy + 60, 18, ownFault ? RED : LIGHTGRAY);
         if (veh.profile().brakes.airBrakes) { std::snprintf(buf, sizeof buf, "air %.1f bar", ps.airPressureBar); DrawText(buf, 400, dy + 88, 18, LIGHTGRAY); }
-        std::snprintf(buf, sizeof buf, "payload %.0f kg   surface %s%s", joined ? client.payloadKg(own) : veh.payload(), surfaceName(veh.wheels()[0].surface), s.world.terrain.globalWet() ? " (wet)" : "");
+        std::snprintf(buf, sizeof buf, "payload %.0f kg   surface %s%s", veh.trailer() ? veh.trailer()->payload() : (joined ? client.payloadKg(own) : veh.payload()), surfaceName(veh.wheels()[0].surface), s.world.terrain.globalWet() ? " (wet)" : "");
         DrawText(buf, 600, dy + 88, 18, LIGHTGRAY);
 
         // ---- lesson panel
@@ -671,7 +697,7 @@ int main(int argc, char** argv) {
         DrawText(veh.profile().name.substr(0, 60).c_str(), px, py + 214, 14, GRAY);
 
         if (help) {
-            DrawRectangle(10, 10, 470, 300, Fade(BLACK, 0.55f));
+            DrawRectangle(10, 10, 470, 330, Fade(BLACK, 0.55f));
             const char* lines[] = {
                 "Arrows/WASD steer, throttle, brake   Q/Shift clutch",
                 "1-6 gears, R reverse, N neutral, E/Z seq up/down",
@@ -681,6 +707,7 @@ int main(int argc, char** argv) {
                 "J/K/L look at left/centre/right mirror",
                 "C camera  F2 beams  F3 pause  F4 reset",
                 "F9 mirrors  F10 auto-driver  F11 hide panels  F1 hide help",
+                "Trailer: T legs  Y air lines  U trailer brake  O release",
                 "Instructor UDP port: see README (pause, fault, ...)",
             };
             int hy = 20;
