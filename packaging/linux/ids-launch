@@ -2,7 +2,7 @@
 # IDS Simulator launcher: runs a program from /opt/ids-simulator/bin inside the shared, writable
 # workspace (/var/lib/ids-simulator), where every program finds data/, records/ and sessions/.
 # Installed as /usr/bin/ids_viewer, ids_headless, ids_instructor, ids_records, ids_records_server, ids_roadimport,
-# ids_roadstudio (symlinks to this script). Override the workspace with IDS_HOME=/path.
+# ids_roadstudio, ids_update, ids_licence (symlinks to this script). Override the workspace with IDS_HOME=/path.
 IDS_HOME="${IDS_HOME:-/var/lib/ids-simulator}"
 prog="$(basename "$0")"
 [ "$prog" = "ids-launch" ] && { prog="$1"; shift; }

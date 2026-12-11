@@ -77,6 +77,9 @@ Section "Simulator data and guides (required)" SecCore
   SectionIn 1 2 3 RO
   SetOutPath "$INSTDIR"
   File "${STAGE}\README.md"
+  ; update check (docs\UPDATES.md) and offline licences (docs\LICENSING.md), on every PC
+  File "${STAGE}\ids_update.exe"
+  File "${STAGE}\ids_licence.exe"
   SetOutPath "$INSTDIR\docs"
   File /r "${STAGE}\docs\*.*"
   SetOutPath "$INSTDIR\data"
@@ -93,8 +96,10 @@ Section "Simulator data and guides (required)" SecCore
 
   CreateDirectory "${SMDIR}"
   SetOutPath "$INSTDIR"
-  CreateShortCut "${SMDIR}\IDS Command Prompt.lnk" "$SYSDIR\cmd.exe" '/K title IDS Simulator && echo Programs: ids_viewer ids_headless ids_instructor ids_records ids_records_server ids_roadimport ids_roadstudio  (add --help)' "$SYSDIR\cmd.exe" 0
+  CreateShortCut "${SMDIR}\IDS Command Prompt.lnk" "$SYSDIR\cmd.exe" '/K title IDS Simulator && echo Programs: ids_viewer ids_headless ids_instructor ids_records ids_records_server ids_roadimport ids_roadstudio ids_update ids_licence  (add --help)' "$SYSDIR\cmd.exe" 0
   CreateShortCut "${SMDIR}\Open IDS folder.lnk" "$INSTDIR"
+  CreateShortCut "${SMDIR}\Check for updates.lnk" "$SYSDIR\cmd.exe" '/K ids_update.exe check' "$INSTDIR\ids_update.exe" 0
+  CreateShortCut "${SMDIR}\Station ID and licence.lnk" "$SYSDIR\cmd.exe" '/K ids_licence.exe status' "$INSTDIR\ids_licence.exe" 0
   CreateShortCut "${SMDIR}\Installation and rig setup guide.lnk" "$WINDIR\notepad.exe" '"$INSTDIR\docs\WINDOWS_INSTALL.md"'
   CreateShortCut "${SMDIR}\Uninstall IDS Simulator.lnk" "$INSTDIR\uninstall.exe"
 
@@ -262,6 +267,8 @@ Section "Uninstall"
   Delete "$INSTDIR\ids_shared.cmd"
   Delete "$INSTDIR\ids_roadstudio.exe"
   Delete "$INSTDIR\ids_roadimport.exe"
+  Delete "$INSTDIR\ids_update.exe"
+  Delete "$INSTDIR\ids_licence.exe"
   Delete "$INSTDIR\README.md"
   RMDir /r "$INSTDIR\docs"
   RMDir /r "$INSTDIR\tools"
