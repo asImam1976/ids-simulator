@@ -86,6 +86,13 @@ uniform float uMatte;
 uniform vec4 uLamps;
 uniform float uReverse;
 uniform int uDetail;
+uniform vec3 uFogColor;
+uniform float uSkyFog;
+uniform vec3 uFogGlow;
+uniform int uNumLights;
+uniform vec4 uLPos[12];     // xyz position, w range
+uniform vec4 uLDir[12];     // xyz spot axis, w cos(outer half angle) (-2 = point light)
+uniform vec4 uLCol[12];     // rgb intensity, w 1 = dipped beam cut-off
 out vec4 finalColor;
 const float PI = 3.14159265;
 
@@ -131,6 +138,36 @@ float shadowAt(vec3 p, vec3 n) {
             sum += (c.z - bias > texture(uShadowMap, c.xy + vec2(x, y) * uTexel * 1.3).r) ? 0.0 : 1.0;
     return sum / 9.0;
 }
+// Headlights and street lamps: inverse-square spots/points with a smooth range window.
+vec3 localLights(vec3 p, vec3 n, vec3 v, vec3 albedo, float rough, float metal) {
+    vec3 sum = vec3(0.0);
+    float shin = mix(4.0, 400.0, pow(1.0 - clamp(rough, 0.0, 1.0), 2.0));
+    vec3 f0 = mix(vec3(0.04), albedo, metal);
+    for (int i = 0; i < 12; i++) {
+        if (i >= uNumLights) break;
+        vec3 d = uLPos[i].xyz - p;
+        float dist = length(d);
+        float range = uLPos[i].w;
+        if (dist > range) continue;
+        vec3 l = d / max(dist, 1e-3);
+        float win = clamp(1.0 - pow(dist / range, 4.0), 0.0, 1.0);
+        float att = win * win / (dist * dist + 1.0);
+        if (uLDir[i].w > -1.5) {
+            float cd = dot(-l, uLDir[i].xyz);
+            att *= smoothstep(uLDir[i].w, mix(uLDir[i].w, 1.0, 0.45), cd);
+        }
+        if (uLCol[i].w > 0.5) {   // dipped beam: dark above a plane falling 1 % from the lamp
+            float above = (p.y - uLPos[i].y) + dist * 0.012;
+            att *= 1.0 - smoothstep(-0.05, 0.35, above);
+        }
+        if (att <= 0.0) continue;
+        float ndl = max(dot(n, l), 0.0);
+        vec3 h = normalize(l + v);
+        float spec = pow(max(dot(n, h), 0.0), shin) * (shin + 8.0) / 25.0;
+        sum += uLCol[i].rgb * att * ndl * (albedo * (1.0 - metal) / PI + f0 * spec * 0.25);
+    }
+    return sum;
+}
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 
 vec3 shade(vec3 albedo, float rough, float metal, float coat, vec3 n, vec3 v, float sh, float ao) {
@@ -170,8 +207,9 @@ void main() {
         vec3 d = normalize(fragPos - uCamPos);
         col = skyColor(d);
         float sd = dot(d, uSunDir);
-        col += vec3(30.0, 27.0, 22.0) * smoothstep(0.9994, 0.9997, sd);
+        col += vec3(30.0, 27.0, 22.0) * smoothstep(0.9994, 0.9997, sd) * (1.0 - uSkyFog);
         if (d.y < 0.0) col = mix(uHorizon, uHorizon * 0.8, clamp(-d.y * 4.0, 0.0, 1.0));
+        col = mix(col, uFogColor, uSkyFog * (1.0 - 0.35 * clamp(d.y, 0.0, 1.0)));
         finalColor = vec4(pow(aces(col * uExposure), vec3(1.0 / 2.2)), 1.0);
         return;
     }
@@ -206,7 +244,7 @@ void main() {
         rough = mix(0.92, 0.8, grain);
         float puddle = uWet * (1.0 - grassy) * (0.55 + 0.45 * smoothstep(0.35, 0.65, macro));
         rough = mix(rough, 0.08, puddle);
-        albedo *= 1.0 - 0.25 * puddle;
+        albedo *= (1.0 - 0.25 * puddle) * (1.0 - 0.28 * uWet * (1.0 - grassy));   // wet surfaces look darker
         if (sat < 0.02 && albedo.r > 0.3) rough = 0.6;   // painted markings
     } else {   // vertex material: colour = albedo (alpha < 0.6 means body paint), uv = roughness, metallic
         albedo = toLin(fragColor.rgb * colDiffuse.rgb);
@@ -219,14 +257,17 @@ void main() {
         else if (uMode == 0 && code < 210.0) emit = albedo * 1.5;                              // instrument faces
         else if (uMode == 0 && code < 225.0) emit = albedo * 9.0;                              // traffic-signal lamps
         if (uMode == 4) { rough = 0.7; metal = 0.0; }
+        if (code >= 210.0 && code < 225.0) emit = albedo * 9.0;                                // street lamp heads (lit)
     }
     float sh = shadowAt(fragPos, n);
     if (uDetail == 0 && uMode == 2)   // cheap ground for mirrors and low quality: diffuse sun + sky only
         col = albedo * (uSunColor / PI * max(dot(n, uSunDir), 0.0) * sh + ambient(n));
     else col = shade(albedo, rough, metal, coat, n, v, sh, ao) + emit;
-    // haze
+    if (uNumLights > 0) col += localLights(fragPos, n, v, albedo, rough, metal);
+    // haze, fog, rain murk (the colour comes from the weather; own headlights glow in it at night)
     float f = 1.0 - exp(-dist * uFog);
-    vec3 fogCol = mix(uHorizon, skyColor(normalize(vec3(-v.x, max(-v.y, 0.02), -v.z))), 0.35);
+    vec3 fogCol = mix(uFogColor, skyColor(normalize(vec3(-v.x, max(-v.y, 0.02), -v.z))), 0.35 * (1.0 - uSkyFog));
+    fogCol += uFogGlow * exp(-dist * 0.04);
     col = mix(col, fogCol, f);
     finalColor = vec4(pow(aces(col * uExposure), vec3(1.0 / 2.2)), 1.0);
 }
@@ -256,6 +297,8 @@ void Renderer::init(const Quality& q) {
     locWet_ = L("uWet"); locLightVP_ = L("uLightVP"); locShadowOn_ = L("uShadowOn"); locShadowMap_ = L("uShadowMap"); locTexel_ = L("uTexel");
     locPaint_ = L("uPaint"); locFlake_ = L("uFlake"); locMatte_ = L("uMatte"); locLamps_ = L("uLamps"); locReverse_ = L("uReverse");
     locDetail_ = L("uDetail");
+    locFogCol_ = L("uFogColor"); locSkyFog_ = L("uSkyFog"); locFogGlow_ = L("uFogGlow"); locNumL_ = L("uNumLights");
+    locLPos_ = L("uLPos"); locLDir_ = L("uLDir"); locLCol_ = L("uLCol");
     locSkin_ = L("uSkin"); locStations_ = L("uStations"); locHalfW_ = L("uHalfW"); locDisp_ = L("uDisp");
     depth_ = LoadShaderFromMemory(kDepthVs, kDepthFs);
 
@@ -338,6 +381,27 @@ void Renderer::beginView(const Camera3D& cam, bool detail) {
     SetShaderValue(lit_, locFog_, &env.fog, SHADER_UNIFORM_FLOAT);
     SetShaderValue(lit_, locExp_, &env.exposure, SHADER_UNIFORM_FLOAT);
     SetShaderValue(lit_, locWet_, &env.wet, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(lit_, locFogCol_, &env.fogColor, SHADER_UNIFORM_VEC3);
+    SetShaderValue(lit_, locSkyFog_, &env.skyFog, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(lit_, locFogGlow_, &env.fogGlow, SHADER_UNIFORM_VEC3);
+    {   // local lights (mirrors get only the nearest few)
+        int n = env.numLights < 0 ? 0 : (env.numLights > kMaxLights ? kMaxLights : env.numLights);
+        if (!detail && n > 4) n = 4;
+        if (q_.level == 0 && n > 4) n = 4;
+        float pos[kMaxLights * 4], dir[kMaxLights * 4], col[kMaxLights * 4];
+        for (int i = 0; i < n; ++i) {
+            const LocalLight& L = env.lights[i];
+            pos[i * 4] = L.pos.x; pos[i * 4 + 1] = L.pos.y; pos[i * 4 + 2] = L.pos.z; pos[i * 4 + 3] = L.range;
+            dir[i * 4] = L.dir.x; dir[i * 4 + 1] = L.dir.y; dir[i * 4 + 2] = L.dir.z; dir[i * 4 + 3] = L.cosCone;
+            col[i * 4] = L.color.x; col[i * 4 + 1] = L.color.y; col[i * 4 + 2] = L.color.z; col[i * 4 + 3] = L.dipped ? 1.f : 0.f;
+        }
+        SetShaderValue(lit_, locNumL_, &n, SHADER_UNIFORM_INT);
+        if (n > 0) {
+            SetShaderValueV(lit_, locLPos_, pos, SHADER_UNIFORM_VEC4, n);
+            SetShaderValueV(lit_, locLDir_, dir, SHADER_UNIFORM_VEC4, n);
+            SetShaderValueV(lit_, locLCol_, col, SHADER_UNIFORM_VEC4, n);
+        }
+    }
     bindShadow();
     mode_ = -1;
 }

@@ -560,6 +560,7 @@ odr::Network osmToOpenDrive(const XmlNode& root, const OsmImportOptions& opt) {
             road.id = "osm" + std::to_string(w.id) + "_" + std::to_string(k++);
             road.name = name;
             road.osmHighway = hw;
+            { std::string lt = tag("lit"); road.lit = !lt.empty() && lt != "no" && lt != "disused"; }   // yes, 24/7, automatic, sunset-sunrise, limited
             road.plan = filletPolyline(P, cd.fillet, road.length);
             if (road.length < 0.5) continue;
             odr::TypeRecord tr; tr.type = cd.roadType; tr.speedKph = speed; road.types.push_back(tr);
@@ -602,6 +603,26 @@ odr::Network osmToOpenDrive(const XmlNode& root, const OsmImportOptions& opt) {
             }
             pieceRecs.push_back({net.roads.size(), pc, reverse, classRank(hw)});
             net.roads.push_back(std::move(road));
+        }
+    }
+    // Street lamps (highway=street_lamp nodes) inside the area of the imported roads.
+    {
+        double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
+        for (auto& w : ways)
+            for (auto r : w.nd) {
+                double x, y; tmForward(lat0, lon0, nodes[r].lat, nodes[r].lon, x, y);
+                x0 = std::min(x0, x); x1 = std::max(x1, x); y0 = std::min(y0, y); y1 = std::max(y1, y);
+            }
+        for (auto* n : root.all("node")) {
+            bool lamp = false; double h = 8.0;
+            for (auto* t : n->all("tag")) {
+                if (t->attr("k") == "highway" && t->attr("v") == "street_lamp") lamp = true;
+                if (t->attr("k") == "height") { double v = std::strtod(t->attr("v").c_str(), nullptr); if (v > 2 && v < 30) h = v; }
+            }
+            if (!lamp) continue;
+            double x, y; tmForward(lat0, lon0, n->num("lat"), n->num("lon"), x, y);
+            if (x < x0 - 100 || x > x1 + 100 || y < y0 - 100 || y > y1 + 100) continue;
+            net.streetLamps.push_back({x, y, h});
         }
     }
     addOsmControls(net, pieceRecs.size(), [&](std::size_t i, std::size_t& road, std::vector<long long>& nd, bool& rev, int& rank) {

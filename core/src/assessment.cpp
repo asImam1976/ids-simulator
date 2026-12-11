@@ -32,6 +32,8 @@ Lesson Lesson::loadFile(const std::string& path, const std::string& dataDir) {
     L.startHeadingDeg = j["start"].get("heading_deg", 0.0);
     L.payloadKg = j.get("payload_kg", 0.0);
     L.wet = j.getBool("wet", false);
+    L.environment = j["environment"];
+    L.conditions = j["conditions"];
     L.engineRunning = j["start"].getBool("engine_running", false);
     L.timeLimit = j.get("time_limit_s", 600.0);
     L.passMark = j.get("pass_mark", 70.0);

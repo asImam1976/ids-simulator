@@ -90,7 +90,7 @@ bool Lane::project(double x, double y, double& lateral, double& along, double& h
 }
 
 void Terrain::clear() {
-    ramps_.clear(); zones_.clear(); lanes_.clear(); obstacles_.clear();
+    ramps_.clear(); zones_.clear(); lanes_.clear(); obstacles_.clear(); lights_.clear();
     roads_.clear(); controls_.clear(); roadGrid_.clear(); heightTiles_.clear(); groundHeight_ = 0; hasBounds_ = false;
 }
 
@@ -194,7 +194,14 @@ void Terrain::load(const Json& map) {
     name_ = map.get("name", "unnamed");
     extent_ = map.get("extent", 500.0);
     base_ = surfaceFromName(map.get("base_surface", "asphalt"));
-    globalWet_ = map.getBool("wet", false);
+    wetness_ = map.getBool("wet", false) ? 1.0 : 0.0;
+    waterFilm_ = 0;
+    // Street lamps: {"street_lights": [[x, y] or [x, y, height], ...]} (real map data only)
+    for (auto& l : map["street_lights"].items()) {
+        StreetLight sl; sl.pos = {l[0].num(), l[1].num(), 0};
+        sl.height = l.size() > 2 ? l[2].num(8.0) : 8.0;
+        lights_.push_back(sl);
+    }
     for (auto& r : map["ramps"].items()) {
         Ramp rp; rp.area = rectFrom(r);
         rp.grade = r.get("grade_percent", 10.0) / 100.0;
@@ -234,6 +241,7 @@ void Terrain::load(const Json& map) {
         RoadStrip rs; rs.id = r.get("id", "road");
         rs.surface = surfaceFromName(r.get("surface", "asphalt"));
         rs.wet = r.getBool("wet", false);
+        rs.lit = r.getBool("lit", false);
         for (auto& p : r["points"].items()) { rs.points.push_back({p[0].num(), p[1].num(), p[2].num()}); rs.widths.push_back(p[3].num(3.5)); }
         if (rs.points.size() >= 2) roads_.push_back(std::move(rs));
     }
@@ -284,8 +292,17 @@ Surface Terrain::surface(double x, double y) const {
     return base_;
 }
 
-bool Terrain::isWet(double x, double y) const {
-    if (globalWet_) return true;
+double Terrain::localWetness(double x, double y) const {
+    for (auto it = zones_.rbegin(); it != zones_.rend(); ++it) if (it->area.contains(x, y)) return it->wet ? 1.0 : wetness_;
+    if (!roads_.empty()) {
+        NearRoad nr[32];
+        int n = nearRoads(x, y, 0.0, nr, 32);
+        for (int i = 0; i < n; ++i) if (nr[i].dEdge <= 0 && roads_[static_cast<std::size_t>(nr[i].strip)].wet) return 1.0;
+    }
+    return wetness_;
+}
+
+bool Terrain::mapWet(double x, double y) const {
     for (auto it = zones_.rbegin(); it != zones_.rend(); ++it) if (it->area.contains(x, y)) return it->wet;
     if (!roads_.empty()) {
         NearRoad nr[32];
@@ -295,9 +312,35 @@ bool Terrain::isWet(double x, double y) const {
     return false;
 }
 
+bool Terrain::isWet(double x, double y) const { return wetness_ >= 0.5 || localWetness(x, y) >= 0.5; }
+
 double Terrain::friction(double x, double y) const {
     SurfaceProps p = surfaceProps(surface(x, y));
-    return p.mu * (isWet(x, y) ? p.muWetScale : 1.0);
+    // grip falls from dry to the surface's wet value as the water film builds up
+    double w = localWetness(x, y);
+    if (w <= 0) return p.mu;
+    if (w >= 1) return p.mu * p.muWetScale;
+    return p.mu * (1.0 - w * (1.0 - p.muWetScale));
+}
+
+double Terrain::waterFilm(double x, double y) const {
+    if (waterFilm_ <= 0) return 0;
+    Surface s = surface(x, y);
+    // unsealed ground soaks the water up; standing water lies on asphalt and concrete
+    return (s == Surface::Asphalt || s == Surface::Concrete) ? waterFilm_ : 0.0;
+}
+
+bool Terrain::lit(double x, double y) const {
+    for (const auto& l : lights_) {
+        double dx = l.pos.x - x, dy = l.pos.y - y;
+        if (dx * dx + dy * dy < 30.0 * 30.0) return true;
+    }
+    if (!roads_.empty()) {
+        NearRoad nr[32];
+        int n = nearRoads(x, y, 0.0, nr, 32);
+        for (int i = 0; i < n; ++i) if (nr[i].dEdge <= 2.0 && roads_[static_cast<std::size_t>(nr[i].strip)].lit) return true;
+    }
+    return false;
 }
 
 double Terrain::rolling(double x, double y) const { return surfaceProps(surface(x, y)).rolling; }

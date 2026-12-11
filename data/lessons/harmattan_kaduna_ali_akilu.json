@@ -1,0 +1,11 @@
+{
+  "id": "harmattan_kaduna_ali_akilu",
+  "title": "Harmattan morning with traffic: Kaduna, Ali Akilu Rd route (Hiace)",
+  "level": "intermediate",
+  "description": "The route_kaduna_ali_akilu drive (Hiace) at 07:15 in dense harmattan dust haze (about 400 m visibility), with AI traffic and pedestrians. Headlights are needed in the haze; speed is scored against the distance you can see (docs/WEATHER.md).",
+  "drivers": [
+    {"lesson": "route_kaduna_ali_akilu", "label": "Station 1"}
+  ],
+  "traffic": {"seed": 11, "vehicles": 20, "pedestrians": 24, "active_radius_m": 600},
+  "environment": {"time": "07:15", "haze_m": 250}
+}

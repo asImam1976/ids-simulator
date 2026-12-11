@@ -476,6 +476,7 @@ struct App {
     // live panel
     int traineeSel = 0; bool traineeDrop = false;
     Num punctureWheel, brakeFadePct{40}, payloadKg{0}, penaltyPts{5};
+    Num envHour{21}, envMinute{30}, envFogM{150}, envRainPct{45};
     Field penaltyReason, noteText, remarks;
     bool autosave = true;
     bool confirmSave = false;
@@ -826,11 +827,47 @@ static void drawLive(App& app, int W, int H) {
     if (f.getBool("overheat", false)) fl += "overheat, ";
     if (f["punctured"].size()) fl += "puncture, ";
     if (info.getBool("wet", false)) fl += "wet surface, ";
+    if (info["environment"].getBool("headlights_required", false)) fl += "headlights needed, ";
     if (info.get("payload_kg", 0.0) > 0) fl += TextFormat("payload %.0f kg, ", info.get("payload_kg", 0.0));
     if (!fl.empty()) fl.resize(fl.size() - 2);
     r.y += 4;
     T(r.x, r.y, 15, fl.empty() ? kDim : kWarn, "%s", clip("Active: " + (fl.empty() ? std::string("no faults") : fl), 15, r.w).c_str()); r.y += 24;
 
+    // weather and light at the station: applied live, recorded for replay ("weather ..." commands)
+    sectionTitle(r, "WEATHER AND LIGHT");
+    {
+        const Json& env = info["environment"];
+        bool haveEnv = env.isObject();
+        std::string sum = haveEnv ? env.get("summary", "") : std::string("(station does not report conditions)");
+        T(r.x, r.y, 14, haveEnv && (env.get("rain", 0.0) > 0 || env.get("visibility_m", 20000.0) < 1000 || env.get("daylight", 1.0) < 0.4) ? kWarn : kText,
+          "%s", clip(sum, 14, r.w).c_str());
+        r.y += 20;
+        auto weather = [&](const std::string& args) {
+            s.request("weather " + args, [&app, args](bool ok, const Json& rep) { if (!ok) app.say("Weather not changed: " + rep.get("error", "no reply"), kBad); });
+        };
+        double tod = env.get("time_h", 12.0), rain = env.get("rain", 0.0), fog = env.get("fog_m", 0.0), haze = env.get("haze_m", 0.0), wet = env.get("wetness", 0.0);
+        const Color on{40, 90, 140, 255};
+        auto r1 = r.cells(26, 4);
+        if (button(r1[0], "Day", tod > 7.5 && tod < 17 ? on : BLANK)) weather("day");
+        if (button(r1[1], "Dawn", tod >= 5.5 && tod <= 7.5 ? on : BLANK)) weather("dawn");
+        if (button(r1[2], "Dusk", tod >= 17 && tod <= 19 ? on : BLANK)) weather("dusk");
+        if (button(r1[3], "Night", tod > 19 || tod < 5.5 ? on : BLANK)) weather("night");
+        auto r2 = r.cells(26, 4);
+        if (button(r2[0], "Clear", rain == 0 && fog == 0 && haze == 0 ? on : BLANK)) weather("clear");
+        if (button(r2[1], "Rain", rain > 0 && rain < 0.7 ? on : BLANK)) weather("clear rain");
+        if (button(r2[2], "Storm", rain >= 0.7 ? on : BLANK)) weather("clear storm");
+        if (button(r2[3], "Harmattan", haze > 0 ? on : BLANK)) weather(haze > 0 ? "haze 0" : "harmattan");
+        auto r3 = r.cells(26, 4);
+        T(r3[0].x, r3[0].y + 5, 14, kDim, "Time");
+        numbox(r3[1], app.envHour, 0, 23);
+        numbox(r3[2], app.envMinute, 0, 59);
+        if (button(r3[3], "Set time")) { char b[32]; std::snprintf(b, sizeof b, "time %02d:%02d", app.envHour.v, app.envMinute.v); weather(b); }
+        auto r4 = r.cells(26, 4);
+        T(r4[0].x, r4[0].y + 5, 14, kDim, "Fog m");
+        numbox(r4[1], app.envFogM, 0, 5000);
+        if (button(r4[2], fog > 0 ? "Fog: ON" : "Fog", fog > 0 ? on : BLANK)) weather("fog " + std::to_string(fog > 0 && app.envFogM.v == static_cast<int>(fog) ? 0 : app.envFogM.v));
+        if (button(r4[3], wet >= 0.5 ? "Road: wet" : wet > 0.1 ? "Road: damp" : "Road: dry", wet >= 0.5 ? on : BLANK)) weather(wet >= 0.5 ? "dry" : "wet");
+    }
     sectionTitle(r, "EVENT LOG");
     {
         Rectangle lr{r.x, r.y, r.w, static_cast<float>(H) - 34 - r.y};

@@ -15,6 +15,17 @@ struct Quality {
     bool shadows() const { return level >= 1; }
 };
 
+// A local light for the lit shader: headlights (spots with a dipped-beam cut-off), street lamps.
+struct LocalLight {
+    Vector3 pos{};          // raylib space
+    Vector3 dir{0, -1, 0};  // spot axis
+    Vector3 color{};        // intensity (linear, same scale as the sun)
+    float range = 30;       // light ends here [m]
+    float cosCone = -2;     // spot: cos of the outer half angle; -2 = point light
+    bool dipped = false;    // dipped beam: no light above the lamp's cut-off plane
+};
+constexpr int kMaxLights = 12;
+
 struct Environment {
     Vector3 sunDir = Vector3Normalize({-0.45f, 0.78f, 0.38f});   // towards the sun (raylib space, y up)
     Vector3 sunColor = {8.3f, 8.0f, 7.5f};                       // irradiance-scaled
@@ -24,6 +35,11 @@ struct Environment {
     float fog = 0.0009f;
     float exposure = 0.8f;
     float wet = 0.0f;
+    Vector3 fogColor = {0.52f, 0.64f, 0.80f};                    // colour of fog, haze and rain murk
+    float skyFog = 0.0f;                                         // how much the fog hides the sky (0..1)
+    Vector3 fogGlow = {0, 0, 0};                                 // own headlights scattered in fog/rain near the camera
+    LocalLight lights[kMaxLights];
+    int numLights = 0;
 };
 
 class Renderer {
@@ -73,6 +89,7 @@ private:
     int locFog_ = -1, locExp_ = -1, locWet_ = -1, locLightVP_ = -1, locShadowOn_ = -1, locShadowMap_ = -1, locTexel_ = -1;
     int locPaint_ = -1, locFlake_ = -1, locLamps_ = -1, locReverse_ = -1, locSkin_ = -1, locStations_ = -1, locHalfW_ = -1, locDisp_ = -1;
     int locTime_ = -1, locMatte_ = -1, locDetail_ = -1;
+    int locFogCol_ = -1, locSkyFog_ = -1, locFogGlow_ = -1, locNumL_ = -1, locLPos_ = -1, locLDir_ = -1, locLCol_ = -1;
     int dlocSkin_ = -1;
     int mode_ = -1;
 };

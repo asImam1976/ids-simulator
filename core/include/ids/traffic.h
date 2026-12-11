@@ -98,6 +98,16 @@ struct TrafficNotice {
     double value = 0;                // e.g. deceleration [m/s^2]
 };
 
+// How the weather and light change AI driving (set by Session from its Environment each tick).
+struct TrafficConditions {
+    double maxSpeed = 1e9;           // speed for the conditions [m/s]: stop within the distance seen
+    double speedScale = 1.0;         // drivers ease off in heavy rain
+    double headwayScale = 1.0;       // longer gaps on wet roads and in poor visibility
+    double cornerScale = 1.0;        // gentler cornering on wet roads
+    double decelScale = 1.0;         // earlier, gentler braking on wet roads
+    bool headlights = false;         // AI drivers have their lights on
+};
+
 class TrafficSystem {
 public:
     // Builds the lane graph from the terrain's lanes and places traffic around the trainee
@@ -121,6 +131,11 @@ public:
     // priority traffic and crossing pedestrians. Returns a large value when the way is clear.
     // `urgent` (optional) is set when the cap needs more than comfortable braking (do not smooth it).
     double advisorySpeed(const World& world, int vehicle, const std::vector<Vec3>& path, std::size_t from, bool* urgent = nullptr) const;
+
+    void setConditions(const TrafficConditions& c) { cond_ = c; }
+    const TrafficConditions& conditions() const { return cond_; }
+    bool headlightsOn() const { return cond_.headlights; }
+    void setRemoteHeadlights(bool on) { cond_.headlights = on; }
 
     static void setKind(TrafficVehicle& c, int kind);   // body size and mass of a vehicle kind
     // Articulated truck (kind 4): tractor and trailer boxes (ground centres, headings, lengths).
@@ -199,6 +214,7 @@ private:
     static void samplePolyline(const std::vector<Vec3>& pts, const std::vector<double>& acc, double s, Vec3& p, double& hdg);
 
     TrafficConfig cfg_;
+    TrafficConditions cond_;
     bool enabled_ = false;
     Rng rng_;
     double time_ = 0;

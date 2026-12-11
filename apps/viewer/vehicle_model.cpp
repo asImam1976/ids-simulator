@@ -1373,7 +1373,8 @@ void VehicleArt::drawBody(Renderer& r, const ids::Vehicle& v, bool interior, dou
     float brake = in.brake > 0.05 ? 1.f : 0.f;
     float rev = lampsFrom.powertrain().state().gear < 0 || lampsFrom.powertrain().state().autoMode == 'R' ? 1.f : 0.f;
     bool laden = v.payload() > 500;
-    r.setLamps(0, brake, indL, indR, rev);
+    float head = in.headlights ? (in.highBeam ? 1.6f : 1.f) : 0.f;
+    r.setLamps(head, brake, indL, indR, rev);
     r.setPaint(vis.paint, vis.flake, vis.matte);
     r.setSkin(vis.skin.stations(), static_cast<float>(vis.skin.halfW), disp.data(), static_cast<int>(disp.size()));
     for (const auto& p : vis.parts) {
@@ -1561,7 +1562,7 @@ void VehicleArt::drawTraffic(Renderer& r, const ids::Session& s, double time, co
         Color col = c.kind == 1 ? Color{235, 200, 30, 255} : c.kind == 2 ? Color{60, 140, 70, 255} : paint[c.colour & 7];
         if (c.kind == 3) col = c.colour % 2 ? Color{175, 45, 35, 255} : Color{35, 80, 150, 255};
         float flake = (c.kind == 0 && (c.colour & 7) != 3 && (c.colour & 7) != 5) ? 0.8f : 0.f;
-        r.setLamps(0, c.accel < -0.5 ? 1.f : 0.f, 0, 0, 0);
+        r.setLamps(s.traffic.headlightsOn() ? 1.f : 0.f, c.accel < -0.5 ? 1.f : 0.f, 0, 0, 0);
         if (c.kind == 4) {   // articulated truck: tractor and trailer drawn separately
             auto b = ids::TrafficSystem::articBodies(c);
             static const Color cab[4] = {{222, 224, 226, 255}, {175, 45, 35, 255}, {35, 80, 150, 255}, {230, 190, 40, 255}};
