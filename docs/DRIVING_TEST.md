@@ -2,14 +2,14 @@
 
 A driving test is a short series of lessons ("parts") that a trainee drives one after the other under test conditions. The simulator grades it **PASS** or **FAIL** by itself, from the saved sessions, against written criteria. The instructor (the examiner) starts the test and can abandon it, but cannot set or change the result.
 
-> **The pass criteria shipped in `data/tests/` are placeholders.** They have not been confirmed by the Nigerian Army. Every test file says so in `criteria_status`, the instructor screen marks them, and the result sheet prints the warning. Replace the figures (see [Changing the criteria](#changing-the-criteria)) once the school confirms them, then remove the word PLACEHOLDER from `criteria_status`.
+> **Where the pass criteria come from.** There is no single published "global military" driving test standard, so the shipped tests follow the two most widely used public references (see [Basis of the criteria](#basis-of-the-criteria)): the UK DVSA practical test marking (15 driving faults, no serious or dangerous fault), which many Commonwealth and NATO armies mirror, and the US Army practice of a go/no-go performance road test before a driver is licensed (TC 21-305-20). They are **not yet confirmed by the Nigerian Army**: every test file says so in `criteria_status`, the instructor screen marks it and the result sheet prints the basis and the warning. Once the Army confirms the figures (or gives its own), edit them and start `criteria_status` with CONFIRMED.
 
 ## What happens during a test
 
 1. On the **LIVE** tab, assign the trainee to the station as usual. The **DRIVING TEST** box on the right shows the tests (use `<` and `>` to pick one) and whether this trainee may take it now. Press **Start test**.
 2. The station is put under **test conditions** and part 1 is loaded. Under test conditions the trainee's screen shows *DRIVING TEST* instead of the score and does not list faults as they happen; the examiner still sees everything.
 3. When a part ends, the session is saved as usual (automatic saving, or **Save to records**). The saved session is added to the test, the test is re-graded and the next part is loaded straight away.
-4. As soon as the result is certain, the test ends: **PASS** after the last part, or **FAIL** as soon as a limit is broken (a critical error, a part below its score, too many faults). The station leaves test conditions and the instructor screen shows the result.
+4. After the last part the test ends with **PASS** or **FAIL**. As on a DVSA test, the candidate drives every part even after a fault that already means a fail; the instructor screen warns the examiner ("will fail: ...") but the trainee is not told until the end. The station then leaves test conditions and the instructor screen shows the result.
 5. Print the **result sheet** from the trainee's dashboard on the **REPORTS** tab (**Result PDF**) or with `ids_records test-result`.
 
 ![Instructor screen during a test](images/test_instructor.png)
@@ -26,20 +26,20 @@ Each scored event in a part is put in one class:
 
 | Class | Which events |
 |---|---|
-| critical | events the lesson marks critical: collisions, running a red light, the instructor's **Critical (fail)** button and so on |
-| serious | events that cost at least `serious_penalty` points (placeholder 15: for example a rollback on the hill or a collision that the lesson does not mark critical) |
-| minor | every other event that cost points (a stall, a short lane departure, a little over the limit) |
+| critical (DVSA "dangerous") | events the lesson marks critical: collisions, running a red light, the instructor's **Critical (fail)** button and so on |
+| serious (DVSA "serious") | events that cost at least `serious_penalty` points (15: for example a rollback on the hill or a collision that the lesson does not mark critical) |
+| minor (DVSA "driving fault") | every other event that cost points (a stall, a short lane departure, a little over the limit) |
 
 The test is passed only if **all** of these hold:
 
 * every part was completed (not stopped by the time limit or the e-stop) and is the right lesson;
 * every part reached its minimum score: the part's `min_score`, else the test's `min_part_score`, else the lesson's own pass mark;
-* critical errors over the whole test are at most `max_critical_errors` (placeholder 0);
-* serious faults over the whole test are at most `max_serious_faults` (placeholder 0);
-* minor faults over the whole test are at most `max_minor_faults` (placeholder 15);
+* critical errors over the whole test are at most `max_critical_errors` (0);
+* serious faults over the whole test are at most `max_serious_faults` (0);
+* minor faults over the whole test are at most `max_minor_faults` (15);
 * if set, the average score of the parts is at least `min_average_score`.
 
-Fault totals only go up, so with `stop_on_fail` (placeholder on) the test ends at the first part that makes a pass impossible. The grade depends only on the saved sessions, so anyone can re-grade an attempt from the records (`ids_records test-result`) and get the same answer. The result is frozen in the attempt record when the test ends; if the test definition is changed later, the result sheet notes any difference.
+Fault totals only go up, so with `stop_on_fail` set to true a test would end at the first part that makes a pass impossible; the shipped tests leave it off, as DVSA examiners do. The grade depends only on the saved sessions, so anyone can re-grade an attempt from the records (`ids_records test-result`) and get the same answer. The result is frozen in the attempt record when the test ends; if the test definition is changed later, the result sheet notes any difference.
 
 ![Result sheet](images/test_result_sheet.png)
 
@@ -49,12 +49,14 @@ Fault totals only go up, so with `stop_on_fail` (placeholder on) the test ends a
 
 * every required lesson of the test's syllabus `level` is complete (each pass approved by a chief instructor, as the syllabus asks), or that level was credited on entry. The level does not have to be signed off yet;
 * no other attempt at the same test is in progress, and the trainee has not passed it already;
-* after a FAIL, `retest_wait_days` have gone by (placeholder 7);
+* after a FAIL, `retest_wait_days` have gone by (14 calendar days, about the DVSA's 10 working days);
 * `max_attempts`, if set, is not used up (abandoned attempts do not count).
 
 Sessions driven as part of a test are graded by the test only. They do not count as lesson passes for the syllabus and are not put in the chief instructor's sign-off queue.
 
-With `"required_for_signoff": true` a chief instructor cannot sign the level off until the trainee has passed the test. Both shipped tests leave this off until the Army decides whether the test is part of level progression.
+With `"required_for_signoff": true` a chief instructor cannot sign the level off until the trainee has passed the test, as a military driver is licensed only after passing the road test. Both shipped tests have it on.
+
+With `"independent_examiner": true` (both shipped tests) the examiner must not be an instructor who ran any of the candidate's lessons, as with DVSA examiners and Army licensing examiners. The instructor screen and `ids_records` refuse to start the test otherwise and name a session that shows the link; another instructor or a chief instructor examines instead.
 
 ## Shipped tests
 
@@ -74,8 +76,9 @@ With `"required_for_signoff": true` a chief instructor cannot sign the level off
   "title": "Basic driving test",
   "syllabus": "nasst_driver",
   "level": "basic",
-  "required_for_signoff": false,
-  "criteria_status": "PLACEHOLDER: ...",
+  "required_for_signoff": true,
+  "criteria_status": "NOT CONFIRMED by the Nigerian Army: ...",
+  "criteria_source": "UK DVSA car practical test marking ... US Army ... TC 21-305-20 ...",
   "criteria": {
     "min_part_score": -1,
     "min_average_score": -1,
@@ -83,9 +86,10 @@ With `"required_for_signoff": true` a chief instructor cannot sign the level off
     "max_serious_faults": 0,
     "max_minor_faults": 15,
     "serious_penalty": 15,
-    "stop_on_fail": true,
-    "retest_wait_days": 7,
-    "max_attempts": 0
+    "stop_on_fail": false,
+    "retest_wait_days": 14,
+    "max_attempts": 0,
+    "independent_examiner": true
   },
   "parts": [
     { "lesson": "basic_moveoff_stop" },
@@ -122,9 +126,20 @@ Trainee dashboards list the trainee's attempts and flag a failed test that has n
 
 `exam <text>` puts a station (or `@N exam <text>` a shared-session slot) under test conditions and shows the text to the trainee; `exam -` ends them. Like `trainee`, it never changes the simulation, stays in force when a new lesson is loaded and is reported by `info` as `exam`. Joined driver stations get it in bit 25 of the `IDSB` vehicle packet flags ([INTERFACES.md](INTERFACES.md)).
 
+## Basis of the criteria
+
+| Rule in the shipped tests | Public reference |
+|---|---|
+| Pass with at most 15 minor faults, no serious and no dangerous (critical) fault | UK DVSA car practical test: "You'll pass your driving test if you make no more than 15 driving faults and no serious or dangerous faults" ([gov.uk: driving test faults and your result](https://www.gov.uk/driving-test/driving-test-faults-result); examiner guidance DT1 section 11, [guide to assessment and marking](https://www.gov.uk/guidance/guidance-for-driving-examiners-carrying-out-driving-tests-dt1/11-guide-to-assessment-and-marking)) |
+| Serious = potentially dangerous or a breach of the law; dangerous = actual danger | the DVSA definitions above; here a scored event of 15 points or more is serious and a lesson's critical events are dangerous |
+| The test is driven to the end after a fault | DVSA practice: the examiner completes the test unless continuing would be unsafe |
+| 14 days before a retest | DVSA: at least 10 working days before another test |
+| Go/no-go result by an examiner, test before licensing (level sign-off) | US Army driver training, TC 21-305-20 *Manual for the Wheeled Vehicle Operator* (performance road test checklist; Army evaluations are scored go/no-go) |
+| Independent examiner | DVSA examiners are independent of the candidate's instructor; Army licensing road tests are given by a designated examiner |
+
+What the references do not fix, and so are IDS choices: the 15-point line between minor and serious, mapping a lesson's critical events to dangerous faults, and which lessons make up each test. The serious-fault rule for *repeated* driving faults (DVSA leaves it to the examiner) is not automatic: the examiner can record one with **Penalty** of 15 points or more.
+
 ## Open questions for the Nigerian Army
 
-* The real pass criteria: fault classes and limits, part minimum scores, retest wait and attempt limit.
-* Whether a test must be passed before a level can be signed off (`required_for_signoff`).
-* Whether examiners must be chief instructors, or must not have taught the candidate.
+* Confirm or replace the criteria above (and the minor/serious line), then mark `criteria_status` CONFIRMED.
 * Which lessons make up each test, and whether there should be tests for the heavy-vehicle and armoured courses.

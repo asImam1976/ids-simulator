@@ -955,7 +955,7 @@ static void drawLive(App& app, int W, int H) {
                 else if ((id = app.db.startTest(stTrainee, td.id, s.label(), &e)).empty()) app.say("Cannot start: " + e, kBad);
                 else { app.say("Started " + td.title + " for " + stTrainee + " (" + id + ")", kGood); loadTestPart(app, s, td, 0); }
             }
-            T(col.x, col.y, 14, ok ? kGood : kDim, "%s", clip(stTrainee.empty() ? std::string("Assign a trainee to run a test") : ok ? "May be taken now" + std::string(td.placeholder() ? " (criteria are placeholders)" : "") : "Not now: " + why, 14, col.w).c_str());
+            T(col.x, col.y, 14, ok ? kGood : kDim, "%s", clip(stTrainee.empty() ? std::string("Assign a trainee to run a test") : ok ? "May be taken now" + std::string(td.placeholder() ? " (criteria not yet confirmed by the Army)" : "") : "Not now: " + why, 14, col.w).c_str());
             col.y += 19;
         }
     }

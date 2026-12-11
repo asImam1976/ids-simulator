@@ -51,7 +51,9 @@ static void testDefinitions() {
     CHECK(problems.empty(), "shipped tests load (%s)", problems.empty() ? "" : problems.front().c_str());
     CHECK(tests.size() >= 2, "two shipped tests");
     for (auto& t : tests) {
-        CHECK(t.placeholder(), "%s criteria flagged as placeholder", t.id.c_str());
+        CHECK(t.placeholder() && !t.criteriaSource.empty(), "%s criteria cite a source and are flagged as not confirmed", t.id.c_str());
+        CHECK(t.criteria.maxMinor == 15 && t.criteria.maxSerious == 0 && t.criteria.maxCritical == 0 && !t.criteria.stopOnFail, "%s follows DVSA marking", t.id.c_str());
+        CHECK(t.requiredForSignoff && t.criteria.independentExaminer, "%s gates level sign-off and needs an independent examiner", t.id.c_str());
         for (auto& p : t.parts) CHECK(fs::exists(D + "/lessons/" + p.lesson + ".json"), "%s: lesson %s exists", t.id.c_str(), p.lesson.c_str());
     }
     // every shipped test level exists in its syllabus
@@ -291,8 +293,10 @@ static void testSignoffGate() {
     CHECK(db.signOffSession(sid, true, "", &err), "lesson pass approved (%s)", err.c_str());
     CHECK(!db.signOffLevel("NA/9", "basic", "", &err) && err.find("Basic test") != std::string::npos, "level sign-off waits for the test (%s)", err.c_str());
     db.logout(); db.login("ins", "ins-pass1", &err);
+    CHECK(db.startTest("NA/9", "bt", "S", &err).empty() && err.find("independent examiner") != std::string::npos, "the trainee's own instructor may not examine (%s)", err.c_str());
+    db.logout(); db.login("chief", "chief-pass", &err);
     std::string tid = db.startTest("NA/9", "bt", "S", &err);
-    CHECK(!tid.empty(), "test now open (%s)", err.c_str());
+    CHECK(!tid.empty(), "test now open to an independent examiner (%s)", err.c_str());
     SessionRecord ts = sess("", "a", 88); ts.traineeId = "NA/9"; ts.startedAt = RecordsDb::nowLocal();
     std::string tsid = db.addSession(ts, Json(), &err);
     CHECK(db.recordTestPart(tid, tsid, &err) && db.testPassed("NA/9", "bt"), "test passed (%s)", err.c_str());

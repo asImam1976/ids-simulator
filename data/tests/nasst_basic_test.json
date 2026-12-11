@@ -5,8 +5,9 @@
   "description": "Final test of the Basic level: move off and stop, hill start and reverse park, driven one after the other without coaching. The trainee does not see the score during the test.",
   "syllabus": "nasst_driver",
   "level": "basic",
-  "required_for_signoff": false,
-  "criteria_status": "PLACEHOLDER: test pass criteria are not yet confirmed by the Nigerian Army. Replace the figures under criteria once the school confirms them.",
+  "required_for_signoff": true,
+  "criteria_status": "NOT CONFIRMED by the Nigerian Army: figures follow the public references in criteria_source. Change them if the Army's own rules differ, then start this text with CONFIRMED.",
+  "criteria_source": "UK DVSA car practical test marking: pass with no more than 15 driving faults (minor) and no serious or dangerous fault, the test is driven to the end even after a serious fault, and a retest needs at least 10 working days; critical errors here correspond to DVSA dangerous faults. US Army driver training (TC 21-305-20): the performance road test is scored go/no-go by an examiner before the driver is licensed.",
   "criteria": {
     "min_part_score": -1,
     "min_average_score": -1,
@@ -14,13 +15,20 @@
     "max_serious_faults": 0,
     "max_minor_faults": 15,
     "serious_penalty": 15,
-    "stop_on_fail": true,
-    "retest_wait_days": 7,
-    "max_attempts": 0
+    "stop_on_fail": false,
+    "retest_wait_days": 14,
+    "max_attempts": 0,
+    "independent_examiner": true
   },
   "parts": [
-    { "lesson": "basic_moveoff_stop" },
-    { "lesson": "basic_hill_start" },
-    { "lesson": "basic_reverse_park" }
+    {
+      "lesson": "basic_moveoff_stop"
+    },
+    {
+      "lesson": "basic_hill_start"
+    },
+    {
+      "lesson": "basic_reverse_park"
+    }
   ]
 }

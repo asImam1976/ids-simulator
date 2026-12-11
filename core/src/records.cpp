@@ -1150,6 +1150,12 @@ std::string RecordsDb::startTest(const std::string& traineeId, const std::string
     std::string why;
     if (!testEligible(traineeId, testId, &why)) { if (error) *error = "not eligible: " + why; return ""; }
     const TestDefinition* td = findTest(testId);
+    if (td->criteria.independentExaminer && !actor_.empty())
+        for (auto& s : sessions_)
+            if (s.traineeId == traineeId && s.testAttempt.empty() && s.instructorId == actor_) {
+                if (error) *error = "the test needs an independent examiner: you have instructed this trainee (session " + s.id + ")";
+                return "";
+            }
     TestAttempt a;
     a.testId = td->id; a.testTitle = td->title; a.traineeId = traineeId; a.station = station;
     a.startedAt = nowLocal(); a.examinerId = actor_;
@@ -1313,7 +1319,8 @@ bool RecordsDb::exportTestPdf(const std::string& attemptId, const std::string& p
                ", no more than " + std::to_string(c.maxCritical) + " critical errors in the whole test. Whole test: at most " + std::to_string(c.maxSerious) +
                " serious faults (an event costing " + fmt("%.0f", c.seriousPenalty) + " points or more) and at most " + std::to_string(c.maxMinor) + " minor faults" +
                (c.minAverageScore >= 0 ? ", average score at least " + fmt("%.0f", c.minAverageScore) : std::string()) + ".", 9);
-        if (!td->criteriaStatus.empty()) d.para(td->criteriaStatus, 8.5, true, 0.6, 0.35, 0.0);
+        if (!td->criteriaSource.empty()) d.para("Basis: " + td->criteriaSource, 8.5);
+        if (!td->criteriaStatus.empty()) d.para(td->criteriaStatus, 8.5, true, td->placeholder() ? 0.6 : 0.0, td->placeholder() ? 0.35 : 0.42, 0.0);
     }
 
     d.heading("Faults recorded");

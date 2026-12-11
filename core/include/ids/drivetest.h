@@ -10,7 +10,8 @@
 //   critical  an event the lesson marks critical (collision, red light run, instructor "Critical")
 //   serious   a scored event whose penalty is at least criteria.serious_penalty
 //   minor     any other scored event (penalty > 0)
-// Every figure in the shipped criteria is a PLACEHOLDER until the Nigerian Army confirms it.
+// The shipped criteria follow public references (UK DVSA practical test marking, US Army go/no-go road
+// tests); they are NOT CONFIRMED by the Nigerian Army until a test file's criteria_status says CONFIRMED.
 #pragma once
 #include <string>
 #include <vector>
@@ -32,6 +33,7 @@ struct TestCriteria {
     bool stopOnFail = true;        // end the test as soon as the result can only be FAIL
     int retestWaitDays = 7;        // days after a FAIL before the next attempt (0: same day)
     int maxAttempts = 0;           // attempts allowed in total (0: no limit)
+    bool independentExaminer = true;   // the examiner must not have instructed the candidate (run any of their lessons)
     static TestCriteria fromJson(const Json& j, const TestCriteria& defaults);
     Json toJson() const;
 };
@@ -47,7 +49,8 @@ struct TestDefinition {
     std::string syllabus;          // syllabus id ("" = whichever syllabus the trainee follows)
     std::string level;             // syllabus level whose lessons must be complete first ("" = open to anyone)
     bool requiredForSignoff = false;   // the level cannot be signed off until this test is passed
-    std::string criteriaStatus;    // e.g. "PLACEHOLDER: ..." until the Army confirms the figures
+    std::string criteriaStatus;    // "CONFIRMED ..." once the Army confirms the figures; anything else = not confirmed
+    std::string criteriaSource;    // where the figures come from (printed on the result sheet)
     std::vector<TestPart> parts;
     TestCriteria criteria;
 
@@ -55,7 +58,7 @@ struct TestDefinition {
     static TestDefinition loadFile(const std::string& path);
     // all *.json in a folder, sorted by file name; problems are reported, bad files skipped
     static std::vector<TestDefinition> loadFolder(const std::string& dir, std::vector<std::string>* problems = nullptr);
-    bool placeholder() const { return criteriaStatus.rfind("PLACEHOLDER", 0) == 0; }
+    bool placeholder() const { return criteriaStatus.rfind("CONFIRMED", 0) != 0; }   // not confirmed by the Army
 };
 
 // One attempt at a test by one trainee. status: "in_progress", "passed", "failed" or "abandoned".

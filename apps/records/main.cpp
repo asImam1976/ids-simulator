@@ -271,6 +271,7 @@ int main(int argc, char** argv) {
             }
             std::printf("  totals: %d critical, %d serious, %d minor\n", r.critical, r.serious, r.minor);
             if (a.open() && r.nextPart < static_cast<int>(r.parts.size())) std::printf("  next: part %d, lesson %s\n", r.nextPart + 1, r.parts[static_cast<std::size_t>(r.nextPart)].lesson.c_str());
+            if (td && !td->criteriaSource.empty()) std::printf("  basis: %s\n", td->criteriaSource.c_str());
             if (td && td->placeholder()) std::printf("  note: %s\n", td->criteriaStatus.c_str());
         };
         if (cmd == "tests") {

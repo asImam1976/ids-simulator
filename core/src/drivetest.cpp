@@ -28,6 +28,7 @@ TestCriteria TestCriteria::fromJson(const Json& j, const TestCriteria& d) {
     c.stopOnFail = j.getBool("stop_on_fail", d.stopOnFail);
     c.retestWaitDays = std::max(0, static_cast<int>(j.get("retest_wait_days", static_cast<double>(d.retestWaitDays))));
     c.maxAttempts = std::max(0, static_cast<int>(j.get("max_attempts", static_cast<double>(d.maxAttempts))));
+    c.independentExaminer = j.getBool("independent_examiner", d.independentExaminer);
     return c;
 }
 
@@ -36,7 +37,7 @@ Json TestCriteria::toJson() const {
     j["min_part_score"] = minPartScore; j["min_average_score"] = minAverageScore;
     j["max_critical_errors"] = maxCritical; j["max_serious_faults"] = maxSerious; j["max_minor_faults"] = maxMinor;
     j["serious_penalty"] = seriousPenalty; j["stop_on_fail"] = stopOnFail;
-    j["retest_wait_days"] = retestWaitDays; j["max_attempts"] = maxAttempts;
+    j["retest_wait_days"] = retestWaitDays; j["max_attempts"] = maxAttempts; j["independent_examiner"] = independentExaminer;
     return j;
 }
 
@@ -54,6 +55,7 @@ TestDefinition TestDefinition::fromJson(const Json& j) {
     d.syllabus = j.get("syllabus", ""); d.level = j.get("level", "");
     d.requiredForSignoff = j.getBool("required_for_signoff", false);
     d.criteriaStatus = j.get("criteria_status", "");
+    d.criteriaSource = j.get("criteria_source", "");
     d.criteria = TestCriteria::fromJson(j["criteria"], TestCriteria());
     for (auto& p : j["parts"].items()) {
         TestPart tp;
