@@ -127,6 +127,11 @@ if(IDS_BUILD_TESTS)
   target_link_libraries(ids_drivetest_tests PRIVATE idscore Threads::Threads)
   target_compile_definitions(ids_drivetest_tests PRIVATE IDS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
   add_test(NAME ids_drivetest_tests COMMAND ids_drivetest_tests)
+  # instructor scenarios: catalogue, compilation into lessons, triggers (docs/SCENARIOS.md)
+  add_executable(ids_scenario_tests tests/test_scenario.cpp)
+  target_link_libraries(ids_scenario_tests PRIVATE idscore)
+  target_compile_definitions(ids_scenario_tests PRIVATE IDS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+  add_test(NAME ids_scenario_tests COMMAND ids_scenario_tests)
   # motion platform cueing and UDP output (no platform needed)
   # on-screen languages, update check and offline licences
   add_executable(ids_deploy_tests tests/test_deploy.cpp)
@@ -273,6 +278,23 @@ if(IDS_BUILD_VIEWER)
     target_include_directories(ids_roadstudio SYSTEM PRIVATE ${raygui_SOURCE_DIR}/src)
     target_link_libraries(ids_roadstudio PRIVATE idscore raylib)
   endif()
+
+  # Scenario Editor: instructors place hazards, faults, traffic, weather and triggers on any map
+  # and save the scenario as a lesson (docs/SCENARIOS.md). Uses raygui too.
+  option(IDS_BUILD_SCENARIO "Build the Scenario Editor (fetches raygui)" ON)
+  if(IDS_BUILD_SCENARIO)
+    FetchContent_Declare(raygui
+      GIT_REPOSITORY https://github.com/raysan5/raygui.git
+      GIT_TAG 4.0
+      GIT_SHALLOW TRUE)
+    FetchContent_GetProperties(raygui)
+    if(NOT raygui_POPULATED)
+      FetchContent_Populate(raygui)
+    endif()
+    add_executable(ids_scenario apps/scenario/main.cpp)
+    target_include_directories(ids_scenario SYSTEM PRIVATE ${raygui_SOURCE_DIR}/src)
+    target_link_libraries(ids_scenario PRIVATE idscore raylib)
+  endif()
 endif()
 
 # ---------------------------------------------------------------------------------------------
@@ -303,5 +325,8 @@ if(TARGET ids_instructor)
 endif()
 if(TARGET ids_roadstudio)
   install(TARGETS ids_roadstudio RUNTIME DESTINATION ${IDS_INSTALL_BINDIR} COMPONENT roadtools)
+endif()
+if(TARGET ids_scenario)
+  install(TARGETS ids_scenario RUNTIME DESTINATION ${IDS_INSTALL_BINDIR} COMPONENT instructor)
 endif()
 install(DIRECTORY tools/ DESTINATION tools COMPONENT roadtools)

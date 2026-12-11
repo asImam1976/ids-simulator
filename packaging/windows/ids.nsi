@@ -96,7 +96,7 @@ Section "Simulator data and guides (required)" SecCore
 
   CreateDirectory "${SMDIR}"
   SetOutPath "$INSTDIR"
-  CreateShortCut "${SMDIR}\IDS Command Prompt.lnk" "$SYSDIR\cmd.exe" '/K title IDS Simulator && echo Programs: ids_viewer ids_headless ids_instructor ids_records ids_records_server ids_roadimport ids_roadstudio ids_update ids_licence  (add --help)' "$SYSDIR\cmd.exe" 0
+  CreateShortCut "${SMDIR}\IDS Command Prompt.lnk" "$SYSDIR\cmd.exe" '/K title IDS Simulator && echo Programs: ids_viewer ids_headless ids_instructor ids_records ids_records_server ids_roadimport ids_roadstudio ids_scenario ids_update ids_licence  (add --help)' "$SYSDIR\cmd.exe" 0
   CreateShortCut "${SMDIR}\Open IDS folder.lnk" "$INSTDIR"
   CreateShortCut "${SMDIR}\Check for updates.lnk" "$SYSDIR\cmd.exe" '/K ids_update.exe check' "$INSTDIR\ids_update.exe" 0
   CreateShortCut "${SMDIR}\Station ID and licence.lnk" "$SYSDIR\cmd.exe" '/K ids_licence.exe status' "$INSTDIR\ids_licence.exe" 0
@@ -144,6 +144,7 @@ Section "Instructor station (live monitoring, replay, trainee records)" SecInstr
   SectionIn 2 3
   SetOutPath "$INSTDIR"
   File "${STAGE}\ids_instructor.exe"
+  File "${STAGE}\ids_scenario.exe"
   File "${STAGE}\ids_records.exe"
   File "${STAGE}\ids_records_server.exe"
   File "${STAGE}\ids_instructor_start.cmd"
@@ -152,6 +153,7 @@ Section "Instructor station (live monitoring, replay, trainee records)" SecInstr
   File "${STAGE}\stations.txt"
   SetOverwrite on
   CreateShortCut "${SMDIR}\IDS Instructor Station.lnk" "$INSTDIR\ids_instructor_start.cmd" "" "$INSTDIR\ids_instructor.exe" 0
+  CreateShortCut "${SMDIR}\IDS Scenario Editor.lnk" "$INSTDIR\ids_scenario.exe" "" "$INSTDIR\ids_scenario.exe" 0
   CreateShortCut "${SMDIR}\Edit instructor station list.lnk" "$WINDIR\notepad.exe" '"$INSTDIR\stations.txt"'
   CreateShortCut "$DESKTOP\IDS Instructor Station.lnk" "$INSTDIR\ids_instructor_start.cmd" "" "$INSTDIR\ids_instructor.exe" 0
 SectionEnd
@@ -261,6 +263,7 @@ Section "Uninstall"
   Delete "$INSTDIR\ids_viewer.exe"
   Delete "$INSTDIR\ids_headless.exe"
   Delete "$INSTDIR\ids_instructor.exe"
+  Delete "$INSTDIR\ids_scenario.exe"
   Delete "$INSTDIR\ids_records.exe"
   Delete "$INSTDIR\ids_records_server.exe"
   Delete "$INSTDIR\ids_instructor_start.cmd"
