@@ -1,5 +1,6 @@
 {
   "description": "Defaults used when importing real roads (OpenStreetMap / OpenDRIVE) where the data has no value. Right-hand traffic. Speed limits are the car limits commonly cited from the Nigeria Highway Code / FRSC (50 km/h built-up, 80 km/h highways, 100 km/h expressways); confirm them with the training authority and adjust here. Tagged maxspeed values in the data always win. Any limit from 5 to 200 km/h is supported (defaults, OSM maxspeed tags, OpenDRIVE speed records and Road Studio).",
+  "signals": { "description": "Fixed-time plan for traffic signals imported without timing data (OpenStreetMap has none): each phase shows green, then amber, then all-red. Placeholder values: set them to the timings of the real junctions (FRSC / state traffic management agency).", "green_s": 25, "amber_s": 3, "all_red_s": 2 },
   "speed_by_road_type_kph": { "town": 50, "lowSpeed": 30, "pedestrian": 10, "rural": 80, "motorway": 100 },
   "surface_by_lane_type": { "default": "asphalt", "shoulder": "gravel", "sidewalk": "concrete", "curb": "concrete", "median": "grass", "parking": "asphalt" },
   "surface_aliases": { "paved": "asphalt", "laterite": "dirt", "earth": "dirt", "unpaved": "gravel", "compacted": "gravel", "sand": "dirt" },

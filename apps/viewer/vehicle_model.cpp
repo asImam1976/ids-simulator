@@ -6,6 +6,7 @@
 #include <cstring>
 #include <cstdio>
 #include <functional>
+#include <map>
 #include <vector>
 #include "rlgl.h"
 
@@ -1183,7 +1184,7 @@ void buildVisual(VehicleVisual& vis, const ids::VehicleProfile& prof, bool hi, b
 
 VehicleArt::VehicleArt() = default;
 VehicleArt::~VehicleArt() = default;
-void VehicleArt::clear() { cache_.clear(); traffic_.clear(); ped_.reset(); }
+void VehicleArt::clear() { cache_.clear(); traffic_.clear(); ped_.reset(); ctl_.reset(); ctlTerrain_ = nullptr; ctlCount_ = 0; }
 
 VehicleVisual& VehicleArt::visualFor(const ids::Vehicle& v) {
     auto it = cache_.find(v.profile().id);
@@ -1480,6 +1481,275 @@ void VehicleArt::drawTraffic(Renderer& r, const ids::Session& s, double time, co
         DrawMesh(down ? ped_->down : ped_->walk, r.vertexMaterial(), toMatrix(Mat3::rotZ(p.yaw), {p.pos.x, p.pos.y, gz}));
     }
     rlEnableBackfaceCulling();
+}
+
+// ---------------------------------------------------------------- traffic signals and signs
+
+namespace {
+constexpr unsigned char kSignalLamp = 215;
+
+// Sign face artwork (FRSC / Vienna Convention shapes and colours), drawn into a texture at start-up.
+Texture2D signTexture(ids::ControlKind k, int value) {
+    const int N = 256;
+    Image img = GenImageColor(N, N, Color{235, 235, 235, 255});
+    Color red{200, 16, 30, 255}, white{246, 246, 244, 255}, black{20, 20, 20, 255}, blue{0, 82, 155, 255};
+    auto centred = [&](const char* txt, int size, int cy, Color c) {
+        int w = MeasureText(txt, size);
+        ImageDrawText(&img, txt, (N - w) / 2, cy - size / 2, size, c);
+    };
+    auto polygon = [&](const std::vector<Vector2>& pts, Color c) {
+        Vector2 ctr{0, 0};
+        for (auto& p : pts) { ctr.x += p.x; ctr.y += p.y; }
+        ctr.x /= pts.size(); ctr.y /= pts.size();
+        for (std::size_t i = 0; i < pts.size(); ++i) {
+            const Vector2& a = pts[i]; const Vector2& b = pts[(i + 1) % pts.size()];
+            ImageDrawTriangle(&img, ctr, b, a, c);
+            ImageDrawTriangle(&img, ctr, a, b, c);
+        }
+    };
+    auto ngon = [&](int n, double r, double rot) {
+        std::vector<Vector2> v;
+        for (int i = 0; i < n; ++i) { double a = rot + 2 * kPi * i / n; v.push_back({static_cast<float>(N / 2 + r * std::cos(a)), static_cast<float>(N / 2 + r * std::sin(a))}); }
+        return v;
+    };
+    switch (k) {
+        case ids::ControlKind::Stop:
+            polygon(ngon(8, 128 * 1.08, kPi / 8), white);
+            polygon(ngon(8, 118 * 1.08, kPi / 8), red);
+            centred("STOP", 80, 128, white);
+            break;
+        case ids::ControlKind::GiveWay: {
+            ImageClearBackground(&img, red);
+            std::vector<Vector2> in = {{48, 38}, {208, 38}, {128, 205}};
+            polygon(in, white);
+            centred("GIVE", 30, 80, black);
+            centred("WAY", 30, 114, black);
+            break;
+        }
+        case ids::ControlKind::NoEntry:
+            ImageClearBackground(&img, red);
+            ImageDrawRectangle(&img, 40, 106, 176, 44, white);
+            break;
+        case ids::ControlKind::SpeedLimit: {
+            ImageClearBackground(&img, red);
+            ImageDrawCircle(&img, N / 2, N / 2, 100, white);
+            char b[8]; std::snprintf(b, sizeof b, "%d", value);
+            centred(b, value >= 100 ? 90 : 120, 132, black);
+            break;
+        }
+        case ids::ControlKind::PedCrossing: {
+            ImageClearBackground(&img, blue);
+            polygon({{128, 28}, {226, 210}, {30, 210}}, white);
+            // pedestrian pictogram
+            ImageDrawCircle(&img, 128, 92, 13, black);
+            ImageDrawRectangle(&img, 119, 106, 18, 48, black);
+            ImageDrawTriangle(&img, Vector2{119, 150}, Vector2{100, 192}, Vector2{112, 194}, black);
+            ImageDrawTriangle(&img, Vector2{112, 194}, Vector2{100, 192}, Vector2{119, 150}, black);
+            ImageDrawTriangle(&img, Vector2{137, 150}, Vector2{156, 192}, Vector2{144, 194}, black);
+            ImageDrawTriangle(&img, Vector2{144, 194}, Vector2{156, 192}, Vector2{137, 150}, black);
+            ImageDrawRectangle(&img, 96, 188, 64, 8, black);
+            break;
+        }
+        default: break;
+    }
+    Texture2D t = LoadTextureFromImage(img);
+    GenTextureMipmaps(&t);
+    SetTextureFilter(t, TEXTURE_FILTER_TRILINEAR);
+    UnloadImage(img);
+    return t;
+}
+
+// Outline of a sign plate in its own plane (y right as seen by the driver, z up), half size h.
+std::vector<std::pair<double, double>> signOutline(ids::ControlKind k, double h) {
+    std::vector<std::pair<double, double>> o;
+    auto ngon = [&](int n, double r, double rot) { for (int i = 0; i < n; ++i) { double a = rot + 2 * kPi * i / n; o.push_back({r * std::cos(a), r * std::sin(a)}); } };
+    switch (k) {
+        case ids::ControlKind::Stop: ngon(8, h * 1.08, kPi / 8); break;
+        case ids::ControlKind::GiveWay: o = {{-h * 0.62, h * 0.70}, {h * 0.62, h * 0.70}, {0, -h * 0.66}}; break;
+        case ids::ControlKind::PedCrossing: o = {{-h, -h}, {h, -h}, {h, h}, {-h, h}}; break;
+        default: ngon(36, h, 0); break;
+    }
+    return o;
+}
+}  // namespace
+
+struct VehicleArt::ControlsMeshes {
+    Mesh fixed{};                      // poles, plates' backs, signal housings, road markings (world space)
+    bool hasFixed = false;
+    std::map<std::pair<int, int>, Texture2D> tex;    // (kind, value) -> face texture
+    std::map<int, Mesh> faces;                      // kind -> textured face (local: faces +x, centred at the origin)
+    Mesh lampOn[3]{}, lampOff[3]{};                 // red, amber, green lenses (local to the head)
+    Texture2D matTex{};
+    ~ControlsMeshes() {
+        if (hasFixed) UnloadMesh(fixed);
+        for (auto& t : tex) UnloadTexture(t.second);
+        for (auto& f : faces) UnloadMesh(f.second);
+        for (int i = 0; i < 3; ++i) { if (lampOn[i].vertexCount) UnloadMesh(lampOn[i]); if (lampOff[i].vertexCount) UnloadMesh(lampOff[i]); }
+        if (matTex.id) UnloadTexture(matTex);
+    }
+};
+
+void VehicleArt::drawControls(Renderer& r, const ids::Terrain& T, double signalTime, double time, const Vec3& eye, const Vec3& fwd, double range) {
+    const ids::TrafficControls& tc = T.controls();
+    if (tc.empty()) return;
+    const double kPlateH = 0.375, kSignZ = 2.05, kHeadZ = 2.95;
+    if (!ctl_ || ctlTerrain_ != &T || ctlCount_ != tc.controls().size()) {
+        ctl_ = std::make_unique<ControlsMeshes>();
+        ctlTerrain_ = &T; ctlCount_ = tc.controls().size();
+        MeshData m;
+        Color pole = rgb(150, 152, 155), white = rgb(236, 236, 232), dark = rgb(24, 24, 24), back = rgb(120, 122, 126);
+        auto ground = [&](double x, double y) { return T.height(x, y) + 0.025; };
+        auto flatQuad = [&](Vec3 a, Vec3 b, Vec3 c, Vec3 d) {   // road marking, counter-clockwise from above
+            a.z = ground(a.x, a.y); b.z = ground(b.x, b.y); c.z = ground(c.x, c.y); d.z = ground(d.x, d.y);
+            Vec3 n = (b - a).cross(c - a);
+            if (n.z < 0) std::swap(b, d);
+            m.quad(a, b, c, d, white, 0.55f, 0);
+        };
+        auto bar = [&](Vec3 a, Vec3 b, double w, double back) {   // marking strip from a to b, w wide, set back along -dir
+            Vec3 ab = b - a; ab.z = 0;
+            double L = ab.length(); if (L < 1e-3) return;
+            Vec3 t = ab / L, n{-t.y, t.x, 0};
+            (void)n;
+            Vec3 off = Vec3{0, 0, 0};
+            (void)off;
+            Vec3 d = back > 0 ? Vec3{t.y, -t.x, 0} : Vec3{-t.y, t.x, 0};
+            double bb = std::fabs(back);
+            flatQuad(a + d * bb, b + d * bb, b + d * (bb + w), a + d * (bb + w));
+        };
+        for (const auto& c : tc.controls()) {
+            Vec3 hd{std::cos(c.heading), std::sin(c.heading), 0};
+            // markings
+            for (const auto& ln : c.lines) {
+                // direction "back" (against travel) relative to the line a->b
+                Vec3 ab = ln.b - ln.a; ab.z = 0;
+                double side = (Vec3{ab.y, -ab.x, 0}).dot(hd) < 0 ? 1 : -1;   // +1: (t.y,-t.x) points against travel
+                if (c.kind == ids::ControlKind::Signal || c.kind == ids::ControlKind::Stop) bar(ln.a, ln.b, 0.3, side * 0.0);
+                else if (c.kind == ids::ControlKind::GiveWay) {
+                    Vec3 t = ab / std::max(1e-6, ab.length());
+                    for (double u = 0.1; u + 0.6 <= ab.length(); u += 0.9)
+                        for (double o : {0.0, 0.5}) bar(ln.a + t * u, ln.a + t * (u + 0.6), 0.2, side * (o + 1e-3));
+                }
+            }
+            if (c.kind == ids::ControlKind::PedCrossing && !c.lines.empty()) {
+                // zebra: stripes along the traffic direction across every lane
+                Vec3 ab = c.lines[0].b - c.lines[0].a; ab.z = 0;
+                Vec3 t = ab / std::max(1e-6, ab.length());
+                Vec3 o = (c.lines[0].a + c.lines[0].b) * 0.5;
+                double lo = 1e9, hi = -1e9;
+                for (const auto& ln : c.lines) for (const Vec3& p : {ln.a, ln.b}) { double u = (p - o).dot(t); lo = std::min(lo, u); hi = std::max(hi, u); }
+                Vec3 along{-t.y, t.x, 0};
+                for (double u = lo + 0.3; u + 0.6 <= hi; u += 1.2) {
+                    Vec3 p0 = o + t * u, p1 = o + t * (u + 0.6);
+                    flatQuad(p0 - along * 2.0, p1 - along * 2.0, p1 + along * 2.0, p0 + along * 2.0);
+                }
+            }
+            if (c.kind == ids::ControlKind::PedCrossing) {
+                // posts on both kerbs with signs facing each way (pole only here; faces drawn per frame)
+            }
+            double gz = T.height(c.pos.x, c.pos.y);
+            Vec3 base{c.pos.x, c.pos.y, gz};
+            if (c.kind == ids::ControlKind::Signal) {
+                m.cyl(base, base + Vec3{0, 0, kHeadZ + 0.6}, 0.07, 0.06, 12, pole, 0.45f, 0.7f);
+                Mat3 R = Mat3::rotZ(c.heading + kPi);   // local +x faces the approaching traffic
+                Vec3 hc = base + R * Vec3{0.0, 0, kHeadZ};
+                m.box(hc, {0.13, 0.19, 0.52}, R, dark, 0.6f, 0);                                  // housing
+                m.box(hc + R * Vec3{-0.12, 0, 0}, {0.01, 0.34, 0.68}, R, dark, 0.8f, 0);         // backplate
+                m.box(hc + R * Vec3{-0.12, 0, 0}, {0.008, 0.355, 0.695}, R, white, 0.5f, 0);    // reflective border
+                for (int i = 0; i < 3; ++i) {
+                    Vec3 lc = hc + R * Vec3{0.2, 0, 0.32 - 0.32 * i + 0.11};
+                    m.box(lc, {0.08, 0.15, 0.012}, R, dark, 0.6f, 0);                               // visor
+                }
+            } else {
+                double topZ = kSignZ + kPlateH;
+                std::vector<double> sides = {c.heading + kPi};
+                if (c.kind == ids::ControlKind::PedCrossing) sides.push_back(c.heading);
+                m.cyl(base, base + Vec3{0, 0, topZ + (c.kind == ids::ControlKind::PedCrossing ? 0.1 : 0.0)}, 0.035, 0.035, 10, pole, 0.45f, 0.7f);
+                if (c.kind != ids::ControlKind::PedCrossing) {
+                    // plain metal back of the plate
+                    Mat3 R = Mat3::rotZ(c.heading + kPi);
+                    auto o = signOutline(c.kind, kPlateH);
+                    Vec3 ctr = base + R * Vec3{0.04, 0, kSignZ};
+                    for (std::size_t i = 0; i < o.size(); ++i) {
+                        auto a = o[i], b = o[(i + 1) % o.size()];
+                        Vec3 pa = base + R * Vec3{0.04, a.first, kSignZ + a.second}, pb = base + R * Vec3{0.04, b.first, kSignZ + b.second};
+                        Vec3 n = (pa - ctr).cross(pb - ctr);
+                        Vec3 want = R * Vec3{-1, 0, 0};
+                        if (n.dot(want) > 0) m.tri(ctr, pa, pb, back, 0.4f, 0.8f); else m.tri(ctr, pb, pa, back, 0.4f, 0.8f);
+                    }
+                }
+            }
+        }
+        if (m.count()) { ctl_->fixed = m.upload(); ctl_->hasFixed = true; }
+        // lamp lenses (local head frame: +x towards traffic)
+        Color on[3] = {rgb(255, 18, 8, kSignalLamp), rgb(255, 150, 10, kSignalLamp), rgb(30, 255, 140, kSignalLamp)};
+        Color off[3] = {rgb(60, 12, 10), rgb(60, 40, 8), rgb(10, 50, 30)};
+        for (int i = 0; i < 3; ++i) {
+            Vec3 lc{0.132, 0, 0.32 - 0.32 * i};
+            MeshData a, b;
+            a.cyl(lc, lc + Vec3{0.012, 0, 0}, 0.105, 0.1, 20, on[i], 0.2f, 0);
+            b.cyl(lc, lc + Vec3{0.012, 0, 0}, 0.105, 0.1, 20, off[i], 0.15f, 0);
+            ctl_->lampOn[i] = a.upload(); ctl_->lampOff[i] = b.upload();
+        }
+        Image mi = GenImageColor(1, 1, Color{150, 0, 0, 0});   // roughness 0.6, not metal, no paint, no lamp
+        ctl_->matTex = LoadTextureFromImage(mi); UnloadImage(mi);
+    }
+    // ---- per frame
+    r.setMode(kVertexMaterial);
+    rlDisableBackfaceCulling();   // thin plates and boxes are seen from both sides
+    if (ctl_->hasFixed) DrawMesh(ctl_->fixed, r.vertexMaterial(), toMatrix(Mat3{}, {0, 0, 0}));
+    rlEnableBackfaceCulling();
+    auto visible = [&](const Vec3& p) {
+        Vec3 d = p - eye; d.z = 0;
+        if (d.length() > range) return false;
+        return !(fwd.length2() > 0.5 && d.dot(fwd) < -5.0);
+    };
+    for (std::size_t ci = 0; ci < tc.controls().size(); ++ci) {
+        const auto& c = tc.controls()[ci];
+        if (!visible(c.pos)) continue;
+        double gz = T.height(c.pos.x, c.pos.y);
+        if (c.kind == ids::ControlKind::Signal) {
+            ids::Aspect a = tc.aspect(static_cast<int>(ci), signalTime);
+            bool lit[3] = {a == ids::Aspect::Red, a == ids::Aspect::Amber || (a == ids::Aspect::FlashingAmber && std::fmod(time, 1.0) < 0.5), a == ids::Aspect::Green};
+            Mat3 R = Mat3::rotZ(c.heading + kPi);
+            Matrix M = toMatrix(R, Vec3{c.pos.x, c.pos.y, gz} + R * Vec3{0.0, 0, kHeadZ + 0.11});
+            r.setMode(kVertexMaterial);
+            for (int i = 0; i < 3; ++i) DrawMesh(lit[i] ? ctl_->lampOn[i] : ctl_->lampOff[i], r.vertexMaterial(), M);
+            continue;
+        }
+        int value = c.kind == ids::ControlKind::SpeedLimit ? static_cast<int>(std::lround(c.value)) : 0;
+        auto key = std::make_pair(static_cast<int>(c.kind), value);
+        auto it = ctl_->tex.find(key);
+        if (it == ctl_->tex.end()) it = ctl_->tex.emplace(key, signTexture(c.kind, value)).first;
+        auto fit = ctl_->faces.find(static_cast<int>(c.kind));
+        if (fit == ctl_->faces.end()) {
+            MeshData f;
+            auto o = signOutline(c.kind, kPlateH);
+            Color k = rgb(255, 255, 255);
+            auto V2 = [&](double y, double z) { return Vec3{0, y, z}; };
+            auto uv = [&](double y, double z, float& u, float& v) { u = static_cast<float>(0.5 + y / (2 * kPlateH)); v = static_cast<float>(0.5 - z / (2 * kPlateH)); };
+            for (std::size_t i = 0; i < o.size(); ++i) {
+                auto a = o[i], b = o[(i + 1) % o.size()];
+                Vec3 p0 = V2(0, 0), p1 = V2(a.first, a.second), p2 = V2(b.first, b.second);
+                if ((p1 - p0).cross(p2 - p0).x < 0) std::swap(p1, p2);
+                float u, v;
+                Vec3 n{1, 0, 0};
+                uv(p0.y, p0.z, u, v); f.vert(p0, n, u, v, k);
+                uv(p1.y, p1.z, u, v); f.vert(p1, n, u, v, k);
+                uv(p2.y, p2.z, u, v); f.vert(p2, n, u, v, k);
+            }
+            fit = ctl_->faces.emplace(static_cast<int>(c.kind), f.upload()).first;
+        }
+        r.setMode(kTextured);
+        r.setPaint(WHITE, 0, 0);
+        r.setLamps(0, 0, 0, 0, 0);
+        std::vector<double> yaws = {c.heading + kPi};
+        if (c.kind == ids::ControlKind::PedCrossing) yaws.push_back(c.heading);
+        for (double yaw : yaws) {
+            Mat3 R = Mat3::rotZ(yaw);
+            DrawMesh(fit->second, r.material(it->second, ctl_->matTex), toMatrix(R, Vec3{c.pos.x, c.pos.y, gz + kSignZ} + R * Vec3{0.045, 0, 0}));   // in front of the post
+        }
+    }
+    r.setMode(kVertexMaterial);
 }
 
 }  // namespace ids_render

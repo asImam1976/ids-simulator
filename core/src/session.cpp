@@ -62,6 +62,7 @@ bool Session::load(const std::string& path, const std::string& dir, std::string*
         sharedTitle = isShared ? j["title"].str(sharedId) : std::string();
         trafficCfg_ = TrafficConfig::fromJson(j["traffic"]);
         interactionRules_ = InteractionRules::fromJson(j["interaction"]);
+        controlRules_ = ControlRules::fromJson(j["controls"]);
         reset();
         return true;
     } catch (const std::exception& e) {
@@ -76,6 +77,7 @@ std::string Session::slotLabel(int slot) const {
 
 void Session::reset() {
     const int N = slots();
+    ExternalPhysics* external = world.external;   // survives reloads; re-attached once the start state is built
     world = World{};
     world.terrain.load(lesson.map);
     if (lesson.wet) world.terrain.setGlobalWet(true);
@@ -102,12 +104,15 @@ void Session::reset() {
         st.running = true; st.ignition = true; st.engineOmega = prof.engine.idleRpm * 2 * kPi / 60; st.engineRpm = prof.engine.idleRpm;
         if (prof.gearbox.type == TransmissionType::Automatic) st.autoMode = 'P';
     }
+    world.external = external;
     for (int i = 0; i < N; ++i) for (auto& s : lessonOf(i).scripted) s.fired = false;
     for (int i = 0; i < N; ++i) { assessorOf(i).setVehicle(i); assessorOf(i).begin(lessonOf(i), world); }
     // AI traffic is placed after the trainee vehicles so it starts clear of them
     if (trafficCfg_.enabled) traffic.init(trafficCfg_, world); else traffic.clear();
     interact_.assign(static_cast<std::size_t>(N), InteractionAssessor{});
     for (int i = 0; i < N; ++i) interact_[static_cast<std::size_t>(i)].begin(interactionRules_, i);
+    controlMon_.assign(static_cast<std::size_t>(N), ControlMonitor{});
+    for (int i = 0; i < N; ++i) controlMon_[static_cast<std::size_t>(i)].begin(controlRules_, i);
     paused = false; emergencyStop = false; inputFault = false;
     for (auto& e : extra_) e->inputFault = false;
     log.clear(); recCommands_.clear(); seq_ = 0;
@@ -123,6 +128,13 @@ void Session::reset() {
             logLine(0, "[" + slotLabel(i) + "] lesson '" + lessonOf(i).id + "' with vehicle '" + profs[static_cast<std::size_t>(i)].id + "'");
     } else {
         logLine(0, "lesson '" + lesson.id + "' loaded with vehicle '" + profs[0].id + "' (" + profs[0].validationStatus.substr(0, 40) + ")");
+    }
+    if (!world.terrain.controls().empty()) {
+        const auto& tc = world.terrain.controls();
+        logLine(0, "road controls: " + std::to_string(tc.count(ControlKind::Signal)) + " signal heads in " + std::to_string(tc.groups().size()) +
+                   " groups, " + std::to_string(tc.count(ControlKind::Stop)) + " STOP, " + std::to_string(tc.count(ControlKind::GiveWay)) + " GIVE WAY, " +
+                   std::to_string(tc.count(ControlKind::NoEntry)) + " NO ENTRY, " + std::to_string(tc.count(ControlKind::SpeedLimit)) + " speed-limit signs, " +
+                   std::to_string(tc.count(ControlKind::PedCrossing)) + " crossings");
     }
     if (traffic.enabled())
         logLine(0, "traffic: " + std::to_string(traffic.vehicles().size()) + " vehicles, " + std::to_string(traffic.pedestrians().size()) + " pedestrians (seed " + std::to_string(trafficCfg_.seed) + ")");
@@ -202,6 +214,7 @@ void Session::tickAll(const std::vector<DriverInputs>& rawIn) {
         std::size_t before = a.events().size();
         a.update(world, ev);
         if (interactions) interact_[static_cast<std::size_t>(i)].update(world, traffic, notices, a);
+        controlMon_[static_cast<std::size_t>(i)].update(world, a);
         for (std::size_t k = before; k < a.events().size(); ++k) {
             const auto& e = a.events()[k];
             char b[260]; std::snprintf(b, sizeof b, "%sSCORE %s: %s (-%.1f%s)", shared ? ("[" + slotLabel(i) + "] ").c_str() : "", e.rule.c_str(), e.message.c_str(), e.penalty, e.critical ? ", CRITICAL" : "");
@@ -210,6 +223,18 @@ void Session::tickAll(const std::vector<DriverInputs>& rawIn) {
         if (shared && !wasFinished && a.finished()) logLine(world.time(), "[" + slotLabel(i) + "] lesson finished: " + a.finishReason());
     }
     if (finished()) logLine(world.time(), shared ? "shared session finished" : "lesson finished: " + assessor.finishReason());
+}
+
+double Session::advisorySpeed(int slot, const std::vector<Vec3>& path, std::size_t from, bool* urgent) const {
+    if (urgent) *urgent = false;
+    double cap = 1e9;
+    if (traffic.enabled()) cap = traffic.advisorySpeed(world, slot, path, from, urgent);
+    if (slot >= 0 && static_cast<std::size_t>(slot) < controlMon_.size()) {
+        bool u = false;
+        double c2 = controlMon_[static_cast<std::size_t>(slot)].advisorySpeed(world, path, from, &u);
+        if (c2 < cap) { cap = c2; if (urgent) *urgent = u; }
+    }
+    return cap;
 }
 
 void Session::setInputFault(int slot, bool lost) {
@@ -260,6 +285,14 @@ Json Session::commandForSlot(const std::string& rawCmd, int slot) {
     }
     else if (c == "clear_faults") v.repair();
     else if (c == "wet") { std::string on; is >> on; world.terrain.setGlobalWet(on != "off"); }
+    else if (c == "signals") {
+        // signals auto|off|flashing : instructor override for every traffic signal (signal failure drills)
+        std::string m; is >> m;
+        if (m == "auto" || m == "on") world.terrain.controls().setMode(SignalMode::Auto);
+        else if (m == "off" || m == "dark") world.terrain.controls().setMode(SignalMode::Off);
+        else if (m == "flashing" || m == "amber") world.terrain.controls().setMode(SignalMode::FlashingAmber);
+        else { r["ok"] = false; r["error"] = "signals auto|off|flashing"; }
+    }
     else if (c == "payload") { double kg = 0; is >> kg; v.setPayload(kg); }
     else if (c == "penalty") {
         double pts = 0; is >> pts; std::string reason; std::getline(is, reason);
@@ -323,6 +356,15 @@ Json Session::stationCommand(const std::string& cmdLine, const std::string& c, s
         r["slot"] = slot; r["slots"] = slots(); r["slot_label"] = slotLabel(slot);
         if (shared) { r["shared_id"] = sharedId; r["shared_title"] = sharedTitle; }
         r["station_connected"] = slot < static_cast<int>(stations_.size()) && stations_[static_cast<std::size_t>(slot)].port != 0;
+        {
+            const auto& tcs = world.terrain.controls();
+            if (!tcs.empty()) {
+                r["signals"] = tcs.count(ControlKind::Signal);
+                r["signs"] = static_cast<int>(tcs.controls().size()) - tcs.count(ControlKind::Signal);
+                SignalMode m = tcs.mode();
+                r["signal_mode"] = m == SignalMode::Off ? "off" : m == SignalMode::FlashingAmber ? "flashing" : "auto";
+            }
+        }
         if (traffic.enabled()) {
             int cars = 0, peds = 0;
             for (auto& tv : traffic.vehicles()) cars += tv.active;
@@ -417,6 +459,18 @@ Json Session::stationCommand(const std::string& cmdLine, const std::string& c, s
             e.push(r1(tv.profile().length)); e.push(r1(tv.profile().width)); e.push(slotLabel(i)); e.push(traineeIdOf(i));
             tr.push(e);
         }
+        // signal heads: [x, y, heading, aspect 0 green 1 amber 2 red 3 dark 4 flashing]
+        Json sig = Json::array();
+        const auto& tcs = world.terrain.controls();
+        for (std::size_t k = 0; k < tcs.controls().size(); ++k) {
+            const auto& tcc = tcs.controls()[k];
+            if (tcc.kind != ControlKind::Signal) continue;
+            Json e = Json::array();
+            e.push(r1(tcc.pos.x)); e.push(r1(tcc.pos.y)); e.push(std::round(tcc.heading * 100) / 100);
+            e.push(static_cast<int>(tcs.aspect(static_cast<int>(k), world.time())));
+            sig.push(e);
+        }
+        r["signals"] = sig;
         r["vehicles"] = cars; r["pedestrians"] = peds; r["trainees"] = tr; r["slot"] = slot;
         r["time"] = world.time();
     }
