@@ -15,10 +15,13 @@
 #include <string>
 #include <vector>
 #include "devices.h"
+#include "display_views.h"
 #include "render_fx.h"
 #include "roads_render.h"
 #include "vehicle_model.h"
 #include "weather_fx.h"
+#include "vr_openxr.h"
+#include "ids/display.h"
 #include "nightvision_fx.h"
 #include "ids/autodriver.h"
 #include "ids/beamng.h"
@@ -277,6 +280,8 @@ int main(int argc, char** argv) {
     std::string weatherArg;      // --weather "night rain": conditions at the start (as the instructor command)
     bool othersParked = false;   // local shared lesson: other trainee vehicles parked instead of reference drivers
     std::string beamngPath;      // --beamng: optional BeamNG.tech vehicle physics (docs/BEAMNG.md)
+    std::string displayPath;     // --display: monitor / triple-screen / VR rig file (docs/DISPLAYS.md)
+    bool vrArg = false, sizeGiven = false;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -286,7 +291,9 @@ int main(int argc, char** argv) {
         else if (a == "--telemetry") telemetry = next();
         else if (a == "--instructor-port") instructorPort = std::atoi(next().c_str());
         else if (a == "--fullscreen") fullscreen = true;
-        else if (a == "--size") { width = std::atoi(next().c_str()); height = std::atoi(next().c_str()); }
+        else if (a == "--size") { width = std::atoi(next().c_str()); height = std::atoi(next().c_str()); sizeGiven = true; }
+        else if (a == "--display") displayPath = next();
+        else if (a == "--vr") vrArg = true;
         else if (a == "--list-devices") listDevices = true;
         else if (a == "--auto") autoDrive = true;
         else if (a == "--camera") startCam = std::atoi(next().c_str());
@@ -309,7 +316,7 @@ int main(int argc, char** argv) {
         else { std::printf("usage: ids_viewer [--lesson FILE] [--data DIR] [--devices CAL.json] [--telemetry HOST:PORT]\n"
                            "                  [--instructor-port N] [--fullscreen] [--size W H] [--list-devices] [--auto]\n"
                            "                  [--others-parked] [--quality low|medium|high] [--orbit YAW PITCH DIST] [--no-hud]\n"
-                           "                  [--bench FRAMES] [--beamng BRIDGE.json]\n"
+                           "                  [--bench FRAMES] [--beamng BRIDGE.json] [--display RIG.json] [--vr]\n"
                            "                  [--weather \"night rain\" | \"time 21:30 fog 120\"]\n"
                            "       ids_viewer --join HOST_IP --slot N [--instructor-port BASE] [--data DIR] [--devices CAL.json] ...\n"
                            "  --join: drive slot N (0 = Station 1) of a shared session hosted by ids_headless --serve on\n"
@@ -317,7 +324,10 @@ int main(int argc, char** argv) {
                            "  --others-parked: with a shared lesson run locally, park the other trainee vehicles\n"
                            "          instead of giving them reference drivers.\n"
                            "  --beamng: use a running, separately licensed BeamNG.tech for the vehicle physics\n"
-                           "          (docs/BEAMNG.md; example settings in data/beamng/bridge.json).\n"); return 0; }
+                           "          (docs/BEAMNG.md; example settings in data/beamng/bridge.json).\n"
+                           "  --display: one monitor, three monitors (triple screen) or VR headset, measured for this rig\n"
+                           "          (docs/DISPLAYS.md; examples in data/display/). Default: data/display/station.json if present.\n"
+                           "  --vr: drive in a VR headset through the active OpenXR runtime (same as a display file with mode vr).\n"); return 0; }
     }
 
     DeviceManager devices;
@@ -395,10 +405,49 @@ int main(int argc, char** argv) {
         std::printf("BeamNG.tech bridge connected (%s, inputs from %s)\n", beamng->config().lockstep ? "lockstep" : "realtime", beamng->inputsFromBeamng() ? "BeamNG" : "this station");
     }
 
-    SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE | (benchFrames > 0 ? 0 : FLAG_VSYNC_HINT));
+    // ---- driver display: built-in camera, measured monitor(s), or VR headset
+    DisplayRig rig;
+    if (displayPath.empty() && std::filesystem::exists(dataDir + "/display/station.json")) displayPath = dataDir + "/display/station.json";
+    if (!displayPath.empty()) {
+        std::string derr;
+        rig = DisplayRig::loadFile(displayPath, &derr);
+        if (!derr.empty()) { std::fprintf(stderr, "error: --display: %s\n", derr.c_str()); return 1; }
+        for (const auto& p : rig.validate()) std::fprintf(stderr, "display warning (%s): %s\n", displayPath.c_str(), p.c_str());
+        if (rig.monitors()) {
+            std::printf("display: %s, %zu screen%s, %.0f deg across", rig.name.empty() ? displayPath.c_str() : rig.name.c_str(), rig.screens().size(),
+                        rig.screens().size() == 1 ? "" : "s", rig.totalHfovDeg());
+            for (const auto& sc : rig.screens()) std::printf(" [%.0f x %.0f deg]", sc.hfovDeg(), sc.vfovDeg());
+            std::printf("\n");
+        }
+    }
+    if (vrArg) rig.mode = DisplayRig::Mode::Vr;
+    const bool wantVr = rig.mode == DisplayRig::Mode::Vr;
+    const std::vector<DisplayRig::Screen> rigScreens = rig.screens();
+
+    SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE | (benchFrames > 0 || wantVr ? 0 : FLAG_VSYNC_HINT));
     InitWindow(width, height, "IDS - Indigenous Driving Simulator");
-    if (fullscreen) ToggleFullscreen();
+    if (rig.monitors() && rig.spanWindow && !sizeGiven && rigScreens.size() == 3) std::printf("display: %s\n", ids_view::spanWindowOverMonitors());
+    else if (fullscreen) ToggleFullscreen();
     SetTargetFPS(benchFrames > 0 ? 0 : 60);
+    // VR headset (optional): the headset paces the frames; the desktop window shows the left eye.
+    ids_vr::Session vr;
+    bool vrOn = false;
+    RenderTexture2D eyeRT[2] = {};
+    RenderTexture2D vrPanel{};
+    unsigned int vrBlitFbo = 0;
+    if (wantVr) {
+        std::string verr;
+        if (!vr.init(rig.vrSupersample, &verr)) {
+            std::fprintf(stderr, "VR: %s - continuing on the monitor\n", verr.c_str());
+        } else {
+            vrOn = true;
+            std::printf("VR: %s\n", vr.description().c_str());
+            for (auto& e : eyeRT) e = LoadRenderTexture(vr.width(), vr.height());
+            vrPanel = LoadRenderTexture(640, 150);
+            vrBlitFbo = rlLoadFramebuffer();
+        }
+    }
+    bool vrPacing = false;   // the headset session is running and sets the frame rate
     std::vector<double> benchTimes;
     double benchLast = 0;
     SetExitKey(KEY_NULL);
@@ -495,7 +544,16 @@ int main(int argc, char** argv) {
     std::size_t logSeen = 0;
     std::uint64_t seenGeneration = s.generation();
 
+    ids_vr::Frame vrFrame;
+    Vec3 vrHeadFwd{1, 0, 0};   // driver's head direction in body axes, from the headset (mirror checks)
     while (!WindowShouldClose()) {
+        bool vrFrameBegun = false;
+        if (vrOn) {
+            if (!vr.poll()) break;   // the runtime asked us to close
+            if (vr.running() != vrPacing) { vrPacing = vr.running(); SetTargetFPS(vrPacing || benchFrames > 0 ? 0 : 60); }
+            vrFrameBegun = vr.beginFrame(vrFrame);
+            if (IsKeyPressed(KEY_HOME)) vr.recenter();
+        }
         double frameDt = std::min(0.1, static_cast<double>(GetFrameTime()));
         devices.poll();
 
@@ -534,6 +592,16 @@ int main(int argc, char** argv) {
         // Looking at a mirror (head turn) counts as an observation check.
         lookYaw = IsKeyDown(KEY_J) ? 60 : IsKeyDown(KEY_L) ? -60 : (IsKeyDown(KEY_K) ? 180 : 0);
         kb.mirrorCheckLeft = IsKeyDown(KEY_J); kb.mirrorCheckRight = IsKeyDown(KEY_L); kb.mirrorCheckCentre = IsKeyDown(KEY_K) || IsKeyDown(KEY_M);
+        if (vrOn && vrFrame.tracked && camMode == 0) {
+            // in the headset a real head turn towards a mirror is the observation check (within 15 degrees)
+            const Vehicle& me = *s.world.vehicles[static_cast<std::size_t>(own)];
+            const auto& mir = me.profile().mirrors;
+            bool* chk[3] = {&kb.mirrorCheckLeft, &kb.mirrorCheckRight, &kb.mirrorCheckCentre};
+            for (std::size_t m = 0; m < 3 && m < mir.size(); ++m) {
+                Vec3 d = (mir[m] - me.profile().driverEye).normalized();
+                if (d.dot(vrHeadFwd) > std::cos(deg2rad(15.0))) *chk[m] = true;
+            }
+        }
 
         // ---- instructor / station keys
         if (IsKeyPressed(KEY_C)) camMode = (camMode + 1) % 4;
@@ -640,17 +708,26 @@ int main(int argc, char** argv) {
         cam.fovy = 55; cam.projection = CAMERA_PERSPECTIVE; cam.up = {0, 1, 0};
         Vec3 vp = veh.position();
         const Mat3& F = veh.frame();
+        const Json& drvJ = veh.profile().raw["driver"];
+        const bool headOutNow = hatchUp && drvJ.has("eye_hatch_up");
+        const Vec3 eyeBody = headOutNow ? Vec3{drvJ["eye_hatch_up"][0].num(), drvJ["eye_hatch_up"][1].num(), drvJ["eye_hatch_up"][2].num()} : veh.profile().driverEye;
+        ids_view::Head head;   // driver's head for the measured monitor rig
+        const bool rigView = camMode == 0 && !rigScreens.empty();
         if (camMode == 0) {
-            const Json& dj = veh.profile().raw["driver"];
-            bool headOut = hatchUp && dj.has("eye_hatch_up");
-            Vec3 eyeB = headOut ? Vec3{dj["eye_hatch_up"][0].num(), dj["eye_hatch_up"][1].num(), dj["eye_hatch_up"][2].num()} : veh.profile().driverEye;
-            Vec3 eye = veh.bodyToWorld(eyeB);
+            Vec3 eye = veh.bodyToWorld(eyeBody);
             double y = deg2rad(lookYaw);
-            Vec3 dir = F * Vec3{std::cos(y), std::sin(y), headOut ? (veh.lastInputs().nightVision ? -0.12 : -0.3) : -0.06};   // head out of the hatch: looking over the hull front (further ahead with goggles)
+            Vec3 dir = F * Vec3{std::cos(y), std::sin(y), headOutNow ? (veh.lastInputs().nightVision ? -0.12 : -0.3) : -0.06};   // head out of the hatch: looking over the hull front (further ahead with goggles)
             cam.position = V(eye); cam.target = V(eye + dir * 10); cam.up = V(F.c2); cam.fovy = 65;
             // night-vision goggles: a round picture of about 40 degrees (the night periscope keeps the vision blocks)
-            bool periscope = !headOut && dj.has("eye_hatch_up") && dj.has("vision");
+            bool periscope = !headOutNow && drvJ.has("eye_hatch_up") && drvJ.has("vision");
             if (veh.lastInputs().nightVision && !periscope) cam.fovy = ids_render::NightVisionFx::kGoggleFovy;
+            // monitors: straight ahead is level; the screens' own geometry (eye height) sets what is seen
+            double pitch = deg2rad(rig.lookDownDeg) + (headOutNow ? std::atan(0.3) : 0.0);
+            Vec3 level = F * Vec3{std::cos(y), std::sin(y), 0};
+            head.eye = eye;
+            head.fwd = (level * std::cos(pitch) - F.c2 * std::sin(pitch)).normalized();
+            head.up = (F.c2 * std::cos(pitch) + level * std::sin(pitch)).normalized();
+            head.right = head.fwd.cross(head.up).normalized();
         } else if (camMode == 1) {
             double L = veh.profile().length + (veh.trailer() ? veh.trailer()->profile().length * 0.8 : 0.0);
             Vec3 back = F * Vec3{-(L * 0.9 + 5), 0, 0}; back.z = 0;
@@ -686,39 +763,135 @@ int main(int argc, char** argv) {
             }
         }
 
-        int W = GetScreenWidth(), H = GetScreenHeight();
-        bool headOutNow = hatchUp && veh.profile().raw["driver"].has("eye_hatch_up");
+        art.setHatchOpen(headOutNow ? &veh : nullptr);
+        double shownTime = joined ? client.hostTime() : s.world.time();
+
         // night-vision device: the driver's view goes through the image intensifier
         const bool nvgView = camMode == 0 && veh.lastInputs().nightVision;
-        const bool nvgPeriscope = nvgView && !headOutNow && veh.profile().raw["driver"].has("eye_hatch_up") && veh.profile().raw["driver"].has("vision");
+        const bool nvgPeriscope = nvgView && !headOutNow && drvJ.has("eye_hatch_up") && drvJ.has("vision");
         float nvgGain = 1.f, nvgOver = 0.f;
         if (nvgView) {
             nvgGain = ids_render::NightVisionFx::gainFor(wx.ambient(), wx.daylight());
             nvgOver = ids_render::NightVisionFx::overloadFor(wx.daylight());
-            BeginTextureMode(nv.target(W, H));
-        } else BeginDrawing();
-        ClearBackground({150, 190, 230, 255});
-        BeginMode3D(cam);
-        art.setHatchOpen(headOutNow ? &veh : nullptr);
-        wx.setNightVisionGain(nvgGain);
-        drawWorld(fx, art, wx, s, sc, cam, own, camMode == 0 && !headOutNow ? own : -1, debug, now);
-        wx.setNightVisionGain(1.f);
-        EndMode3D();
-        if (camMode == 0 && !headOutNow) wx.drawWindscreen(s, own, W, H);
-        if (nvgView) {
-            EndTextureMode();
-            BeginDrawing();
-            ClearBackground(BLACK);
-            nv.composite(nvgPeriscope ? ids_render::NightVisionFx::Mode::Periscope : ids_render::NightVisionFx::Mode::Goggles, nvgGain, nvgOver, GetTime(), W, H);
-            if (nvgOver > 0.3f) DrawText("NIGHT VISION: TOO BRIGHT - take the device off in daylight", W / 2 - 300, 40, 22, ORANGE);
         }
 
+        // ---- VR headset: both eyes from the driver's seat, mirrors and a small panel in the cab
+        const bool vrRender = vrFrameBegun && vrFrame.shouldRender;
+        if (vrRender) {
+            {   // the panel: speed, gear, score and the latest lesson message
+                const auto& ps0 = veh.powertrain().state();
+                BeginTextureMode(vrPanel);
+                ClearBackground({10, 12, 14, 200});
+                char pb[160];
+                std::snprintf(pb, sizeof pb, "%3.0f km/h", veh.telemetry().speedKph); DrawText(pb, 16, 12, 56, RAYWHITE);
+                bool aut = veh.profile().gearbox.type == TransmissionType::Automatic;
+                if (aut) std::snprintf(pb, sizeof pb, "%c%s", ps0.autoMode, ps0.autoMode == 'D' ? std::to_string(ps0.gear).c_str() : "");
+                else std::snprintf(pb, sizeof pb, "%s", ps0.gear < 0 ? "R" : (ps0.gear == 0 ? "N" : std::to_string(ps0.gear).c_str()));
+                DrawText(pb, 290, 8, 64, GOLD);
+                std::snprintf(pb, sizeof pb, "score %.0f   %.0f s%s", s.assessorOf(own).score(), shownTime, s.paused ? "   PAUSED" : "");
+                DrawText(pb, 400, 22, 24, LIGHTGRAY);
+                if (!recentLog.empty()) DrawText(recentLog.back().substr(0, 52).c_str(), 16, 96, 24, LIGHTGRAY);
+                EndTextureMode();
+            }
+            for (int e = 0; e < 2; ++e) {
+                const auto& E = vrFrame.eyes[e];
+                Camera3D ec = ids_view::eyeCamera(veh, eyeBody, E.pos, E.quat);
+                BeginTextureMode(eyeRT[e]);
+                ClearBackground({150, 190, 230, 255});
+                ids_view::beginOffAxis3D(ec, std::tan(E.angleLeft), std::tan(E.angleRight), std::tan(E.angleDown), std::tan(E.angleUp));
+                wx.setNightVisionGain(nvgGain);   // monitors and headset: intensifier brightness, without the goggle mask
+                drawWorld(fx, art, wx, s, sc, ec, own, headOutNow ? -1 : own, debug, now);
+                wx.setNightVisionGain(1.f);
+                if (mirrorsOn) ids_view::drawMirrorsInWorld(veh, mirrorTex, 3, ec.position);
+                if (hud) ids_view::drawPanelInWorld(veh, eyeBody, vrPanel.texture);
+                EndMode3D();
+                EndTextureMode();
+                if (unsigned int tex = vr.acquire(e)) {   // copy into the headset's image (raw bytes: already display-encoded)
+                    rlFramebufferAttach(vrBlitFbo, tex, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D, 0);
+                    rlBindFramebuffer(RL_READ_FRAMEBUFFER, eyeRT[e].id);
+                    rlBindFramebuffer(RL_DRAW_FRAMEBUFFER, vrBlitFbo);
+                    rlBlitFramebuffer(0, 0, vr.width(), vr.height(), 0, 0, vr.width(), vr.height(), 0x00004000);   // GL_COLOR_BUFFER_BIT
+                    rlBindFramebuffer(RL_READ_FRAMEBUFFER, 0);
+                    rlBindFramebuffer(RL_DRAW_FRAMEBUFFER, 0);
+                }
+                vr.release(e);
+            }
+            vrHeadFwd = ids_view::headForwardBody(vrFrame.eyes[0].quat);
+        }
+        if (vrFrameBegun) vr.endFrame(vrRender);
+
+        int W = GetScreenWidth(), H = GetScreenHeight();
+        if (nvgView && !vrRender && !rigView) BeginTextureMode(nv.target(W, H));
+        else BeginDrawing();
+        ClearBackground({150, 190, 230, 255});
+        const bool mirrorsInWorld = rig.worldMirrors && (rigView || vrRender);
+        // a mirror no monitor can show (often a door mirror below a narrow screen) stays a panel picture
+        bool mirrorOverlay[3] = {!mirrorsInWorld, !mirrorsInWorld, !mirrorsInWorld};
+        if (mirrorsInWorld && rigView) {
+            const auto& mir = veh.profile().mirrors;
+            for (std::size_t m = 0; m < 3 && m < mir.size(); ++m) {
+                Vec3 d = veh.bodyToWorld(mir[m]) - head.eye;
+                Vec3 e{d.dot(head.right), d.dot(head.up), -d.dot(head.fwd)};   // eye frame
+                bool seen = false;
+                for (const auto& scr : rigScreens) {
+                    double w = -e.dot(scr.normal), u = e.dot(scr.right), v = e.dot(scr.up);
+                    double k = 0.06 / std::max(0.2, d.length());   // at least half the glass on a screen
+                    if (w > 0 && u / w >= scr.l + k && u / w <= scr.r - k && v / w >= scr.b + k && v / w <= scr.t - k) seen = true;
+                }
+                mirrorOverlay[m] = !seen;
+            }
+        }
+        int hudX0 = 0;
+        if (vrRender) {   // desktop: the left eye, cropped to the window, for the instructor
+            float ew = static_cast<float>(eyeRT[0].texture.width), eh = static_cast<float>(eyeRT[0].texture.height);
+            float sh = std::min(eh, ew * H / std::max(1, W)), sw = sh * W / std::max(1, H);
+            DrawTexturePro(eyeRT[0].texture, {(ew - sw) / 2, (eh - sh) / 2, sw, -sh}, {0, 0, static_cast<float>(W), static_cast<float>(H)}, {0, 0}, 0, WHITE);
+        } else if (rigView) {   // measured monitors: one off-axis view per screen
+            const int RW = GetRenderWidth(), RH = GetRenderHeight();
+            for (const auto& scr : rigScreens) {
+                int x0 = static_cast<int>(scr.x0 * RW), x1 = static_cast<int>(scr.x1 * RW);
+                rlViewport(x0, 0, x1 - x0, RH);
+                Camera3D sc3 = ids_view::screenCamera(head, scr);
+                ids_view::beginOffAxis3D(sc3, scr.l, scr.r, scr.b, scr.t);
+                wx.setNightVisionGain(nvgGain);
+                drawWorld(fx, art, wx, s, sc, sc3, own, headOutNow ? -1 : own, debug, now);
+                wx.setNightVisionGain(1.f);
+                if (mirrorsInWorld && mirrorsOn) ids_view::drawMirrorsInWorld(veh, mirrorTex, 3, sc3.position);
+                EndMode3D();
+            }
+            rlViewport(0, 0, RW, RH);
+            if (rigScreens.size() == 3) {
+                const auto& hs = rigScreens[static_cast<std::size_t>(std::clamp(rig.hudScreen, 0, 2))];
+                hudX0 = static_cast<int>(hs.x0 * W); W = static_cast<int>(hs.x1 * W) - hudX0;
+            }
+            const auto& mid = rigScreens[rigScreens.size() / 2];
+            rlPushMatrix(); rlTranslatef(static_cast<float>(mid.x0 * GetScreenWidth()), 0, 0);
+            if (!headOutNow) wx.drawWindscreen(s, own, static_cast<int>((mid.x1 - mid.x0) * GetScreenWidth()), H);
+            rlPopMatrix();
+        } else {
+            BeginMode3D(cam);
+            wx.setNightVisionGain(nvgGain);
+            drawWorld(fx, art, wx, s, sc, cam, own, camMode == 0 && !headOutNow ? own : -1, debug, now);
+            wx.setNightVisionGain(1.f);
+            EndMode3D();
+            if (camMode == 0 && !headOutNow) wx.drawWindscreen(s, own, W, H);
+            if (nvgView) {
+                EndTextureMode();
+                BeginDrawing();
+                ClearBackground(BLACK);
+                nv.composite(nvgPeriscope ? ids_render::NightVisionFx::Mode::Periscope : ids_render::NightVisionFx::Mode::Goggles, nvgGain, nvgOver, GetTime(), W, H);
+            }
+        }
+        if (nvgOver > 0.3f) DrawText("NIGHT VISION: TOO BRIGHT - take the device off in daylight", W / 2 - 300, 40, 22, ORANGE);
+
         if (IsKeyPressed(KEY_F11)) hud = !hud;
-        double shownTime = joined ? client.hostTime() : s.world.time();
+        rlPushMatrix();
+        rlTranslatef(static_cast<float>(hudX0), 0, 0);   // triple screen: the panels go on the chosen screen
         if (hud) {
         if (mirrorsOn) {
             const auto& mir = veh.profile().mirrors;
             for (std::size_t m = 0; m < 3 && m < mir.size(); ++m) {
+                if (!mirrorOverlay[m]) continue;
                 Texture2D t = mirrorTex[m].texture;
                 float mw = static_cast<float>(t.width), mh = static_cast<float>(t.height);
                 float x = m == 0 ? 10.f : (m == 1 ? W - mw * 0.75f - 10.f : W / 2.f - mw * 0.75f / 2);
@@ -845,7 +1018,7 @@ int main(int argc, char** argv) {
                 "C camera  F2 beams  F3 pause  F4 reset",
                 "F9 mirrors  F10 auto-driver  F11 hide panels  F1 hide help",
                 "Trailer: T legs  Y air lines  P trailer brake  O release",
-                "U driver's hatch up/down (armoured vehicles)",
+                "U driver's hatch up/down (armoured vehicles)   Home re-centre VR seat",
                 "' blackout lights  / night vision  \\ green/white phosphor",
                 "Instructor UDP port: see README (pause, fault, ...)",
             };
@@ -854,6 +1027,7 @@ int main(int argc, char** argv) {
         }
         DrawFPS(W - 90, H - 140);
         }
+        rlPopMatrix();
         EndDrawing();
 
         if (screenshotAt >= 0 && shownTime >= screenshotAt) { TakeScreenshot(screenshotPath.c_str()); break; }
@@ -874,6 +1048,7 @@ int main(int argc, char** argv) {
     if (joined) {   // the host keeps the recording and report of a shared session
         client.request("leave", 0.3);
         for (auto& t : mirrorTex) UnloadRenderTexture(t);
+        if (vrOn) { vr.shutdown(); for (auto& e : eyeRT) UnloadRenderTexture(e); UnloadRenderTexture(vrPanel); rlUnloadFramebuffer(vrBlitFbo); }
         art.clear();
         nv.shutdown();
         fx.shutdown();
@@ -894,6 +1069,7 @@ int main(int argc, char** argv) {
     std::printf("session saved: %s_replay.json / _report.json\n", base.c_str());
 
     for (auto& t : mirrorTex) UnloadRenderTexture(t);
+    if (vrOn) { vr.shutdown(); for (auto& e : eyeRT) UnloadRenderTexture(e); UnloadRenderTexture(vrPanel); rlUnloadFramebuffer(vrBlitFbo); }
     art.clear();
     nv.shutdown();
     fx.shutdown();
