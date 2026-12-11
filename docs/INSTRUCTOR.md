@@ -2,7 +2,7 @@
 
 `ids_instructor` is the instructor's screen. It controls one or more driver stations over the network, shows what the trainee is doing, replays sessions for debriefing and keeps the trainee records. It covers the specification's §3 requirement to "provide instructor control of scenarios and events, synchronised replay, and export of performance records", and to keep trainee records, scoring rules and reports in the IDS application rather than in the simulation engine.
 
-Instructors log in with their own accounts (§7). Chief instructors sign sessions and training levels off against the syllabus, which sets the lesson order, the pass criteria and the progression from level to level (§8). Several instructor PCs can share one set of records through the records server (§9).
+Instructors log in with their own accounts (§7). Chief instructors sign sessions and training levels off against the syllabus, which sets the lesson order, the pass criteria and the progression from level to level (§8). Several instructor PCs can share one set of records through the records server (§9). The **REPORTS** tab shows each trainee's progress over time and gives chief instructors course reports as PDF and CSV (§11).
 
 ![Instructor station, live view](images/instructor_live.png)
 
@@ -35,7 +35,9 @@ ids_headless --lesson data/lessons/basic_moveoff_stop.json --auto --serve
 | `--telemetry-port N` | `9200` | where this PC receives live telemetry (station 2 uses N+10, and so on) |
 | `--user NAME` | | fills in the user name on the log-in screen |
 | `--replay FILE` | | open a replay recording straight away |
-| `--view V` | `live` | start on `live`, `replay`, `trainees` or `accounts` |
+| `--view V` | `live` | start on `live`, `replay`, `trainees`, `reports` or `accounts` |
+| `--select ID` | | select a trainee (on the TRAINEES tab and for the trainee dashboard) |
+| `--course NAME` | | open the course report for this course on the REPORTS tab (`--view reports`) |
 
 The saved sessions carry the logged-in instructor's name and user name. For unattended demonstrations and screenshots only, `--user NAME` together with the environment variable `IDS_PASSWORD` logs in without the log-in screen. Do not use that on a working instructor PC.
 
@@ -129,7 +131,7 @@ Every instructor has an account. The station opens on a log-in screen, and the n
 | Role | May |
 |---|---|
 | Instructor | run lessons, faults, penalties and notes; save sessions and remarks (their own sessions); add trainees and edit profiles; export records |
-| Chief instructor | everything an instructor may, plus: approve or reject sessions (never their own), sign levels off and so move trainees up, override a prerequisite, change a trainee's level, edit any unsigned session, read the audit log |
+| Chief instructor | everything an instructor may, plus: approve or reject sessions (never their own), sign levels off and so move trainees up, override a prerequisite, change a trainee's level, edit any unsigned session, read the audit log, course reports (§11) |
 | Administrator | everything a chief instructor may, plus: add accounts, change roles, disable accounts and reset passwords |
 
 **First start.** When the records folder has no accounts, the station asks for the first administrator account. The administrator then adds the other accounts on the **ACCOUNTS** tab (or with `ids_records add-user`). Until that first account exists, the records are open to anyone, as they were before accounts existed. Existing records folders keep all their trainees and sessions.
@@ -233,3 +235,63 @@ On Windows and Ubuntu, add a line `ids://192.168.1.5:9300` to `stations.txt` and
 * Passwords never leave the instructor PC: the log-in is a challenge and response, and a new password travels as a salted key. The records traffic itself is **not encrypted**, so keep the records server on the closed training network, not on the internet.
 * Anyone who can write the records folder directly can change it. On the records PC, limit the folder to the account that runs the server and to administrators. On Ubuntu the shared workspace `/var/lib/ids-simulator` is writable by every local user, so run the records server from a folder of its own (for example `--records /srv/ids-records`) on a PC where trainees do not log in.
 * Every log-in (including failed ones), saved session, sign-off, override, level change and account change is appended to `audit.jsonl` with the user and the time.
+
+## 11. Dashboards and course reports
+
+The **REPORTS** tab and the `ids_records` commands below turn the saved sessions into progress dashboards and course reports. Nothing new is stored: every figure is worked out from the session history when you open it, so a report always matches the records. It works the same with a local records folder and with the shared records server.
+
+### Trainee dashboard
+
+![Trainee dashboard](images/reports_dashboard.png)
+
+Pick **Trainee** at the top left and choose a trainee. The dashboard shows:
+
+* **Figures:** sessions, share passed, average score, average of the last 5, the trend and how much of the syllabus is complete.
+* **Score per session:** every session in the order it was driven, green for a pass and red for a fail, with the pass mark as a dashed line. Point at the chart to read a session's date and score.
+* **Most common faults:** every scoring event that cost points or was critical, counted by rule (stall, lane position, speed and so on).
+* **Needs attention:** the reasons this trainee may need help (see the flags below).
+* **Syllabus:** required lessons complete, the current level and lessons waiting for a chief instructor's sign-off.
+
+**Progress report (PDF)** writes a one-page progress report with the score chart, the faults and the lesson table, ready to print and sign. **Open trainee record** goes to the full record on the TRAINEES tab. Any logged-in instructor may open any trainee's dashboard.
+
+**Trend** is the least-squares slope of the score over the last 10 sessions, in points per session: +1 or more is *improving*, -1 or less is *declining*, anything between is *steady*. It needs at least 3 sessions.
+
+**Flags.** A trainee is flagged when any of these is true:
+
+| Flag | When |
+|---|---|
+| N fails in a row | the latest 3 or more sessions were all fails |
+| critical error in the last 3 sessions | any of the latest 3 sessions had a critical error |
+| pass rate N% | at least 4 sessions and fewer than half passed |
+| scores declining | the trend is -1 point per session or worse |
+| N attempts at LESSON without a pass | 5 or more tries at one lesson and no pass yet |
+| no session for N days | an active trainee has not driven for 14 days or more (counted to the end of the report period, or today) |
+| no sessions yet | an active trainee has no session in the period |
+
+These thresholds are starting points chosen for this release, not Nigerian Army policy. Tell us the figures the school uses and they will be changed.
+
+### Course report
+
+![Course report](images/reports_course.png)
+
+Pick **Course** at the top left (chief instructors and administrators only) and choose a course, or **All courses**. Courses come from the *Course* field of each trainee's profile; spelling in capitals or small letters does not matter. The report shows the course figures, the weekly average score, weekly share passed and weekly faults per session (weeks start on Monday), the most common faults across the course and a table of every trainee with their trend, syllabus progress, top fault and flags. Click a trainee's row to open their dashboard.
+
+**From** and **To** limit the report to sessions in that period (YYYY-MM-DD, both days included; **Last 7 days**, **Last 30 days** and **All** fill them in). **Include inactive trainees** adds trainees marked inactive. Syllabus progress is always shown as it stands today, because sign-offs do not depend on the period.
+
+**Course PDF** writes the course report: the figures, the three weekly charts, the most common faults, the trainee table, the trainees needing attention with their reasons, a lesson table (tries, share passed, average score, how many trainees have passed, first-time passes and average tries to the first pass), the faults in detail, an instructor table (sessions run, trainees, share passed, average score, sessions approved by a chief instructor) and signature lines. **CSV tables** writes five files for Excel: `_trainees.csv`, `_lessons.csv`, `_faults.csv`, `_weekly.csv` (with a column for each of the five most common faults) and `_instructors.csv`. Exports go to the `exports` folder shown under the buttons.
+
+### From the command line
+
+```bash
+ids_records dashboard NA/12345                                   # progress summary in the terminal
+ids_records dashboard NA/12345 --from 2026-11-01 --pdf bello_progress.pdf
+ids_records courses                                              # course names with trainee counts
+ids_records --user musa course-report --course "Basic driver 1/26" --from 2026-11-01 --to 2026-12-11 \
+            --pdf course.pdf --csv course                         # writes course_trainees.csv and the other four
+ids_records --user musa course-report --level basic --unit "NASST Ojo"     # other filters; --inactive adds inactive trainees
+```
+
+`course-report` needs a chief instructor or administrator log-in (`--user`). With a shared records server, add `--db ids://HOST:9300` as usual.
+
+**Limits.** Course reports are refused to instructor accounts on the station and in `ids_records`, but an instructor station that is connected to the records already holds every session, so this is a matter of keeping the screens tidy, not of secrecy. The fault labels are made from the rule names in the lesson files (`lane_position` becomes *Lane position*).
+

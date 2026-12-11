@@ -8,11 +8,13 @@
 // CSV / HTML / PDF export). Instructors log in; chief instructors sign sessions and levels off
 // against the syllabus (data/syllabus); records can be a local folder or a shared records server.
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <tuple>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -23,6 +25,7 @@
 #define RAYGUI_IMPLEMENTATION
 #include "raygui.h"
 
+#include "ids/analytics.h"
 #include "ids/records.h"
 #include "ids/replay_player.h"
 #include "ids/session.h"
@@ -466,7 +469,7 @@ struct App {
     std::vector<std::unique_ptr<StationLink>> stations;
     std::vector<StationUi> ui;
     int active = 0;
-    int view = 0;   // 0 live, 1 replay, 2 trainees
+    int view = 0;   // 0 live, 1 replay, 2 trainees, 3 reports, 4 accounts
     Field instructor;
     std::string toast; double toastUntil = 0; Color toastColor = kText;
 
@@ -496,6 +499,16 @@ struct App {
     int tScroll = 0, tActive = -1, hScroll = 0, hActive = -1;
     std::string selectedTrainee;
     std::string exportDir;
+
+    // reports: trainee dashboards and course reports (rebuilt when the records change, at most every 3 s)
+    int repMode = 0;               // 0 trainee dashboard, 1 course report
+    std::string repTrainee;
+    Field repFrom, repTo;
+    bool repInactive = false;
+    int rtScroll = 0, rcScroll = 0, repCourse = 0, rpScroll = 0;
+    std::vector<std::pair<std::string, int>> repCourses; double repCoursesAt = -100;
+    TraineeDashboard dash; std::string dashKey; double dashAt = -100;
+    CourseReport course; std::string courseKey; double courseAt = -100;
 
     void say(const std::string& s, Color c = kText) { toast = s; toastUntil = GetTime() + 6; toastColor = c; std::printf("%s\n", s.c_str()); }
     StationLink& st() { return *stations[static_cast<std::size_t>(active)]; }
@@ -575,13 +588,13 @@ static void drawTopBar(App& app, int W) {
     }
     const UserAccount* me = app.db.currentUser();
     std::string who = me ? me->displayName() + "  (" + roleTitle(me->role) + ")" : "not logged in";
-    float wx = static_cast<float>(W) - 470 - 96 - 10 - TW(who, 15);
+    float wx = static_cast<float>(W) - 530 - 96 - 10 - TW(who, 15);
     T(wx, 15, 15, me ? kText : kWarn, "%s", who.c_str());
-    if (me && button({static_cast<float>(W) - 470 - 96, 9, 90, 30}, "Sign out")) {
+    if (me && button({static_cast<float>(W) - 530 - 96, 9, 90, 30}, "Sign out")) {
         app.db.logout(); app.loginPw.v.clear(); app.loginMsg = "Signed out"; app.view = 0;
     }
     int v = app.view;
-    GuiToggleGroup({static_cast<float>(W) - 466, 9, 112, 30}, "LIVE;REPLAY;TRAINEES;ACCOUNTS", &v);
+    GuiToggleGroup({static_cast<float>(W) - 526, 9, 102, 30}, "LIVE;REPLAY;TRAINEES;REPORTS;ACCOUNTS", &v);
     app.view = v;
 }
 
@@ -1396,6 +1409,322 @@ static void afterLogin(App& app) {
     if (me) app.say("Logged in as " + me->displayName() + " (" + roleTitle(me->role) + ")", kGood);
 }
 
+// ----------------------------------------------------------------------------- reports: dashboards and course reports
+
+static const Color kSeries = {51, 140, 237, 255}, kSeries2 = {231, 102, 36, 255}, kGrid = {44, 48, 58, 255};
+
+static void statTile(Rectangle r, const std::string& value, const std::string& label, Color vc = kText) {
+    DrawRectangleRec(r, {28, 31, 38, 255});
+    DrawRectangleLinesEx(r, 1, {60, 66, 80, 255});
+    T(r.x + 10, r.y + 6, 24, vc, "%s", value.c_str());
+    T(r.x + 10, r.y + r.height - 20, 13, kDim, "%s", clip(label, 13, r.width - 16).c_str());
+}
+
+static void tileRow(Col& c, const std::vector<std::tuple<std::string, std::string, Color>>& t) {
+    auto cells = c.cells(58, static_cast<int>(t.size()));
+    for (std::size_t i = 0; i < t.size(); ++i) statTile(cells[i], std::get<0>(t[i]), std::get<1>(t[i]), std::get<2>(t[i]));
+}
+
+static std::string ddmm(const std::string& ymd) { return ymd.size() >= 10 ? ymd.substr(8, 2) + "/" + ymd.substr(5, 2) : ymd; }
+
+// Line chart, values 0..vmax (negative = no data), optional dashed reference line, pass/fail markers.
+static void uiLineChart(Rectangle r, const char* title, const std::vector<double>& v, const std::vector<std::string>& xl, double vmax,
+                        double ref, const std::vector<int>& passFail = {}) {
+    chartFrame(r, title);
+    Rectangle p{r.x + 34, r.y + 34, r.width - 46, r.height - 58};
+    for (int i = 0; i <= 4; ++i) T(r.x + 4, p.y + p.height - p.height * i / 4.f - 7, 12, kDim, "%.0f", vmax * i / 4.0);
+    if (v.empty()) { T(p.x + 10, p.y + p.height / 2 - 8, 15, kDim, "No sessions in this period"); return; }
+    auto X = [&](std::size_t i) { return v.size() == 1 ? p.x + p.width / 2 : p.x + p.width * static_cast<float>(i) / static_cast<float>(v.size() - 1); };
+    auto Y = [&](double val) { return p.y + p.height - p.height * static_cast<float>(std::clamp(val / vmax, 0.0, 1.0)); };
+    if (ref > 0) {
+        for (float sx = p.x; sx < p.x + p.width; sx += 10) DrawLineEx({sx, Y(ref)}, {std::min(sx + 5, p.x + p.width), Y(ref)}, 1.f, kDim);
+        T(p.x + p.width - 90, Y(ref) + 4, 12, kDim, "pass mark %.0f", ref);
+    }
+    for (std::size_t i = 1; i < v.size(); ++i)
+        if (v[i - 1] >= 0 && v[i] >= 0) DrawLineEx({X(i - 1), Y(v[i - 1])}, {X(i), Y(v[i])}, 2.f, kSeries);
+    for (std::size_t i = 0; i < v.size(); ++i) {
+        if (v[i] < 0) continue;
+        Color c = passFail.empty() ? kSeries : passFail[i] ? kGood : kBad;
+        DrawCircleV({X(i), Y(v[i])}, 5.f, {28, 31, 38, 255});
+        DrawCircleV({X(i), Y(v[i])}, 4.f, c);
+    }
+    // hover: value of the nearest point
+    Vector2 m = GetMousePosition();
+    if (CheckCollisionPointRec(m, p)) {
+        std::size_t best = 0; float bd = 1e9f;
+        for (std::size_t i = 0; i < v.size(); ++i) if (v[i] >= 0 && std::fabs(X(i) - m.x) < bd) { bd = std::fabs(X(i) - m.x); best = i; }
+        if (bd < 1e8f) {
+            DrawLineEx({X(best), p.y}, {X(best), p.y + p.height}, 1.f, {90, 98, 114, 255});
+            std::string tip = (best < xl.size() ? xl[best] + "  " : std::string()) + TextFormat("%.1f", v[best]);
+            float tw = TW(tip, 14) + 12, tx = std::min(X(best) + 8, r.x + r.width - tw - 4);
+            DrawRectangleRec({tx, p.y + 2, tw, 22}, {18, 20, 25, 235});
+            T(tx + 6, p.y + 5, 14, kText, "%s", tip.c_str());
+        }
+    }
+    std::size_t step = std::max<std::size_t>(1, (xl.size() + 6) / 7);
+    for (std::size_t i = 0; i < xl.size(); i += step) T(X(i) - TW(xl[i], 12) / 2, p.y + p.height + 6, 12, kDim, "%s", xl[i].c_str());
+}
+
+static void uiBarChart(Rectangle r, const char* title, const std::vector<double>& v, const std::vector<std::string>& xl) {
+    chartFrame(r, title);
+    Rectangle p{r.x + 34, r.y + 34, r.width - 46, r.height - 58};
+    double vmax = 0; for (double a : v) vmax = std::max(vmax, a);
+    double nice = vmax <= 1 ? 1 : vmax <= 2 ? 2 : vmax <= 5 ? 5 : vmax <= 10 ? 10 : std::ceil(vmax / 10) * 10;
+    for (int i = 0; i <= 4; ++i) T(r.x + 4, p.y + p.height - p.height * i / 4.f - 7, 12, kDim, nice < 4 ? "%.1f" : "%.0f", nice * i / 4.0);
+    if (v.empty()) return;
+    float bw = p.width / static_cast<float>(v.size()), gap = std::min(6.f, bw * 0.25f);
+    Vector2 m = GetMousePosition();
+    for (std::size_t i = 0; i < v.size(); ++i) {
+        float bh = p.height * static_cast<float>(v[i] / nice);
+        Rectangle b{p.x + i * bw + gap / 2, p.y + p.height - bh, bw - gap, bh};
+        if (bh > 0) DrawRectangleRounded(b, 0.15f, 4, kSeries2);
+        if (CheckCollisionPointRec(m, {p.x + i * bw, p.y, bw, p.height})) {
+            std::string tip = (i < xl.size() ? xl[i] + "  " : std::string()) + TextFormat("%.2f", v[i]);
+            float tw = TW(tip, 14) + 12, tx = std::min(p.x + i * bw + bw, r.x + r.width - tw - 4);
+            DrawRectangleRec({tx, p.y + 2, tw, 22}, {18, 20, 25, 235});
+            T(tx + 6, p.y + 5, 14, kText, "%s", tip.c_str());
+        }
+    }
+    std::size_t step = std::max<std::size_t>(1, (xl.size() + 6) / 7);
+    for (std::size_t i = 0; i < xl.size(); i += step) T(p.x + i * bw + bw / 2 - TW(xl[i], 12) / 2, p.y + p.height + 6, 12, kDim, "%s", xl[i].c_str());
+}
+
+static void uiFaultBars(Rectangle r, const std::vector<FaultCount>& f, const char* title) {
+    chartFrame(r, title);
+    std::size_t n = std::min<std::size_t>(f.size(), static_cast<std::size_t>(std::max(1.f, (r.height - 30) / 24)));
+    if (f.empty()) { T(r.x + 10, r.y + 34, 15, kDim, "No faults recorded"); return; }
+    float labelW = std::min(190.f, r.width * 0.42f), y = r.y + 28, maxV = static_cast<float>(f[0].count);
+    for (std::size_t i = 0; i < n; ++i) {
+        T(r.x + 8, y + 2, 14, kText, "%s", clip(f[i].label, 14, labelW - 12).c_str());
+        float bw = (r.width - labelW - 80) * f[i].count / maxV;
+        DrawRectangleRounded({r.x + labelW, y + 3, std::max(2.f, bw), 14}, 0.3f, 4, kSeries2);
+        T(r.x + labelW + bw + 6, y + 2, 13, kDim, "%d%s", f[i].count, f[i].critical ? TextFormat("  (%d crit.)", f[i].critical) : "");
+        y += 24;
+    }
+}
+
+static ReportFilter reportFilter(App& app) {
+    ReportFilter f;
+    f.from = app.repFrom.str(); f.to = app.repTo.str(); f.includeInactive = app.repInactive;
+    if (app.repMode == 1 && app.repCourse > 0 && app.repCourse <= static_cast<int>(app.repCourses.size()))
+        f.course = app.repCourses[static_cast<std::size_t>(app.repCourse - 1)].first;
+    return f;
+}
+
+static std::string exportBase(App& app, const std::string& name) {
+    std::error_code ec;
+    fs::create_directories(app.exportDir, ec);
+    std::string s = name;
+    for (auto& ch : s) if (!std::isalnum(static_cast<unsigned char>(ch)) && ch != '-' && ch != '_') ch = '-';
+    return (fs::path(app.exportDir) / (s + "_" + fileStamp())).string();
+}
+
+static void drawDashboard(App& app, Col r, int H) {
+    ReportFilter f = reportFilter(app);
+    std::string key = app.repTrainee + "|" + f.from + "|" + f.to + "|" + std::to_string(app.db.sessions().size());
+    double now = GetTime();
+    if (key != app.dashKey || now - app.dashAt > 3) { app.dash = buildTraineeDashboard(app.db, app.repTrainee, f); app.dashKey = key; app.dashAt = now; }
+    const TraineeDashboard& d = app.dash;
+    T(r.x, r.y, 22, kText, "%s", d.name.c_str());
+    T(r.x, r.y + 28, 15, kDim, "Course %s   unit %s   level %s%s", d.course.empty() ? "-" : d.course.c_str(), d.unit.empty() ? "-" : d.unit.c_str(),
+      d.level.c_str(), d.firstDate.empty() ? "" : TextFormat("   sessions %s to %s", d.firstDate.c_str(), d.lastDate.c_str()));
+    {
+        auto b = Rectangle{r.x + r.w - 380, r.y, 185, 30};
+        if (button(b, "Progress report (PDF)")) {
+            std::string p = exportBase(app, d.traineeId + "_progress") + ".pdf";
+            bool ok = exportDashboardPdf(app.db, d, p);
+            app.say(ok ? "Wrote " + p : "Export failed", ok ? kGood : kBad);
+        }
+        if (button({b.x + 195, b.y, 185, 30}, "Open trainee record")) { loadTraineeForm(app, app.db.findTrainee(d.traineeId)); app.view = 2; }
+    }
+    r.y += 54;
+    Color tc = d.trendWord == "improving" ? kGood : d.trendWord == "declining" ? kBad : kText;
+    tileRow(r, {{std::to_string(d.sessions), "assessed sessions", kText},
+                {TextFormat("%.0f%%", d.passRate * 100), TextFormat("passed (%d)", d.passes), kText},
+                {TextFormat("%.1f", d.averageScore), "average score", kText},
+                {TextFormat("%.1f", d.recentAverage), "average, last 5", kText},
+                {d.trendWord.empty() ? std::string("-") : TextFormat("%+.1f", d.trend), d.trendWord.empty() ? "trend (needs 3 sessions)" : "per session: " + d.trendWord, tc},
+                {TextFormat("%.0f%%", d.syllabusPercent), TextFormat("syllabus (%d of %d)", d.lessonsComplete, d.lessonsRequired), kText}});
+    float ch = std::max(220.f, (static_cast<float>(H) - r.y - 34) * 0.55f);
+    std::vector<double> v; std::vector<std::string> xl; std::vector<int> pf;
+    for (auto& s : d.scores) { v.push_back(s.score); xl.push_back(ddmm(s.date)); pf.push_back(s.passed); }
+    double pm = d.scores.empty() ? 70 : d.scores.back().passMark;
+    float cw = r.w * 0.62f;
+    uiLineChart({r.x, r.y, cw - 6, ch}, "SCORE PER SESSION  (green pass, red fail)", v, xl, 100, pm, pf);
+    uiFaultBars({r.x + cw + 4, r.y, r.w - cw - 4, ch}, d.faults, "MOST COMMON FAULTS");
+    r.y += ch + 10;
+    float half = r.w / 2 - 5;
+    Col a{r.x, r.y, half}, b{r.x + half + 10, r.y, half};
+    sectionTitle(a, "NEEDS ATTENTION");
+    if (d.flags.empty()) T(a.x, a.y, 15, kGood, "Nothing flagged");
+    for (auto& fl : d.flags) { T(a.x, a.y, 15, kWarn, "!  %s", clip(fl, 15, a.w - 20).c_str()); a.y += 22; }
+    sectionTitle(b, d.syllabusTitle.empty() ? "SYLLABUS" : ("SYLLABUS: " + d.syllabusTitle).c_str());
+    if (d.syllabusTitle.empty()) T(b.x, b.y, 15, kDim, "No syllabus applies to this trainee");
+    else {
+        Rectangle bar{b.x, b.y, b.w, 18};
+        DrawRectangleRec(bar, {28, 31, 38, 255});
+        DrawRectangleRec({bar.x, bar.y, bar.width * static_cast<float>(d.syllabusPercent / 100.0), bar.height}, kSeries);
+        DrawRectangleLinesEx(bar, 1, {70, 78, 94, 255});
+        b.y += 26;
+        T(b.x, b.y, 15, kText, "%d of %d required lessons complete; now at %s", d.lessonsComplete, d.lessonsRequired, d.currentLevel.c_str());
+        b.y += 22;
+        if (d.awaitingSignoff) T(b.x, b.y, 15, kWarn, "%d lesson(s) awaiting chief instructor sign-off", d.awaitingSignoff);
+        b.y += 22;
+        T(b.x, b.y, 14, kDim, "%.1f h and %.1f km in the simulator, %d critical errors, %d fault events", d.hours, d.km, d.criticalErrors, d.faultEvents);
+    }
+}
+
+static void drawCourse(App& app, Col r, int H) {
+    ReportFilter f = reportFilter(app);
+    std::string key = f.describe() + "|" + std::to_string(app.db.sessions().size()) + "|" + std::to_string(app.db.trainees().size());
+    double now = GetTime();
+    if (key != app.courseKey || now - app.courseAt > 3) { app.course = buildCourseReport(app.db, f); app.courseKey = key; app.courseAt = now; }
+    const CourseReport& c = app.course;
+    T(r.x, r.y, 22, kText, "%s", f.course.empty() ? "All courses" : ("Course " + f.course).c_str());
+    T(r.x, r.y + 28, 15, kDim, "%s", f.describe().c_str());
+    r.y += 54;
+    tileRow(r, {{std::to_string(c.trainees), TextFormat("trainees (%d active)", c.activeTrainees), kText},
+                {std::to_string(c.sessions), "assessed sessions", kText},
+                {TextFormat("%.0f%%", c.passRate * 100), "sessions passed", kText},
+                {TextFormat("%.1f", c.averageScore), "average score", kText},
+                {std::to_string(c.criticalErrors), "critical errors", c.criticalErrors ? kWarn : kText},
+                {std::to_string(c.needingAttention()), "need attention", c.needingAttention() ? kWarn : kGood}});
+    float ch = 200;
+    std::vector<double> avg, pr, fps; std::vector<std::string> xl;
+    for (auto& w : c.weeks) {
+        avg.push_back(w.sessions ? w.averageScore : -1);
+        pr.push_back(w.sessions ? 100.0 * w.passes / w.sessions : -1);
+        fps.push_back(w.sessions ? static_cast<double>(w.faults) / w.sessions : 0);
+        xl.push_back(ddmm(w.weekStart));
+    }
+    float cw = (r.w - 30) / 4;
+    uiLineChart({r.x, r.y, cw, ch}, "AVERAGE SCORE BY WEEK", avg, xl, 100, 70);
+    uiLineChart({r.x + cw + 10, r.y, cw, ch}, "SESSIONS PASSED BY WEEK (%)", pr, xl, 100, 0);
+    uiBarChart({r.x + 2 * (cw + 10), r.y, cw, ch}, "FAULTS PER SESSION BY WEEK", fps, xl);
+    uiFaultBars({r.x + 3 * (cw + 10), r.y, cw, ch}, c.faults, "MOST COMMON FAULTS");
+    r.y += ch + 10;
+
+    // trainee table: click a row to open that trainee's dashboard
+    sectionTitle(r, "TRAINEES  (click a row for the dashboard)");
+    struct ColDef { const char* h; float w; };
+    const ColDef cols[] = {{"Trainee", 0.25f}, {"Level", 0.09f}, {"Sess.", 0.05f}, {"Passed", 0.06f}, {"Avg", 0.05f}, {"Trend", 0.08f},
+                           {"Syllabus", 0.07f}, {"Top fault", 0.13f}, {"Needs attention", 0.22f}};
+    float x = r.x;
+    for (auto& cd : cols) { T(x + 4, r.y, 14, kDim, "%s", cd.h); x += cd.w * r.w; }
+    r.y += 22;
+    float rowH = 24, top = r.y, bottom = static_cast<float>(H) - 34;
+    int visible = std::max(1, static_cast<int>((bottom - top) / rowH));
+    Rectangle area{r.x, top, r.w, bottom - top};
+    if (CheckCollisionPointRec(GetMousePosition(), area)) app.rpScroll -= static_cast<int>(GetMouseWheelMove() * 3);
+    app.rpScroll = std::clamp(app.rpScroll, 0, std::max(0, static_cast<int>(c.people.size()) - visible));
+    for (int i = app.rpScroll; i < static_cast<int>(c.people.size()) && i < app.rpScroll + visible; ++i) {
+        const TraineeDashboard& p = c.people[static_cast<std::size_t>(i)];
+        Rectangle row{r.x, r.y, r.w, rowH - 2};
+        bool hov = CheckCollisionPointRec(GetMousePosition(), row);
+        DrawRectangleRec(row, hov ? Color{50, 58, 74, 255} : (i % 2 ? Color{33, 37, 45, 255} : Color{37, 41, 50, 255}));
+        if (hov && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) { app.repTrainee = p.traineeId; app.repMode = 0; }
+        std::string flags;
+        for (auto& fl : p.flags) flags += (flags.empty() ? "" : "; ") + fl;
+        std::string cells[] = {p.name + (p.active ? "" : " [inactive]"), p.level, std::to_string(p.sessions), TextFormat("%.0f%%", p.passRate * 100),
+                               TextFormat("%.1f", p.averageScore), p.trendWord.empty() ? "-" : p.trendWord, TextFormat("%.0f%%", p.syllabusPercent),
+                               p.faults.empty() ? "-" : p.faults[0].label, flags.empty() ? "-" : flags};
+        x = r.x;
+        for (int k = 0; k < 9; ++k) {
+            Color col = k == 8 && !flags.empty() ? kWarn : k == 5 && p.trendWord == "declining" ? kBad : k == 5 && p.trendWord == "improving" ? kGood : kText;
+            T(x + 4, r.y + 4, 14, col, "%s", clip(cells[k], 14, cols[k].w * r.w - 8).c_str());
+            x += cols[k].w * r.w;
+        }
+        r.y += rowH;
+    }
+    if (c.people.empty()) T(r.x + 4, r.y + 4, 15, kDim, "No trainees match this filter.");
+}
+
+static void drawReports(App& app, int W, int H) {
+    const float LW = 320;
+    DrawRectangle(0, 48, static_cast<int>(LW), H - 74, kPanel);
+    Col c{12, 54, LW - 24};
+    sectionTitle(c, "REPORTS");
+    bool canCourse = app.db.can(Perm::CourseReports);
+    {
+        int prevSize = GuiGetStyle(DEFAULT, TEXT_SIZE);
+        GuiSetStyle(DEFAULT, TEXT_SIZE, 15);
+        int m = app.repMode;
+        GuiToggleGroup({c.x, c.y, (c.w - 2) / 2, 30}, "Trainee;Course", &m);
+        app.repMode = m;
+        GuiSetStyle(DEFAULT, TEXT_SIZE, prevSize);
+        c.y += 36;
+    }
+    auto dateRow = [&](const char* label, Field& fld) {
+        auto r = c.row(28);
+        T(r.x, r.y + 5, 15, kDim, "%s", label);
+        field({r.x + 60, r.y, r.width - 60, 28}, fld);
+    };
+    dateRow("From", app.repFrom);
+    dateRow("To", app.repTo);
+    T(c.x, c.y, 13, kDim, "Dates YYYY-MM-DD; leave empty for all sessions"); c.y += 20;
+    {
+        auto cells = c.cells(26, 3);
+        auto setRange = [&](int days) {
+            std::time_t t = std::time(nullptr) - static_cast<std::time_t>(days) * 86400;
+            char b[16]; std::strftime(b, sizeof b, "%Y-%m-%d", std::localtime(&t));
+            app.repFrom.set(days ? b : ""); app.repTo.set("");
+        };
+        if (button(cells[0], "Last 7 days")) setRange(7);
+        if (button(cells[1], "Last 30 days")) setRange(30);
+        if (button(cells[2], "All")) setRange(0);
+    }
+    check({c.x, c.y, 220, 24}, "Include inactive trainees", app.repInactive); c.y += 30;
+
+    float rx = LW + 12;
+    Col r{rx, 58, static_cast<float>(W) - rx - 12};
+    if (app.repMode == 0) {
+        sectionTitle(c, "TRAINEE");
+        std::vector<const Trainee*> list;
+        for (auto& t : app.db.trainees()) if (t.active || app.repInactive) list.push_back(&t);
+        std::vector<std::string> labels; std::vector<const char*> lp;
+        int sel = -1;
+        for (std::size_t i = 0; i < list.size(); ++i) { labels.push_back(list[i]->displayName()); if (list[i]->id == app.repTrainee) sel = static_cast<int>(i); }
+        for (auto& l : labels) lp.push_back(l.c_str());
+        int prev = sel, focus = -1;
+        GuiListViewEx(c.row(static_cast<float>(H) - 34 - c.y), lp.data(), static_cast<int>(lp.size()), &app.rtScroll, &sel, &focus);
+        if (sel != prev && sel >= 0 && sel < static_cast<int>(list.size())) app.repTrainee = list[static_cast<std::size_t>(sel)]->id;
+        if (app.repTrainee.empty() || !app.db.findTrainee(app.repTrainee)) { T(rx + 10, 70, 17, kDim, "Select a trainee to see their progress."); return; }
+        drawDashboard(app, r, H);
+        return;
+    }
+    if (!canCourse) {
+        T(rx + 10, 70, 17, kWarn, "Course reports need a chief instructor or administrator account.");
+        T(rx + 10, 96, 15, kDim, "Instructors can open any trainee's dashboard from the Trainee tab on the left.");
+        return;
+    }
+    sectionTitle(c, "COURSE");
+    if (GetTime() - app.repCoursesAt > 3) { app.repCourses = listCourses(app.db, app.repInactive); app.repCoursesAt = GetTime(); }
+    std::vector<std::string> labels{"All courses"};
+    for (auto& cs : app.repCourses) labels.push_back(cs.first + "  (" + std::to_string(cs.second) + ")");
+    std::vector<const char*> lp; for (auto& l : labels) lp.push_back(l.c_str());
+    int focus = -1;
+    if (app.repCourse < 0 || app.repCourse >= static_cast<int>(labels.size())) app.repCourse = 0;
+    GuiListViewEx(c.row(static_cast<float>(H) - 34 - c.y - 130), lp.data(), static_cast<int>(lp.size()), &app.rcScroll, &app.repCourse, &focus);
+    if (app.repCourse < 0) app.repCourse = 0;
+    sectionTitle(c, "EXPORT");
+    {
+        auto cells = c.cells(32, 2);
+        std::string name = reportFilter(app).course.empty() ? "all_courses" : reportFilter(app).course;
+        if (button(cells[0], "Course PDF")) {
+            std::string p = exportBase(app, "course_" + name) + ".pdf";
+            bool ok = exportCoursePdf(app.course, p);
+            app.say(ok ? "Wrote " + p : "Export failed", ok ? kGood : kBad);
+        }
+        if (button(cells[1], "CSV tables")) {
+            std::string base = exportBase(app, "course_" + name);
+            auto files = exportCourseCsvAll(app.course, base);
+            app.say(files.size() == 5 ? "Wrote " + base + "_*.csv (5 tables)" : "Export failed", files.size() == 5 ? kGood : kBad);
+        }
+        T(c.x, c.y, 13, kDim, "Exports go to %s", clip(app.exportDir, 13, c.w - 110).c_str());
+    }
+    drawCourse(app, r, H);
+}
+
 static void drawLogin(App& app, int W, int H) {
     bool setup = app.db.needsSetup();
     float pw = 520, ph = setup ? 430 : 300;
@@ -1571,7 +1900,7 @@ int main(int argc, char** argv) {
     std::string recordsDir = "records", openFile, screenshotPath, instructorName;
     int telPort = 9200, width = 1600, height = 900, startView = -1;
     double screenshotAt = -1, seekTo = -1;
-    std::string selectTrainee, loginUser;
+    std::string selectTrainee, loginUser, reportCourse;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -1584,12 +1913,13 @@ int main(int argc, char** argv) {
         else if (a == "--replay") openFile = next();
         else if (a == "--seek") seekTo = std::atof(next().c_str());
         else if (a == "--select") selectTrainee = next();
-        else if (a == "--view") { std::string v = next(); startView = v == "replay" ? 1 : v == "trainees" ? 2 : v == "accounts" ? 3 : 0; }
+        else if (a == "--course") reportCourse = next();
+        else if (a == "--view") { std::string v = next(); startView = v == "replay" ? 1 : v == "trainees" ? 2 : v == "reports" ? 3 : v == "accounts" ? 4 : 0; }
         else if (a == "--size") { width = std::atoi(next().c_str()); height = std::atoi(next().c_str()); }
         else if (a == "--screenshot") { screenshotAt = std::atof(next().c_str()); screenshotPath = next(); }
         else {
             std::printf("usage: ids_instructor [--station HOST[:PORT]]... [--records DIR|ids://HOST[:PORT]] [--data DIR] [--telemetry-port N]\n"
-                        "                      [--user NAME] [--replay FILE] [--view live|replay|trainees|accounts] [--seek S] [--select ID] [--size W H]\n"
+                        "                      [--user NAME] [--replay FILE] [--view live|replay|trainees|reports|accounts] [--seek S] [--select ID] [--course NAME] [--size W H]\n"
                         "Defaults: --station 127.0.0.1:9100 --records records --data data --telemetry-port 9200\n"
                         "--records ids://HOST:9300 uses a shared records server (ids_records_server) instead of a local folder.\n");
             return a == "--help" || a == "-h" ? 0 : 2;
@@ -1622,6 +1952,13 @@ int main(int argc, char** argv) {
     app.instructor.set(app.db.currentUser() ? app.db.currentUser()->displayName() : instructorName);
     app.view = startView < 0 ? (openFile.empty() ? 0 : 1) : startView;
     loadTraineeForm(app, selectTrainee.empty() ? nullptr : app.db.findTrainee(selectTrainee));
+    app.repTrainee = selectTrainee;
+    if (!reportCourse.empty()) {   // --course NAME (or "all") opens the course report in the REPORTS view
+        app.repMode = 1;
+        app.repCourses = listCourses(app.db); app.repCoursesAt = -100;
+        for (std::size_t i = 0; i < app.repCourses.size(); ++i)
+            if (app.repCourses[i].first == reportCourse) app.repCourse = static_cast<int>(i) + 1;
+    }
 
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT);
     InitWindow(width, height, "IDS Instructor Station");
@@ -1665,6 +2002,7 @@ int main(int argc, char** argv) {
         else if (app.view == 0) drawLive(app, W, H);
         else if (app.view == 1) drawReplay(app, W, H);
         else if (app.view == 2) drawTrainees(app, W, H);
+        else if (app.view == 3) drawReports(app, W, H);
         else drawAccounts(app, W, H);
         drawTopBar(app, W);
         drawStatusBar(app, W, H);

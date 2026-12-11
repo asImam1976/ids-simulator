@@ -32,6 +32,7 @@ enum class Perm {
     OverrideSyllabus,  // let a trainee take a lesson whose prerequisites are not met
     ViewAudit,         // read the audit log
     ManageUsers,       // add accounts, change roles, disable accounts, reset passwords
+    CourseReports,     // course and cohort reports (all trainees of a course, instructor summary)
 };
 bool roleAllows(const std::string& role, Perm p);
 bool validRole(const std::string& role);
@@ -255,6 +256,7 @@ public:
     // Coordinates in points from the top-left corner of the page.
     void text(double x, double y, double size, const std::string& s, bool bold = false, double r = 0, double g = 0, double b = 0);
     void line(double x1, double y1, double x2, double y2, double width = 0.5, double gray = 0);
+    void line(double x1, double y1, double x2, double y2, double width, double r, double g, double b);   // coloured
     void box(double x, double y, double w, double h, double r, double g, double b);
     bool save(const std::string& path) const;
     static double textWidth(const std::string& s, double size, bool bold = false);   // approximate
