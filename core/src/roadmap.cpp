@@ -62,7 +62,7 @@ double speedFor(const odr::Road& r, const odr::Lane& l, double s, const Json& de
 }  // namespace
 
 Json roadNetworkToMap(const odr::Network& net, const RoadImportOptions& opt) {
-    struct StripOut { std::string id, surface; std::vector<std::array<double, 4>> pts; };
+    struct StripOut { std::string id, surface; bool lit = false; std::vector<std::array<double, 4>> pts; };
     struct LaneOut { std::string id, road; int lane = 0; double widthSum = 0; int n = 0; double speed = 50; std::vector<Vec3> pts; };
     std::vector<StripOut> strips;
     std::vector<LaneOut> lanes;
@@ -98,6 +98,7 @@ Json roadNetworkToMap(const odr::Network& net, const RoadImportOptions& opt) {
                 const odr::Lane& l = i < nl ? sec.left[i] : sec.right[i - nl];
                 std::snprintf(buf, sizeof buf, "%s_s%zu_%d", r.id.c_str(), si, l.id);
                 secStrips[i].id = buf;
+                secStrips[i].lit = r.lit;
                 secStrips[i].surface = laneSurface(l, opt.defaults);
                 secLanes[i].id = buf; secLanes[i].road = r.id; secLanes[i].lane = l.id;
                 secLanes[i].speed = speedFor(r, l, s0, opt.defaults);
@@ -147,6 +148,7 @@ Json roadNetworkToMap(const odr::Network& net, const RoadImportOptions& opt) {
     Json roads = Json::array();
     for (auto& st : strips) {
         Json r = Json::object(); r["id"] = st.id; r["surface"] = st.surface;
+        if (st.lit) r["lit"] = true;
         Json pts = Json::array();
         for (auto& p : st.pts) {
             Json q = Json::array(); q.push(r3(p[0])); q.push(r3(p[1])); q.push(r3(p[2] - zoff)); q.push(r3(p[3]));
@@ -157,6 +159,15 @@ Json roadNetworkToMap(const odr::Network& net, const RoadImportOptions& opt) {
         roads.push(r);
     }
     map["roads"] = roads;
+    if (!net.streetLamps.empty()) {
+        Json sl = Json::array();
+        for (auto& l : net.streetLamps) {
+            Json q = Json::array();
+            q.push(r3(net.offX + l[0] * ch - l[1] * sh)); q.push(r3(net.offY + l[0] * sh + l[1] * ch)); q.push(r3(l[2]));
+            sl.push(q);
+        }
+        map["street_lights"] = sl;
+    }
     Json lj = Json::array();
     for (auto& l : lanes) {
         Json o = Json::object();

@@ -1206,7 +1206,8 @@ void VehicleArt::drawVehicle(Renderer& r, const ids::Vehicle& v, bool interior, 
     float indL = ((in.indicatorLeft || in.hazard) && blink) ? 1.f : 0.f, indR = ((in.indicatorRight || in.hazard) && blink) ? 1.f : 0.f;
     float brake = in.brake > 0.05 ? 1.f : 0.f;
     float rev = v.powertrain().state().gear < 0 || v.powertrain().state().autoMode == 'R' ? 1.f : 0.f;
-    r.setLamps(0, brake, indL, indR, rev);
+    float head = in.headlights ? (in.highBeam ? 1.6f : 1.f) : 0.f;
+    r.setLamps(head, brake, indL, indR, rev);
     r.setPaint(vis.paint, vis.flake, vis.matte);
     r.setSkin(vis.skin.stations(), static_cast<float>(vis.skin.halfW), disp.data(), static_cast<int>(disp.size()));
     for (const auto& p : vis.parts) {
@@ -1339,7 +1340,7 @@ void VehicleArt::drawTraffic(Renderer& r, const ids::Session& s, double time, co
         S.c0 = S.c0 * sx; S.c1 = S.c1 * sy; S.c2 = S.c2 * sz;
         Matrix M = toMatrix(S, {c.pos.x, c.pos.y, gz});
         r.setPaint(col, flake, 0);
-        r.setLamps(0, c.accel < -0.5 ? 1.f : 0.f, 0, 0, 0);
+        r.setLamps(s.traffic.headlightsOn() ? 1.f : 0.f, c.accel < -0.5 ? 1.f : 0.f, 0, 0, 0);
         for (const auto& p : vis.parts) {
             r.setMode(p.textured ? kTextured : kVertexMaterial);
             if (!p.cull || r.inShadowPass()) rlDisableBackfaceCulling();

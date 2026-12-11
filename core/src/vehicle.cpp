@@ -24,6 +24,7 @@ static TyreParams tyreFrom(const Json& j, const TyreParams& d) {
     t.relaxLat = j.get("relax_lat", t.relaxLat);
     t.pneumaticTrail = j.get("pneumatic_trail", t.pneumaticTrail);
     t.dual = j.getBool("dual", t.dual);
+    t.pressureKpa = j.get("pressure_kpa", t.pressureKpa);
     return t;
 }
 
@@ -515,7 +516,9 @@ void Vehicle::physicsStep(double dt, const Terrain& t) {
         }
         double effR = R - std::max(0.0, pen) * 0.3;
         w.surface = t.surface(hub.pos.x, hub.pos.y);
-        tyreUpdate(w.tyre, w.ts, vx, vy, w.omega * effR, fz, t.friction(hub.pos.x, hub.pos.y), dt);
+        double surfMu = t.friction(hub.pos.x, hub.pos.y);
+        if (double film = t.waterFilm(hub.pos.x, hub.pos.y); film > 0) surfMu *= aquaplaneGrip(w.tyre, std::fabs(vx), film);
+        tyreUpdate(w.tyre, w.ts, vx, vy, w.omega * effR, fz, surfMu, dt);
         double roll = -t.rolling(hub.pos.x, hub.pos.y) * fz * std::tanh(vx / 0.3);
         Vec3 ft = f * (w.ts.fx + roll) + l * w.ts.fy;
         hub.force += ft + n * fz;

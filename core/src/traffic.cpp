@@ -722,6 +722,10 @@ void TrafficSystem::stepVehicle(TrafficVehicle& c, const std::vector<Trainee>& t
         double limit = L.limit;
         if (c.inConnector && c.next >= 0) limit = std::min(limit, lanes_[static_cast<std::size_t>(c.next)].limit);
         double v0 = std::min(limit * c.speedFactor, kindMaxKph(c.kind)) / 3.6;
+        v0 *= cond_.speedScale;
+        if (cond_.maxSpeed < 1e8) v0 = std::min(v0, cond_.maxSpeed * c.speedFactor);   // speed for the conditions
+        const double cornerLat = cfg_.cornerLatAccel * cond_.cornerScale;
+        const double comfort = cfg_.comfortDecel * cond_.decelScale;
         // bends ahead: limit speed so lateral acceleration stays comfortable
         {
             std::vector<Vec3> P; pathAhead(c, 70, 5.0, P);
@@ -731,9 +735,9 @@ void TrafficSystem::stepVehicle(TrafficVehicle& c, const std::vector<Trainee>& t
                 if (seg < 0.5) continue;
                 double kap = std::fabs(wrapAngle(h1 - h0)) / seg;
                 if (kap < 1e-3) continue;
-                double vc = std::max(2.5, std::sqrt(cfg_.cornerLatAccel / kap));
+                double vc = std::max(2.5, std::sqrt(cornerLat / kap));
                 double ahead = std::max(0.0, (k - 2) * 5.0 - 2.0);
-                v0 = std::min(v0, std::sqrt(vc * vc + 2 * cfg_.comfortDecel * ahead));
+                v0 = std::min(v0, std::sqrt(vc * vc + 2 * comfort * ahead));
             }
         }
         double range = clamp(c.speed * 4.0 + 35.0, 40.0, 160.0);
@@ -764,7 +768,7 @@ void TrafficSystem::stepVehicle(TrafficVehicle& c, const std::vector<Trainee>& t
                 int ci = connectorIndex(c.lane, c.next);
                 double far = L.length() - c.s + (ci >= 0 ? conns_[static_cast<std::size_t>(ci)].length() : 0) + Nl.length() - Nl.stopBack;
                 int y2 = -1;
-                double look = c.speed * c.speed / (2 * cfg_.comfortDecel) + 12.0;
+                double look = c.speed * c.speed / (2 * comfort) + 12.0;
                 if (far < look && mustYield(c, connectorIndex(c.next, c.next2), tr, y2, &yieldTraineePrio)) {
                     // stop at this lane's line if the junction after it is blocked and there is no room between
                     double g = std::max(0.0, std::min(toLine, far) - c.length * 0.5);
@@ -772,7 +776,7 @@ void TrafficSystem::stepVehicle(TrafficVehicle& c, const std::vector<Trainee>& t
                 }
             }
             if (lineConn >= 0 && lineLane >= 0) {
-                double look = c.speed * c.speed / (2 * cfg_.comfortDecel) + 12.0;
+                double look = c.speed * c.speed / (2 * comfort) + 12.0;
                 // past the line (or nearly stopped across it): committed, clear the junction
                 bool committed = !c.inConnector && toLine < c.length * 0.5 - 1.0 && c.speed > 1.0;
                 int y = -1;
@@ -788,7 +792,7 @@ void TrafficSystem::stepVehicle(TrafficVehicle& c, const std::vector<Trainee>& t
         double a = cfg_.maxAccel * (1 - std::pow(c.speed / std::max(0.5, v0), 4));
         if (gap < 1e8) {
             double dv = c.speed - leaderSpeed;
-            double sStar = cfg_.minGap + std::max(0.0, c.speed * cfg_.timeHeadway + c.speed * dv / (2 * std::sqrt(cfg_.maxAccel * cfg_.comfortDecel)));
+            double sStar = cfg_.minGap + std::max(0.0, c.speed * cfg_.timeHeadway * cond_.headwayScale + c.speed * dv / (2 * std::sqrt(cfg_.maxAccel * comfort)));
             a -= cfg_.maxAccel * (sStar / std::max(gap, 0.1)) * (sStar / std::max(gap, 0.1));
         }
         if (gap < 1e8) {
@@ -796,7 +800,7 @@ void TrafficSystem::stepVehicle(TrafficVehicle& c, const std::vector<Trainee>& t
             // plain kinematic stop or slow-down is comfortable, brake only as much as that needs.
             double dv = c.speed - leaderSpeed;
             double bKin = dv > 0 ? (dv * dv) / (2 * std::max(gap - cfg_.minGap, 0.5)) : 0;
-            if (bKin < cfg_.comfortDecel && gap > cfg_.minGap + 2) a = std::max(a, -(1.3 * bKin + 0.3));
+            if (bKin < comfort && gap > cfg_.minGap + 2) a = std::max(a, -(1.3 * bKin + 0.3));
         }
         a = clamp(a, -8.0, cfg_.maxAccel);
         if (leaderT >= 0) {

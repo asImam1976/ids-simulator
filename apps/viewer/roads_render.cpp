@@ -74,7 +74,7 @@ bool buildRoadModel(const Terrain& t, Color (*surfaceColor)(Surface, bool), Mode
     MeshBuilder mb;
     for (const auto& r : t.roads()) {
         // per-segment widths vary slowly; use the mean width of each segment
-        Color col = surfaceColor(r.surface, r.wet || t.globalWet());
+        Color col = surfaceColor(r.surface, r.wet)   /* weather wetness is drawn by the shader */;
         for (std::size_t i = 1; i < r.points.size(); ++i) {
             std::vector<Vec3> seg{r.points[i - 1], r.points[i]};
             double w = 0.5 * (r.widths[i - 1] + r.widths[i]);

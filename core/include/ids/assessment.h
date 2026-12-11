@@ -35,6 +35,8 @@ struct Lesson {
     double startX = 0, startY = 0, startHeadingDeg = 0;
     double payloadKg = 0;
     bool wet = false;
+    Json environment;              // "environment" block: time of day, rain, fog, haze (environment.h)
+    Json conditions;               // "conditions" block: scoring of lights and speed for the conditions (conditions.h)
     bool engineRunning = false;    // start with engine running (skips starting procedure)
     double timeLimit = 600;
     double passMark = 70;
@@ -58,7 +60,7 @@ public:
     void instructorPenalty(double t, double points, const std::string& reason, bool critical);
     // Scoring from outside the rule list (traffic interaction rules) and extra report metrics.
     void addEvent(double t, const std::string& rule, const std::string& msg, double pen, bool crit) { if (!finished_) add(t, rule, msg, pen, crit); }
-    void setMetric(const std::string& name, double value) { measured_[name] = value; }
+    void setMetric(const std::string& name, const Json& value) { measured_[name] = value; }
     bool finished() const { return finished_; }
     std::string finishReason() const { return finishReason_; }
     double score() const;

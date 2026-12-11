@@ -1,0 +1,17 @@
+{
+  "id": "night_rain_kaduna_unguwar_sarki",
+  "title": "Night drive in rain with traffic: Kaduna, Maska Rd to Ahman Pategi Rd",
+  "level": "intermediate",
+  "description": "The route_kaduna_unguwar_sarki drive (Hilux) on the real central Kaduna road network at 21:30 in steady rain, with AI traffic and pedestrians. The road is wet, AI drivers slow down and use headlights. Scored as the traffic drive plus headlights, main beam use, wipers and speed for the distance you can see (docs/WEATHER.md).",
+  "drivers": [
+    {"lesson": "route_kaduna_unguwar_sarki", "label": "Station 1"}
+  ],
+  "traffic": {"seed": 7, "vehicles": 24, "pedestrians": 30, "active_radius_m": 600},
+  "environment": {"preset": "night rain"},
+  "conditions": {
+    "lights": {"penalty": 5, "grace_s": 10},
+    "high_beam": {"penalty": 3, "range_m": 150, "grace_s": 2},
+    "wipers": {"penalty": 2, "grace_s": 15},
+    "speed": {"penalty": 5, "tolerance_kph": 10, "min_duration_s": 3}
+  }
+}

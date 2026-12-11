@@ -7,6 +7,7 @@
 // approximation), lane speed, lane material, road type speed, header offset and geoReference,
 // road rule RHT/LHT. Not used: superelevation/shape, objects, signals, junction priorities.
 #pragma once
+#include <array>
 #include <string>
 #include <vector>
 #include "ids/json.h"
@@ -64,6 +65,7 @@ struct Road {
     std::vector<LaneSection> sections;
     std::vector<TypeRecord> types;
     std::string osmHighway;  // provenance (OSM import only, informational)
+    bool lit = false;        // street lighting along the road (OSM lit=yes)
 
     void refPose(double s, double& x, double& y, double& hdg) const;
     double curvatureAt(double s) const;
@@ -83,6 +85,7 @@ struct Network {
     std::string source;        // free text: where the data came from
     std::string attribution;   // licence attribution that must travel with the data
     std::vector<Road> roads;
+    std::vector<std::array<double, 3>> streetLamps;   // x, y (network coordinates), lamp height [m] (OSM highway=street_lamp)
 };
 
 Network parse(const XmlNode& root);

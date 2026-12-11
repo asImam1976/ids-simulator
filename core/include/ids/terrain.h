@@ -62,8 +62,15 @@ struct RoadStrip {
     std::string id;
     Surface surface = Surface::Asphalt;
     bool wet = false;
+    bool lit = false;          // street lighting along this road (OSM lit=yes)
     std::vector<Vec3> points;
     std::vector<double> widths;
+};
+
+// A street lamp from map data (OSM highway=street_lamp nodes, Road Studio, OpenDRIVE poles).
+struct StreetLight {
+    Vec3 pos;                  // foot of the pole (z = ground)
+    double height = 8.0;       // lamp height [m]
 };
 
 struct Obstacle {
@@ -82,11 +89,22 @@ public:
     Vec3 normal(double x, double y) const;
     Surface surface(double x, double y) const;
     bool isWet(double x, double y) const;
+    bool mapWet(double x, double y) const;      // wet by the map itself (wet zones and strips), whatever the weather
     double friction(double x, double y) const;  // combined mu scale incl. wetness
     double rolling(double x, double y) const;
+    // Standing water on sealed surfaces at (x, y) [mm] (aquaplaning; see vehicle.cpp).
+    double waterFilm(double x, double y) const;
+    // True near a street lamp or on a road tagged as lit.
+    bool lit(double x, double y) const;
 
-    void setGlobalWet(bool w) { globalWet_ = w; }
-    bool globalWet() const { return globalWet_; }
+    // Road wetness for the whole map, 0 dry .. 1 soaked (driven by Environment each tick).
+    // Wet zones and wet road strips of the map are always fully wet.
+    void setWetness(double w) { wetness_ = w < 0 ? 0 : (w > 1 ? 1 : w); }
+    double wetness() const { return wetness_; }
+    void setWaterFilm(double mm) { waterFilm_ = mm < 0 ? 0 : mm; }
+    void setGlobalWet(bool w) { wetness_ = w ? 1.0 : 0.0; }
+    bool globalWet() const { return wetness_ >= 0.5; }
+    const std::vector<StreetLight>& streetLights() const { return lights_; }
 
     const std::vector<Lane>& lanes() const { return lanes_; }
     const std::vector<Obstacle>& obstacles() const { return obstacles_; }
@@ -107,7 +125,9 @@ private:
     std::string name_ = "flat";
     double extent_ = 500;  // half-size of the playable square
     Surface base_ = Surface::Asphalt;
-    bool globalWet_ = false;
+    double wetness_ = 0, waterFilm_ = 0;
+    double localWetness(double x, double y) const;   // 1 inside wet zones/strips, else wetness_
+    std::vector<StreetLight> lights_;
     std::vector<Ramp> ramps_;
     std::vector<SurfaceZone> zones_;
     std::vector<Lane> lanes_;

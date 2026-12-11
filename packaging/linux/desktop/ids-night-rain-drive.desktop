@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=IDS Night drive in rain (this PC)
+Comment=Kaduna roads at night in rain with AI traffic: headlights, wipers and speed for the conditions
+Exec=ids_viewer --lesson data/lessons/night_rain_kaduna_unguwar_sarki.json --devices data/devices/station.json
+Icon=ids-simulator
+Terminal=false
+Categories=Education;Simulation;

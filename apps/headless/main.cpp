@@ -31,6 +31,8 @@ static void usage() {
         "                          With a shared lesson this is the host: driver stations join with\n"
         "                          ids_viewer --join HOST --slot N (UDP port 9100+N); with --auto, slots\n"
         "                          without a station are driven by the reference driver\n"
+        "  --weather \"ARGS\"        start in these conditions, as the instructor command \"weather ARGS\"\n"
+        "                          (e.g. \"night rain\", \"time 21:30 fog 120\"; recorded for replay)\n"
         "  --validate-vehicle FILE vehicle fidelity checks (turning circle, braking, acceleration, grade)\n");
 }
 
@@ -171,7 +173,7 @@ static int validateVehicle(const std::string& path) {
 }
 
 int main(int argc, char** argv) {
-    std::string lessonPath, dataDir = "data", replayPath, recordPath, reportPath, csvPath, telemetry, validatePath;
+    std::string lessonPath, dataDir = "data", replayPath, recordPath, reportPath, csvPath, telemetry, validatePath, weatherArg;
     bool autoDrive = false, printLog = false, realtime = false, serve = false;
     int instructorPort = 0;
     for (int i = 1; i < argc; ++i) {
@@ -190,6 +192,7 @@ int main(int argc, char** argv) {
         else if (a == "--realtime") realtime = true;
         else if (a == "--serve") { serve = true; realtime = true; if (instructorPort == 0) instructorPort = 9100; }
         else if (a == "--validate-vehicle") validatePath = next();
+        else if (a == "--weather") weatherArg = next();
         else { usage(); return a == "--help" || a == "-h" ? 0 : 2; }
     }
     try {
@@ -216,6 +219,10 @@ int main(int argc, char** argv) {
             s.enableTelemetry(telemetry.substr(0, c), std::atoi(telemetry.substr(c + 1).c_str()));
         }
         if (instructorPort && !s.enableInstructorPort(instructorPort)) std::fprintf(stderr, "warning: cannot bind instructor port %d\n", instructorPort);
+        if (!weatherArg.empty()) {
+            Json r = s.command("weather " + weatherArg);
+            if (!r["ok"].boolean()) { std::fprintf(stderr, "error: --weather: %s\n", r["error"].str().c_str()); return 1; }
+        }
 
         // Reference drivers, one per driver slot (shared sessions have several). In --serve mode a
         // slot with a joined driver station (ids_viewer --join) takes that station's inputs instead.
@@ -268,6 +275,8 @@ int main(int argc, char** argv) {
                         double cap = s.traffic.advisorySpeed(s.world, i, d.plan().path, d.targetIndex(), &urgent);
                         d.setSpeedCap(cap, urgent);
                     }
+                    DriverConditions dc = s.driverConditions(i);
+                    d.setConditions(dc.headlights, dc.fogLights, dc.wipers, dc.maxKph);
                     in = d.update(*s.world.vehicles[ui], World::kControlDt);
                     if (d.done() && leg[ui] + 1 < legs[ui].size()) d.setPlan(legs[ui][++leg[ui]]);
                 } else if (i > 0 || serve) {

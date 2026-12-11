@@ -158,7 +158,7 @@ DriverInputs AutoDriver::update(const Vehicle& v, double dt) {
                     break;
                 }
             }
-            double cruise = plan_.cruiseKph / 3.6;
+            double cruise = std::min(plan_.cruiseKph, condMaxKph_) / 3.6;
             // stopping distance targets (front bumper at stop point / path end)
             double stopPointDist = 1e9, endDist = 1e9;
             if (plan_.hasStopPoint && !stopDone_) {
@@ -262,6 +262,7 @@ DriverInputs AutoDriver::update(const Vehicle& v, double dt) {
             out_.handbrake = 1; out_.throttle = 0; out_.brake = 0; out_.hazard = plan_.hazardWhenStopped;
             break;
     }
+    out_.headlights = condLights_; out_.fogLights = condFog_; out_.wipers = condWipers_;
     return out_;
 }
 

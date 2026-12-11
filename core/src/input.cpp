@@ -1,4 +1,5 @@
 #include "ids/input.h"
+#include <algorithm>
 #include <cmath>
 #include "ids/math.h"
 
@@ -12,6 +13,10 @@ Json DriverInputs::toJson() const {
     j["ign"] = ignition; j["st"] = starter; j["il"] = indicatorLeft; j["ir"] = indicatorRight;
     j["horn"] = horn; j["haz"] = hazard; j["belt"] = seatbelt;
     j["ml"] = mirrorCheckLeft; j["mr"] = mirrorCheckRight; j["mc"] = mirrorCheckCentre; j["lights"] = headlights;
+    // written only when used, so recordings without them stay as they were
+    if (highBeam) j["hi"] = true;
+    if (fogLights) j["fog"] = true;
+    if (wipers) j["wip"] = wipers;
     return j;
 }
 
@@ -27,6 +32,8 @@ DriverInputs DriverInputs::fromJson(const Json& j) {
     d.horn = j.getBool("horn", false); d.hazard = j.getBool("haz", false); d.seatbelt = j.getBool("belt", false);
     d.mirrorCheckLeft = j.getBool("ml", false); d.mirrorCheckRight = j.getBool("mr", false);
     d.mirrorCheckCentre = j.getBool("mc", false); d.headlights = j.getBool("lights", false);
+    d.highBeam = j.getBool("hi", false); d.fogLights = j.getBool("fog", false);
+    d.wipers = std::max(0, std::min(3, static_cast<int>(j.get("wip", 0.0))));
     return d;
 }
 
@@ -144,6 +151,13 @@ DriverInputs mapInputs(const CalibrationProfile& c, const std::vector<RawDeviceS
     if (c.buttons.count("indicator_right")) o.indicatorRight = readButton(c, devs, "indicator_right");
     if (c.buttons.count("horn")) o.horn = readButton(c, devs, "horn");
     if (c.buttons.count("handbrake_button") && readButton(c, devs, "handbrake_button")) o.handbrake = 1.0;
+    // Light and wiper stalks: switch positions when bound as held positions, otherwise the
+    // station toggles them from button presses (see apps/viewer).
+    if (c.buttons.count("headlights")) o.headlights = readButton(c, devs, "headlights");
+    if (c.buttons.count("high_beam")) o.highBeam = readButton(c, devs, "high_beam");
+    if (c.buttons.count("fog_lights")) o.fogLights = readButton(c, devs, "fog_lights");
+    if (c.buttons.count("wipers_fast") || c.buttons.count("wipers_normal") || c.buttons.count("wipers_intermittent"))
+        o.wipers = readButton(c, devs, "wipers_fast") ? 3 : readButton(c, devs, "wipers_normal") ? 2 : readButton(c, devs, "wipers_intermittent") ? 1 : 0;
     return o;
 }
 

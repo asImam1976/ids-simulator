@@ -17,6 +17,7 @@
 #include "render_fx.h"
 #include "roads_render.h"
 #include "vehicle_model.h"
+#include "weather_fx.h"
 #include "ids/autodriver.h"
 #include "ids/session.h"
 #include "ids/station_net.h"
@@ -66,7 +67,7 @@ static std::vector<TerrainTile> buildTerrain(const Terrain& t, double x0, double
             auto put = [&](double x, double y) {
                 double h = t.height(x, y);
                 Vec3 n = t.normal(x, y);
-                Color c = surfaceColor(t.surface(x, y), t.isWet(x, y));
+                Color c = surfaceColor(t.surface(x, y), t.mapWet(x, y));   // rain wetness is drawn by the shader
                 Vector3 p = V({x, y, h}), nn = V(n);
                 lo = std::min(lo, p.y); hi = std::max(hi, p.y);
                 m.vertices[v * 3] = p.x; m.vertices[v * 3 + 1] = p.y; m.vertices[v * 3 + 2] = p.z;
@@ -205,10 +206,12 @@ struct Scene {
 };
 
 // One view of the world with the lit renderer. interiorOf = the vehicle whose cab we sit in (-1: none).
-static void drawWorld(ids_render::Renderer& fx, ids_render::VehicleArt& art, const Session& s, Scene& sc, const Camera3D& cam,
-                      int interiorOf, bool debug, double time) {
+static void drawWorld(ids_render::Renderer& fx, ids_render::VehicleArt& art, ids_render::WeatherFx& wx, const Session& s, Scene& sc, const Camera3D& cam,
+                      int own, int interiorOf, bool debug, double time) {
     using namespace ids_render;
-    fx.beginView(cam, cam.fovy > 40);
+    const bool detail = cam.fovy > 40;
+    wx.setupView(fx, s, own, cam, detail);
+    fx.beginView(cam, detail);
     BeginShaderMode(fx.lit());
     fx.drawSky(cam);
     fx.drawGroundPlane(cam.position);
@@ -228,7 +231,9 @@ static void drawWorld(ids_render::Renderer& fx, ids_render::VehicleArt& art, con
     if (fwd.length2() > 1e-6) fwd = fwd.normalized();
     // narrow mirror views see less of the world; the camera's field of view sets the range
     art.drawTraffic(fx, s, time, eye, fwd, cam.fovy < 40 ? 180.0 : 320.0);
+    wx.drawLamps(fx, s.world.terrain, cam, s.env.streetLightsOn());
     EndShaderMode();
+    wx.drawOverlays3D(s, own, cam, detail, interiorOf >= 0);
     if (debug) for (const auto& v : s.world.vehicles) drawBeams(*v);
 }
 
@@ -261,6 +266,7 @@ int main(int argc, char** argv) {
     int benchFrames = 0;   // --bench N: draw N frames as fast as possible and print the frame times
     std::string joinHost;    // --join: driver station of a shared session hosted elsewhere
     int joinSlot = 0;
+    std::string weatherArg;      // --weather "night rain": conditions at the start (as the instructor command)
     bool othersParked = false;   // local shared lesson: other trainee vehicles parked instead of reference drivers
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
@@ -283,12 +289,13 @@ int main(int argc, char** argv) {
         else if (a == "--slot") joinSlot = std::atoi(next().c_str());
         else if (a == "--others-parked") othersParked = true;
         else if (a == "--bench") benchFrames = std::atoi(next().c_str());
+        else if (a == "--weather") weatherArg = next();
         else if (a == "--quality") { std::string q = next(); quality = q == "low" ? 0 : (q == "medium" ? 1 : 2); }
         else if (a == "--orbit") { startOrbit[0] = static_cast<float>(std::atof(next().c_str())); startOrbit[1] = static_cast<float>(std::atof(next().c_str())); startOrbit[2] = static_cast<float>(std::atof(next().c_str())); }
         else { std::printf("usage: ids_viewer [--lesson FILE] [--data DIR] [--devices CAL.json] [--telemetry HOST:PORT]\n"
                            "                  [--instructor-port N] [--fullscreen] [--size W H] [--list-devices] [--auto]\n"
                            "                  [--others-parked] [--quality low|medium|high] [--orbit YAW PITCH DIST] [--no-hud]\n"
-                           "                  [--bench FRAMES]\n"
+                           "                  [--bench FRAMES] [--weather \"night rain\" | \"time 21:30 fog 120\"]\n"
                            "       ids_viewer --join HOST_IP --slot N [--instructor-port BASE] [--data DIR] [--devices CAL.json] ...\n"
                            "  --join: drive slot N (0 = Station 1) of a shared session hosted by ids_headless --serve on\n"
                            "          HOST_IP; this station talks to UDP port BASE+N (default 9100+N).\n"
@@ -356,6 +363,10 @@ int main(int argc, char** argv) {
         if (!s.load(lessonPath, dataDir, &err)) { std::fprintf(stderr, "error: %s\n", err.c_str()); return 1; }
         if (!telemetry.empty()) { auto c = telemetry.find(':'); s.enableTelemetry(telemetry.substr(0, c), std::atoi(telemetry.substr(c + 1).c_str())); }
         if (instructorPort > 0 && !s.enableInstructorPort(instructorPort)) std::printf("warning: instructor port %d unavailable\n", instructorPort);
+        if (!weatherArg.empty()) {
+            Json r = s.command("weather " + weatherArg);
+            if (!r["ok"].boolean()) { std::fprintf(stderr, "error: --weather: %s\n", r["error"].str().c_str()); return 1; }
+        }
     }
 
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE | (benchFrames > 0 ? 0 : FLAG_VSYNC_HINT));
@@ -371,6 +382,8 @@ int main(int argc, char** argv) {
     fx.init(rq);
     ids_render::VehicleArt art;
     art.init(quality);
+    ids_render::WeatherFx wx;
+    wx.init(quality);
     Scene sc;
     auto rebuildScene = [&]() {
         if (sc.built) for (auto& tile : sc.terrain) UnloadMesh(tile.mesh);
@@ -380,6 +393,7 @@ int main(int argc, char** argv) {
         sc.terrain = buildTerrain(s.world.terrain, gx0, gx1, gy0, gy1, gstep);
         sc.hasRoads = buildRoadModel(s.world.terrain, surfaceColor, sc.roads);
         if (sc.hasRoads) sc.roads.materials[0].shader = fx.lit();
+        wx.buildLamps(s.world.terrain);
         sc.built = true;
     };
     rebuildScene();
@@ -410,6 +424,8 @@ int main(int argc, char** argv) {
     const bool sharedLocal = !joined && (s.slots() > 1 || s.traffic.enabled());
     auto ownAuto = [&]() {
         if (sharedLocal) { bool u = false; double cap = s.traffic.advisorySpeed(s.world, own, driver.plan().path, driver.targetIndex(), &u); driver.setSpeedCap(cap, u); }
+        DriverConditions dc = s.driverConditions(own);
+        driver.setConditions(dc.headlights, dc.fogLights, dc.wipers, dc.maxKph);
         DriverInputs r = driver.update(*s.world.vehicles[static_cast<std::size_t>(own)], World::kControlDt);
         if (driver.done() && leg + 1 < legs.size()) driver.setPlan(legs[++leg]);
         return r;
@@ -424,6 +440,8 @@ int main(int argc, char** argv) {
             if (otherLegs[ui].empty() || s.assessorOf(i).finished()) { ins[ui].handbrake = 1; ins[ui].ignition = false; continue; }
             bool u = false; double cap = s.traffic.advisorySpeed(s.world, i, others[ui].plan().path, others[ui].targetIndex(), &u);
             others[ui].setSpeedCap(cap, u);
+            DriverConditions dc = s.driverConditions(i);
+            others[ui].setConditions(dc.headlights, dc.fogLights, dc.wipers, dc.maxKph);
             ins[ui] = others[ui].update(*s.world.vehicles[ui], World::kControlDt);
             if (others[ui].done() && otherLeg[ui] + 1 < otherLegs[ui].size()) others[ui].setPlan(otherLegs[ui][++otherLeg[ui]]);
         }
@@ -442,7 +460,6 @@ int main(int argc, char** argv) {
     double lookYaw = 0;
     std::deque<std::string> recentLog;
     std::size_t logSeen = 0;
-    bool wasWet = s.world.terrain.globalWet();
     std::uint64_t seenGeneration = s.generation();
 
     while (!WindowShouldClose()) {
@@ -472,6 +489,11 @@ int main(int argc, char** argv) {
         if (IsKeyPressed(KEY_PERIOD)) { kb.indicatorRight = !kb.indicatorRight; kb.indicatorLeft = false; }
         if (IsKeyPressed(KEY_H)) kb.hazard = !kb.hazard;
         kb.horn = IsKeyDown(KEY_G);
+        // lights and wipers: V headlights, X main beam, F fog lamps, Y wipers (off, intermittent, normal, fast)
+        if (IsKeyPressed(KEY_V)) { kb.headlights = !kb.headlights; if (!kb.headlights) kb.highBeam = false; }
+        if (IsKeyPressed(KEY_X)) kb.highBeam = !kb.highBeam;
+        if (IsKeyPressed(KEY_F)) kb.fogLights = !kb.fogLights;
+        if (IsKeyPressed(KEY_Y)) kb.wipers = (kb.wipers + 1) % 4;
         // Looking at a mirror (head turn) counts as an observation check.
         lookYaw = IsKeyDown(KEY_J) ? 60 : IsKeyDown(KEY_L) ? -60 : (IsKeyDown(KEY_K) ? 180 : 0);
         kb.mirrorCheckLeft = IsKeyDown(KEY_J); kb.mirrorCheckRight = IsKeyDown(KEY_L); kb.mirrorCheckCentre = IsKeyDown(KEY_K) || IsKeyDown(KEY_M);
@@ -492,7 +514,12 @@ int main(int argc, char** argv) {
             DriverInputs dev = mapInputs(cal, devices.states(), kb, &pedalsLost);
             // keyboard toggles remain usable for procedure items on rigs without those buttons
             dev.seatbelt = kb.seatbelt; dev.ignition = kb.ignition; dev.starter = dev.starter || kb.starter;
-            dev.hazard = kb.hazard; dev.mirrorCheckLeft = kb.mirrorCheckLeft; dev.mirrorCheckRight = kb.mirrorCheckRight; dev.mirrorCheckCentre = kb.mirrorCheckCentre;
+            dev.hazard = kb.hazard;
+            if (!cal.buttons.count("headlights")) dev.headlights = kb.headlights;
+            if (!cal.buttons.count("high_beam")) dev.highBeam = kb.highBeam;
+            if (!cal.buttons.count("fog_lights")) dev.fogLights = kb.fogLights;
+            if (!cal.buttons.count("wipers_normal") && !cal.buttons.count("wipers_fast") && !cal.buttons.count("wipers_intermittent")) dev.wipers = kb.wipers;
+            dev.mirrorCheckLeft = kb.mirrorCheckLeft; dev.mirrorCheckRight = kb.mirrorCheckRight; dev.mirrorCheckCentre = kb.mirrorCheckCentre;
             if (dev.handbrake < 0.01) dev.handbrake = kb.handbrake;
             in = dev;
             if (!joined) s.setInputFault(own, pedalsLost);
@@ -528,14 +555,13 @@ int main(int argc, char** argv) {
         if (steps == 0) s.pollNetwork();
         if (s.generation() != seenGeneration) {   // lesson loaded or restarted from the instructor station
             seenGeneration = s.generation();
-            rebuildScene(); kb = DriverInputs{}; wasWet = s.world.terrain.globalWet();
+            rebuildScene(); kb = DriverInputs{};
             logSeen = 0; recentLog.clear();
             if (autoDrive) loadLegs();
             loadOthers();
         }
         }
         kb.autoSelector = 0;
-        if (s.world.terrain.globalWet() != wasWet) { wasWet = s.world.terrain.globalWet(); rebuildScene(); }
 
         const Vehicle& veh = *s.world.vehicles[static_cast<std::size_t>(own)];
         devices.setForceFeedback(cal, veh.telemetry().ffbTorqueNm, !s.paused && haveCal && (!joined || client.connected()));
@@ -570,8 +596,9 @@ int main(int argc, char** argv) {
 
         // ---- sun shadows around this station's vehicle
         const double now = GetTime();
-        fx.env.wet = s.world.terrain.globalWet() ? 1.0f : 0.0f;
-        fx.renderShadows(V(vp), [&]() { drawCasters(fx, art, s, now, vp); });
+        wx.update(s, own, cam, frameDt, camMode == 0);
+        wx.setupView(fx, s, own, cam, true);
+        if (s.env.sunElevationDeg() > -1.0) fx.renderShadows(V(vp), [&]() { drawCasters(fx, art, s, now, vp); });   // no sun shadows at night
 
         // ---- mirrors (render-to-texture, horizontally flipped when drawn)
         if (mirrorsOn) {
@@ -581,7 +608,7 @@ int main(int argc, char** argv) {
                 BeginTextureMode(mirrorTex[m]);
                 ClearBackground({150, 190, 230, 255});
                 BeginMode3D(mc);
-                drawWorld(fx, art, s, sc, mc, m == 2 ? own : -1, false, now);  // the interior mirror looks through the cab
+                drawWorld(fx, art, wx, s, sc, mc, own, m == 2 ? own : -1, false, now);  // the interior mirror looks through the cab
                 EndMode3D();
                 EndTextureMode();
             }
@@ -590,8 +617,9 @@ int main(int argc, char** argv) {
         BeginDrawing();
         ClearBackground({150, 190, 230, 255});
         BeginMode3D(cam);
-        drawWorld(fx, art, s, sc, cam, camMode == 0 ? own : -1, debug, now);
+        drawWorld(fx, art, wx, s, sc, cam, own, camMode == 0 ? own : -1, debug, now);
         EndMode3D();
+        if (camMode == 0) wx.drawWindscreen(s, own, GetScreenWidth(), GetScreenHeight());
 
         int W = GetScreenWidth(), H = GetScreenHeight();
         if (IsKeyPressed(KEY_F11)) hud = !hud;
@@ -646,12 +674,18 @@ int main(int argc, char** argv) {
         lamp("OIL", veh.faults().oilPressureWarning, RED);
         lamp("TEMP", veh.faults().overheatWarning, RED);
         if (veh.profile().brakes.airBrakes) lamp("LOW AIR", ps.lowAirWarning, RED);
+        const DriverInputs& li = veh.lastInputs();
+        lamp("LIGHTS", li.headlights, GREEN);
+        lamp("MAIN BEAM", li.headlights && li.highBeam, SKYBLUE);
+        lamp("FOG", li.fogLights, GREEN);
+        { static const char* wl[4] = {"WIPERS", "WIPERS INT", "WIPERS", "WIPERS FAST"}; lamp(wl[std::clamp(li.wipers, 0, 3)], li.wipers > 0, GREEN); }
         std::snprintf(buf, sizeof buf, "steer %+5.0f deg  thr %3.0f%%  brk %3.0f%%  clutch %3.0f%%  FFB %+5.1f Nm%s%s",
                       tel.steeringWheelDeg, in.throttle * 100, in.brake * 100, in.clutch * 100, tel.ffbTorqueNm,
                       veh.profile().brakes.airBrakes ? "" : "", ownFault ? "   INPUT DEVICE LOST - CONTROLLED STOP" : "");
         DrawText(buf, 400, dy + 60, 18, ownFault ? RED : LIGHTGRAY);
         if (veh.profile().brakes.airBrakes) { std::snprintf(buf, sizeof buf, "air %.1f bar", ps.airPressureBar); DrawText(buf, 400, dy + 88, 18, LIGHTGRAY); }
-        std::snprintf(buf, sizeof buf, "payload %.0f kg   surface %s%s", joined ? client.payloadKg(own) : veh.payload(), surfaceName(veh.wheels()[0].surface), s.world.terrain.globalWet() ? " (wet)" : "");
+        std::snprintf(buf, sizeof buf, "payload %.0f kg   surface %s%s   %s", joined ? client.payloadKg(own) : veh.payload(), surfaceName(veh.wheels()[0].surface),
+                      s.world.terrain.globalWet() ? " (wet)" : "", s.env.summary().c_str());
         DrawText(buf, 600, dy + 88, 18, LIGHTGRAY);
 
         // ---- lesson panel
@@ -671,13 +705,14 @@ int main(int argc, char** argv) {
         DrawText(veh.profile().name.substr(0, 60).c_str(), px, py + 214, 14, GRAY);
 
         if (help) {
-            DrawRectangle(10, 10, 470, 300, Fade(BLACK, 0.55f));
+            DrawRectangle(10, 10, 470, 330, Fade(BLACK, 0.55f));
             const char* lines[] = {
                 "Arrows/WASD steer, throttle, brake   Q/Shift clutch",
                 "1-6 gears, R reverse, N neutral, E/Z seq up/down",
                 "F5-F8 automatic P R N D   Space handbrake",
                 "I ignition   Enter starter   B seatbelt",
                 ", . indicators   H hazards   G horn",
+                "V headlights  X main beam  F fog lamps  Y wipers",
                 "J/K/L look at left/centre/right mirror",
                 "C camera  F2 beams  F3 pause  F4 reset",
                 "F9 mirrors  F10 auto-driver  F11 hide panels  F1 hide help",

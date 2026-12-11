@@ -23,7 +23,21 @@ struct TyreParams {
     double relaxLat = 0.45;
     double pneumaticTrail = 0.04;      // at zero slip [m]
     bool dual = false;               // twin tyres (doubles capacity)
+    double pressureKpa = 0;          // inflation pressure (aquaplaning speed); 0 = typical for the tyre type
 };
+
+// Grip left on standing water [0..1]. Full dynamic aquaplaning sets in near Horne's speed
+// V = 6.36 * sqrt(p [kPa]) km/h (about 100 km/h for a car tyre, 165 km/h for a truck tyre) when the
+// water is deep; a thinner film only lowers the grip, progressively from about 55 % of that speed.
+inline double aquaplaneGrip(const TyreParams& p, double speedMs, double filmMm) {
+    if (filmMm <= 0.05 || speedMs <= 0) return 1.0;
+    double kpa = p.pressureKpa > 0 ? p.pressureKpa : (p.dual ? 690.0 : 250.0);
+    double vhp = 6.36 * std::sqrt(kpa) / 3.6;
+    double depth = clamp(filmMm / 3.0, 0.0, 1.0);
+    double r = clamp((speedMs / vhp - 0.55) / 0.5, 0.0, 1.0);
+    r = r * r * (3 - 2 * r);
+    return 1.0 - 0.9 * depth * r;
+}
 
 struct TyreState {
     double u = 0, v = 0;     // transient deflection states

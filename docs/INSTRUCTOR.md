@@ -55,6 +55,8 @@ Each lesson in the list is marked with its syllabus state for the trainee at the
 
 **Conditions.** Wet surface on or off, and the payload in kg.
 
+**Weather and light** (right-hand column). Time of day (Day, Dawn, Dusk, Night or any time), clear, rain, storm, harmattan haze and fog with a chosen visibility, and a wet or dry road, applied at once and recorded for replay. See [WEATHER.md](WEATHER.md).
+
 **Assessment.** Add a penalty with points and a reason, or record a critical error, which fails the lesson. Notes are timestamped in the event log and kept in the record. Every one of these is recorded for replay at the exact 10 ms tick it took effect.
 
 **Records.** When a lesson finishes, the session is saved automatically, with its report, its full replay and any remarks you typed. Untick **Auto-save** to save by hand, or press **Save to records** to save an unfinished attempt. **Replay this run now** downloads the run so far and opens it in the replay view, which is useful for an immediate debrief at the station.
