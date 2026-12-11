@@ -22,6 +22,8 @@ Start a station with `--instructor-port N` (the viewer uses 9100 by default). Se
 | `wet on` / `wet off` | wet surface everywhere (same as `weather wet` / `weather dry`) | yes |
 | `weather <settings>` | time of day, rain, fog, harmattan haze and road wetness, e.g. `weather night rain`, `weather time 21:30 fog 120` (see [WEATHER.md](WEATHER.md) §3); the reply carries `environment` | yes |
 | `payload <kg>` | changes the load | yes |
+| `tyres <kPa>` | inflation pressure of every tyre (central tyre inflation), 40 to 130 % of the profile pressure; reply `tyre_kpa` (see [OFFROAD.md](OFFROAD.md)) | yes |
+| `hazard <type> [dist_m] [left\|right]` | puts a `pedestrian`, `goats`, `cattle`, `pothole` or `checkpoint` ahead of the trainee (default 40 m, checkpoint 100 m); `hazard <type> at X Y HEADING` puts it at a map point; `hazard wave` waves the trainee through a checkpoint; `hazard clear` removes instructor hazards; `hazard` lists them (see [HAZARDS.md](HAZARDS.md)) | yes (list: no) |
 | `penalty <points> <reason>` | instructor-awarded penalty | yes |
 | `critical <reason>` | instructor-declared critical error (fail) | yes |
 | `note <text>` | free-text note in the event log | yes |

@@ -51,6 +51,9 @@ private:
     std::map<int, std::unique_ptr<VehicleVisual>> traffic_;
     struct PedMesh;
     std::unique_ptr<PedMesh> ped_;
+    struct HazardMesh;                 // animals, checkpoint drums and pole, potholes, water (docs/HAZARDS.md)
+    std::unique_ptr<HazardMesh> hz_;
+    void drawHazards(Renderer& r, const ids::Session& s, const ids::Vec3& eye, const ids::Vec3& fwd, double range);
     int quality_ = 2;
     const ids::Vehicle* hatchOpenFor_ = nullptr;
 };

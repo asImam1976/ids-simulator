@@ -48,7 +48,9 @@ static Color surfaceColor(Surface s, bool wet) {
         case Surface::Sand: c = {196, 170, 120, 255}; break;
         default: c = GRAY;
     }
-    if (wet) { c.r = static_cast<unsigned char>(c.r * 0.6); c.g = static_cast<unsigned char>(c.g * 0.6); c.b = static_cast<unsigned char>(std::min(255.0, c.b * 0.75 + 20)); }
+    bool sealed = s == Surface::Asphalt || s == Surface::Concrete;
+    if (wet && sealed) { c.r = static_cast<unsigned char>(c.r * 0.6); c.g = static_cast<unsigned char>(c.g * 0.6); c.b = static_cast<unsigned char>(std::min(255.0, c.b * 0.75 + 20)); }
+    else if (wet) { c.r = static_cast<unsigned char>(c.r * 0.62); c.g = static_cast<unsigned char>(c.g * 0.62); c.b = static_cast<unsigned char>(c.b * 0.66); }   // wet earth, sand and mud darken
     return c;
 }
 
