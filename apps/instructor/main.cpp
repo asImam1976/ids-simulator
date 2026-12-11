@@ -5,7 +5,8 @@
 // injection, conditions, penalties, critical errors and notes. Shows live telemetry, a top-down
 // map and the station event log; replays sessions by re-simulating their recordings (with a
 // state-hash integrity check) and keeps the trainee records (profiles, history, progress,
-// CSV / HTML / PDF export).
+// CSV / HTML / PDF export). Instructors log in; chief instructors sign sessions and levels off
+// against the syllabus (data/syllabus); records can be a local folder or a shared records server.
 #include <algorithm>
 #include <cmath>
 #include <cstdarg>
@@ -107,7 +108,31 @@ static bool field(Rectangle r, Field& f) {   // returns true when editing is com
     }
     return committed;
 }
-static bool typing() { return gEditing && gEditing->edit; }
+// Password box: keeps the text out of raygui and shows dots. Click to focus; Enter commits.
+struct PwField { std::string v; bool focus = false; };
+static PwField* gPwFocus = nullptr;
+static bool pwfield(Rectangle r, PwField& f) {
+    Vector2 m = GetMousePosition();
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        bool in = CheckCollisionPointRec(m, r);
+        if (in) { f.focus = true; gPwFocus = &f; if (gEditing) { gEditing->edit = false; gEditing = nullptr; } }
+        else if (f.focus) { f.focus = false; if (gPwFocus == &f) gPwFocus = nullptr; }
+    }
+    bool enter = false;
+    if (f.focus) {
+        for (int c; (c = GetCharPressed()) != 0;) if (c >= 32 && c < 127 && f.v.size() < 128) f.v += static_cast<char>(c);
+        if ((IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) && !f.v.empty()) f.v.pop_back();
+        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) enter = true;
+    }
+    DrawRectangleRec(r, f.focus ? Color{58, 68, 86, 255} : Color{48, 54, 66, 255});
+    DrawRectangleLinesEx(r, 1, f.focus ? Color{90, 160, 255, 255} : Color{78, 86, 100, 255});
+    std::string dots(f.v.size(), '*');
+    DrawText(dots.c_str(), static_cast<int>(r.x + 8), static_cast<int>(r.y + r.height / 2 - 8), 20, {225, 228, 234, 255});
+    if (f.focus && std::fmod(GetTime(), 1.0) < 0.5)
+        DrawRectangle(static_cast<int>(r.x + 9 + MeasureText(dots.c_str(), 20)), static_cast<int>(r.y + 6), 2, static_cast<int>(r.height - 12), {225, 228, 234, 255});
+    return enter;
+}
+static bool typing() { return (gEditing && gEditing->edit) || (gPwFocus && gPwFocus->focus); }
 
 struct Num { int v = 0; bool edit = false; };
 static void numbox(Rectangle r, Num& n, int lo, int hi) {
@@ -412,6 +437,21 @@ struct StationUi {
 
 struct App {
     RecordsDb db;
+    std::string recordsWhere;   // folder or ids://host:port
+    std::string syncError; double nextSync = 0;
+    // log-in / first administrator
+    Field loginUser, setupRank, setupName;
+    PwField loginPw, setupPw2;
+    std::string loginMsg;
+    // accounts view
+    PwField myOld, myNew, myNew2, uPw;
+    Field uName, uRank, uFullName;
+    int uRole = 0; bool uActive = true, uNew = true;
+    int uScroll = 0, uActiveIdx = -1, aScroll = 0, aActive = -1;
+    std::vector<std::string> auditLines; double auditAt = -100;
+    // sign-off and syllabus
+    Field signComment, overrideReason;
+    std::string overrideLesson;   // locked lesson picked in the live view
     std::vector<std::unique_ptr<StationLink>> stations;
     std::vector<StationUi> ui;
     int active = 0;
@@ -447,6 +487,9 @@ struct App {
 
     void say(const std::string& s, Color c = kText) { toast = s; toastUntil = GetTime() + 6; toastColor = c; std::printf("%s\n", s.c_str()); }
     StationLink& st() { return *stations[static_cast<std::size_t>(active)]; }
+    // A local folder without accounts asks for the first administrator; a server without accounts
+    // (set-up mode, created on the server PC) lets everyone in until then.
+    bool needLogin() const { return db.needsSetup() ? !db.isRemote() : db.currentUser() == nullptr; }
     StationUi& sui() { return ui[static_cast<std::size_t>(active)]; }
     std::vector<const Trainee*> activeTrainees() const {
         std::vector<const Trainee*> v;
@@ -518,17 +561,23 @@ static void drawTopBar(App& app, int W) {
         if (CheckCollisionPointRec(GetMousePosition(), r) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) app.active = static_cast<int>(i);
         x += w + 8;
     }
-    T(static_cast<float>(W) - 640, 15, 15, kDim, "Instructor");
-    field({static_cast<float>(W) - 560, 9, 190, 30}, app.instructor);
+    const UserAccount* me = app.db.currentUser();
+    std::string who = me ? me->displayName() + "  (" + roleTitle(me->role) + ")" : "not logged in";
+    float wx = static_cast<float>(W) - 470 - 96 - 10 - TW(who, 15);
+    T(wx, 15, 15, me ? kText : kWarn, "%s", who.c_str());
+    if (me && button({static_cast<float>(W) - 470 - 96, 9, 90, 30}, "Sign out")) {
+        app.db.logout(); app.loginPw.v.clear(); app.loginMsg = "Signed out"; app.view = 0;
+    }
     int v = app.view;
-    GuiToggleGroup({static_cast<float>(W) - 360, 9, 112, 30}, "LIVE;REPLAY;TRAINEES", &v);
+    GuiToggleGroup({static_cast<float>(W) - 466, 9, 112, 30}, "LIVE;REPLAY;TRAINEES;ACCOUNTS", &v);
     app.view = v;
 }
 
 static void drawStatusBar(App& app, int W, int H) {
     DrawRectangle(0, H - 26, W, 26, {18, 20, 25, 255});
     auto& s = app.st();
-    T(10, static_cast<float>(H) - 21, 14, kDim, "records: %s   data: %s   telemetry port %d   packets lost %u", app.db.dir().c_str(), gDataDir.c_str(),
+    T(10, static_cast<float>(H) - 21, 14, app.syncError.empty() ? kDim : kBad, "records: %s%s   data: %s   telemetry port %d   packets lost %u",
+      app.db.dir().c_str(), app.db.isRemote() ? (app.syncError.empty() ? " (shared)" : " (SERVER NOT REACHABLE)") : "", gDataDir.c_str(),
       s.telemetryPort(), s.lostPackets());
     if (GetTime() < app.toastUntil) T(static_cast<float>(W) * 0.45f, static_cast<float>(H) - 21, 15, app.toastColor, "%s", app.toast.c_str());
 }
@@ -564,20 +613,52 @@ static void drawLive(App& app, int W, int H) {
     T(c.x, c.y, 14, stTrainee.empty() ? kWarn : kDim, "%s", stTrainee.empty() ? "No trainee assigned to this station" :
       clip("At station: " + stTrainee + "  " + info.get("trainee_name", ""), 14, c.w).c_str());
     c.y += 22;
-    // lesson list from the station
+    // lesson list from the station, marked with the syllabus state for the trainee at the station
+    TraineeProgress prog;
+    if (!stTrainee.empty() && app.db.findTrainee(stTrainee)) prog = app.db.syllabusProgress(stTrainee);
     std::vector<std::string> lessonLabels; std::vector<std::string> lessonIds;
-    for (auto& l : s.lessons().items()) { lessonIds.push_back(l.get("id", "")); lessonLabels.push_back(l.get("title", l.get("id", "").c_str())); }
+    for (auto& l : s.lessons().items()) {
+        std::string id = l.get("id", ""), mark;
+        if (const LessonStatus* ls = prog.find(id)) {
+            switch (ls->state) {
+                case LessonState::Locked: mark = "[locked] "; break;
+                case LessonState::Complete: mark = "[done] "; break;
+                case LessonState::AwaitingSignoff: mark = "[sign-off] "; break;
+                case LessonState::InProgress: mark = "[" + std::to_string(ls->approved) + "/" + std::to_string(ls->needed) + "] "; break;
+                default: mark = "[open] ";
+            }
+            if (ls->overridden && ls->state != LessonState::Complete) mark = "[override] ";
+        } else if (!prog.levels.empty()) mark = "[practice] ";
+        lessonIds.push_back(id); lessonLabels.push_back(mark + l.get("title", id.c_str()));
+    }
     std::vector<const char*> lp; for (auto& l : lessonLabels) lp.push_back(l.c_str());
     int focus = -1;
     GuiListViewEx(c.row(124), lp.data(), static_cast<int>(lp.size()), &u.lessonScroll, &u.lessonActive, &focus);
     {
         auto cells = c.cells(30, 3);
         if (button(cells[0], "Load lesson") && u.lessonActive >= 0 && u.lessonActive < static_cast<int>(lessonIds.size())) {
-            std::string id = lessonIds[static_cast<std::size_t>(u.lessonActive)];
-            s.request("load " + id, [&app, id](bool ok, const Json& r) { app.say(ok ? "Loaded " + id : "Load failed: " + r.get("error", "no reply"), ok ? kGood : kBad); });
+            std::string id = lessonIds[static_cast<std::size_t>(u.lessonActive)], why;
+            if (!prog.mayLoad(id, &why)) {
+                app.overrideLesson = id;
+                app.say("Locked for " + stTrainee + ": " + why + (app.db.can(Perm::OverrideSyllabus) ? "  (give a reason to override)" : ""), kWarn);
+            } else {
+                app.overrideLesson.clear();
+                s.request("load " + id, [&app, id](bool ok, const Json& r) { app.say(ok ? "Loaded " + id : "Load failed: " + r.get("error", "no reply"), ok ? kGood : kBad); });
+            }
         }
         if (button(cells[1], "Restart")) s.request("reset");
         if (button(cells[2], "Refresh")) s.refreshLessons();
+    }
+    if (!app.overrideLesson.empty() && app.db.can(Perm::OverrideSyllabus) && !stTrainee.empty()) {
+        auto r = c.row(28);
+        field({r.x, r.y, r.width - 150, 28}, app.overrideReason);
+        if (button({r.x + r.width - 144, r.y, 144, 28}, "Override + load", {150, 90, 20, 255})) {
+            std::string e, id = app.overrideLesson;
+            if (app.db.overrideLesson(stTrainee, id, app.overrideReason.str(), &e)) {
+                app.overrideReason.set(""); app.overrideLesson.clear();
+                s.request("load " + id, [&app, id](bool ok, const Json& r) { app.say(ok ? "Override recorded; loaded " + id : "Load failed: " + r.get("error", "no reply"), ok ? kWarn : kBad); });
+            } else app.say("Override refused: " + e, kBad);
+        }
     }
     T(c.x, c.y, 14, kDim, "%s", clip(info.isNull() ? std::string("(no reply from station)") : info.get("lesson", "") + "  |  " + info.get("vehicle_name", ""), 14, c.w).c_str()); c.y += 18;
 
@@ -1019,7 +1100,10 @@ static void drawTrainees(App& app, int W, int H) {
         if (!q.empty() && hay.find(q) == std::string::npos) continue;
         list.push_back(&t);
     }
-    std::vector<std::string> labels; for (auto* t : list) labels.push_back(t->displayName() + (t->active ? "" : "  [inactive]"));
+    std::map<std::string, int> toSign;
+    if (app.db.can(Perm::SignOffSessions)) for (auto* s : app.db.awaitingSignoff()) ++toSign[s->traineeId];
+    std::vector<std::string> labels;
+    for (auto* t : list) labels.push_back(t->displayName() + (t->active ? "" : "  [inactive]") + (toSign.count(t->id) ? "  [" + std::to_string(toSign[t->id]) + " to sign]" : ""));
     std::vector<const char*> lp; for (auto& l : labels) lp.push_back(l.c_str());
     int prev = app.tActive, focus = -1;
     for (std::size_t i = 0; i < list.size(); ++i) if (list[i]->id == app.selectedTrainee) app.tActive = static_cast<int>(i);
@@ -1028,6 +1112,7 @@ static void drawTrainees(App& app, int W, int H) {
     if (app.tActive != prev && app.tActive >= 0 && app.tActive < static_cast<int>(list.size())) loadTraineeForm(app, list[static_cast<std::size_t>(app.tActive)]);
     if (button(c.row(32), "New trainee", {40, 80, 130, 255})) { loadTraineeForm(app, nullptr); app.tActive = -1; }
     T(c.x, c.y, 13, kDim, "%zu trainees, %zu sessions on record", app.db.trainees().size(), app.db.sessions().size());
+    if (!toSign.empty()) { int n = 0; for (auto& kv : toSign) n += kv.second; T(c.x, c.y + 17, 13, kWarn, "%d passed session(s) awaiting your sign-off", n); }
 
     // ------------------------------------------------ middle: profile form + export
     float mx = LW + 10;
@@ -1051,7 +1136,10 @@ static void drawTrainees(App& app, int W, int H) {
         T(r.x, r.y + 6, 15, kDim, "Level");
         int prevSize = GuiGetStyle(DEFAULT, TEXT_SIZE);
         GuiSetStyle(DEFAULT, TEXT_SIZE, 14);
+        bool lockLevel = !app.db.can(Perm::PromoteTrainees);   // levels move by chief instructor sign-off
+        if (lockLevel) GuiDisable();
         GuiToggleGroup({r.x + 120, r.y, (r.width - 120) / 4 - 2, 30}, "basic;intermed.;advanced;protected", &app.fLevel);
+        if (lockLevel) GuiEnable();
         GuiSetStyle(DEFAULT, TEXT_SIZE, prevSize);
     }
     formRow("Notes", app.fNotes);
@@ -1111,6 +1199,52 @@ static void drawTrainees(App& app, int W, int H) {
     float rx = mx + MW + 10, rw = static_cast<float>(W) - rx - 10;
     Col r{rx, 54, rw};
     if (app.selectedTrainee.empty()) { T(rx + 10, 70, 17, kDim, "Select a trainee or create a new one."); return; }
+    TraineeProgress sp = app.db.syllabusProgress(app.selectedTrainee);
+    if (app.db.can(Perm::SignOffSessions)) {   // one comment box for session sign-off, level sign-off and overrides
+        auto row = r.row(26);
+        T(row.x, row.y + 5, 14, kDim, "Sign-off comment / override reason");
+        field({row.x + 250, row.y, row.width - 250, 26}, app.signComment);
+    }
+    if (!sp.levels.empty()) {
+        sectionTitle(r, ("SYLLABUS: " + sp.syllabusTitle).c_str());
+        bool canOverride = app.db.can(Perm::OverrideSyllabus), canPromote = app.db.can(Perm::PromoteTrainees);
+        for (std::size_t li = 0; li < sp.levels.size(); ++li) {
+            const LevelStatus& L = sp.levels[li];
+            std::string st = L.credited ? "credited on entry" : L.signedOff ? "signed off by " + L.signedOffBy + " " + L.signedOffAt.substr(0, 10)
+                           : sp.readyForLevelSignoff(static_cast<int>(li)) ? "all lessons complete: ready for level sign-off" : L.unlocked ? "in progress" : "locked";
+            T(r.x, r.y, 15, L.complete() ? kGood : L.unlocked ? kAccent : kDim, "%s", L.title.c_str());
+            T(r.x + 130, r.y + 1, 14, L.complete() ? kGood : sp.readyForLevelSignoff(static_cast<int>(li)) ? kWarn : kDim, "%s", clip(st, 14, r.w - 330).c_str());
+            if (sp.readyForLevelSignoff(static_cast<int>(li)) && canPromote &&
+                button({r.x + r.w - 190, r.y - 3, 190, 24}, "Sign off level", {40, 110, 60, 255})) {
+                std::string e;
+                if (app.db.signOffLevel(app.selectedTrainee, L.id, app.signComment.str(), &e)) {
+                    app.signComment.set("");
+                    const Trainee* t = app.db.findTrainee(app.selectedTrainee);
+                    app.say("Level " + L.title + " signed off; trainee now at " + (t ? t->level : std::string("?")), kGood);
+                    loadTraineeForm(app, t);
+                    return;
+                } else app.say("Not signed off: " + e, kBad);
+            }
+            r.y += 24;
+            for (auto& l : L.lessons) {
+                Color sc = l.state == LessonState::Complete ? kGood : l.state == LessonState::AwaitingSignoff ? kWarn : l.state == LessonState::Locked ? kDim : kText;
+                if (l.state == LessonState::Complete) DrawRectangle(static_cast<int>(r.x - 4), static_cast<int>(r.y - 2), static_cast<int>(r.w + 4), 21, {30, 60, 40, 255});
+                T(r.x + 14, r.y, 14, sc, "%s", clip(l.title + (l.optional ? " (optional)" : ""), 14, r.w * 0.5f - 30).c_str());
+                std::string state = std::string(lessonStateName(l.state)) + (l.overridden ? " (override)" : "");
+                T(r.x + r.w * 0.5f, r.y, 14, sc, "%s", state.c_str());
+                T(r.x + r.w * 0.72f, r.y, 14, kDim, "%d/%d%s  best %.0f", l.approved, l.needed, l.qualifying > l.approved ? "+" : "", l.bestScore);
+                bool hover = CheckCollisionPointRec(GetMousePosition(), {r.x, r.y - 2, r.w, 20});
+                if (l.state == LessonState::Locked && canOverride && hover && button({r.x + r.w - 70, r.y - 2, 70, 20}, "Allow")) {
+                    std::string e;
+                    if (app.db.overrideLesson(app.selectedTrainee, l.lesson, app.signComment.str(), &e)) { app.signComment.set(""); app.say("Override recorded for " + l.title, kWarn); return; }
+                    app.say("Override refused: " + e + " (type the reason in the sign-off comment box)", kBad);
+                }
+                if (CheckCollisionPointRec(GetMousePosition(), {r.x, r.y - 2, r.w, 20}) && !l.reason.empty()) T(r.x + r.w * 0.5f, r.y - 15, 12, kText, "%s", clip(l.reason, 12, r.w * 0.5f).c_str());
+                r.y += 21;
+            }
+            r.y += 4;
+        }
+    } else {
     sectionTitle(r, "LESSON PROGRESS");
     auto prog = app.db.progress(app.selectedTrainee);
     {
@@ -1130,18 +1264,20 @@ static void drawTrainees(App& app, int W, int H) {
             r.y += 24;
         }
     }
+    }
     sectionTitle(r, "SESSION HISTORY");
     auto hist = app.db.sessionsFor(app.selectedTrainee);
     std::vector<std::string> hl;
     for (auto* s : hist) {
         char b[300];
-        std::snprintf(b, sizeof b, "%s  %-24s  %5.1f  %s  %s%s", s->startedAt.substr(0, 16).c_str(), s->lesson.c_str(), s->score, s->passed ? "PASS" : "FAIL",
-                      s->verified < 0 ? "" : s->verified ? "verified" : "MISMATCH", s->instructor.empty() ? "" : ("  " + s->instructor).c_str());
+        std::string so = s->signoff == "approved" ? "  signed" : s->signoff == "rejected" ? "  REJECTED" : (s->passed && s->finished ? "  to sign" : "");
+        std::snprintf(b, sizeof b, "%s  %-24s  %5.1f  %s%s  %s%s", s->startedAt.substr(0, 16).c_str(), s->lesson.c_str(), s->score, s->passed ? "PASS" : "FAIL",
+                      so.c_str(), s->verified < 0 ? "" : s->verified ? "verified" : "MISMATCH", s->instructor.empty() ? "" : ("  " + s->instructor).c_str());
         hl.push_back(b);
     }
     std::vector<const char*> hp; for (auto& l : hl) hp.push_back(l.c_str());
     int fo = -1;
-    GuiListViewEx(r.row(190), hp.data(), static_cast<int>(hp.size()), &app.hScroll, &app.hActive, &fo);
+    GuiListViewEx(r.row(sp.levels.empty() ? 190.f : 130.f), hp.data(), static_cast<int>(hp.size()), &app.hScroll, &app.hActive, &fo);
     if (app.hActive >= 0 && app.hActive < static_cast<int>(hist.size())) {
         const SessionRecord* s = hist[static_cast<std::size_t>(app.hActive)];
         auto cells = r.cells(30, 3);
@@ -1152,6 +1288,33 @@ static void drawTrainees(App& app, int W, int H) {
         }
         T(cells[1].x, cells[1].y + 6, 14, kDim, "%s", s->vehicleName.empty() ? s->vehicle.c_str() : clip(s->vehicleName, 14, cells[1].width * 2).c_str());
         T(r.x, r.y, 16, s->passed ? kGood : kBad, "%s  score %.1f / %.0f   %s", s->passed ? "PASS" : "FAIL", s->score, s->passMark, s->finishReason.c_str()); r.y += 24;
+        {   // chief instructor sign-off
+            auto row = r.row(26);
+            if (!s->signoff.empty())
+                T(row.x, row.y + 4, 14, s->signoff == "approved" ? kGood : kBad, "%s", clip((s->signoff == "approved" ? "Approved by " : "REJECTED by ") + s->signoffName + " " +
+                  s->signoffAt.substr(0, 16) + (s->signoffComment.empty() ? "" : ": " + s->signoffComment), 14, row.width).c_str());
+            else if (app.db.can(Perm::SignOffSessions)) {
+                const UserAccount* me = app.db.currentUser();
+                bool own = me && s->instructorId == me->username;
+                T(row.x, row.y + 5, 14, kWarn, "Awaiting sign-off (comment box above)");
+                if (own) T(row.x + row.width - 214, row.y + 5, 13, kDim, "your own session: another chief signs");
+                else {
+                    std::string sid = s->id;
+                    if (button({row.x + row.width - 214, row.y, 104, 26}, "Approve", {40, 110, 60, 255})) {
+                        std::string e;
+                        if (app.db.signOffSession(sid, true, app.signComment.str(), &e)) { app.signComment.set(""); app.say("Approved " + sid, kGood); }
+                        else app.say("Not signed: " + e, kBad);
+                        return;
+                    }
+                    if (button({row.x + row.width - 104, row.y, 104, 26}, "Reject", {140, 30, 30, 255})) {
+                        std::string e;
+                        if (app.db.signOffSession(sid, false, app.signComment.str(), &e)) { app.signComment.set(""); app.say("Rejected " + sid, kWarn); }
+                        else app.say("Not rejected: " + e, kBad);
+                        return;
+                    }
+                }
+            } else T(row.x, row.y + 4, 14, kDim, "%s", s->passed && s->finished ? "Awaiting chief instructor sign-off" : "Not signed off");
+        }
         T(r.x, r.y, 14, kDim, "Duration %.0f s, distance %.0f m, max speed %.0f km/h, station %s", s->metrics.get("duration_s", 0.0), s->metrics.get("distance_m", 0.0),
           s->metrics.get("max_speed_kph", 0.0), s->station.c_str()); r.y += 22;
         for (auto& e : s->events.items()) {
@@ -1165,6 +1328,185 @@ static void drawTrainees(App& app, int W, int H) {
     }
 }
 
+// ----------------------------------------------------------------------------- log-in and accounts
+
+static void afterLogin(App& app) {
+    const UserAccount* me = app.db.currentUser();
+    app.instructor.set(me ? me->displayName() : "");
+    app.loginPw.v.clear(); app.setupPw2.v.clear(); app.loginMsg.clear();
+    if (gPwFocus) { gPwFocus->focus = false; gPwFocus = nullptr; }
+    loadTraineeForm(app, app.selectedTrainee.empty() ? nullptr : app.db.findTrainee(app.selectedTrainee));
+    if (me) app.say("Logged in as " + me->displayName() + " (" + roleTitle(me->role) + ")", kGood);
+}
+
+static void drawLogin(App& app, int W, int H) {
+    bool setup = app.db.needsSetup();
+    float pw = 520, ph = setup ? 430 : 300;
+    Rectangle p{(W - pw) / 2, (H - ph) / 2, pw, ph};
+    DrawRectangleRec(p, kPanel);
+    DrawRectangleLinesEx(p, 1, {70, 78, 94, 255});
+    Col c{p.x + 30, p.y + 24, pw - 60, 8};
+    T(c.x, c.y, 24, kText, "IDS Instructor Station"); c.y += 34;
+    T(c.x, c.y, 15, kDim, "%s", clip("Records: " + app.recordsWhere + (app.db.isRemote() ? " (shared server)" : ""), 15, c.w).c_str()); c.y += 30;
+    auto row = [&](const char* label) { auto r = c.row(32); T(r.x, r.y + 7, 16, kDim, "%s", label); return Rectangle{r.x + 150, r.y, r.width - 150, 32}; };
+    bool go = false;
+    if (setup) {
+        T(c.x, c.y, 16, kWarn, "No accounts yet. Create the administrator account."); c.y += 22;
+        T(c.x, c.y, 14, kDim, "Administrators add instructor and chief instructor accounts."); c.y += 26;
+        field(row("User name"), app.loginUser);
+        field(row("Rank"), app.setupRank);
+        field(row("Name"), app.setupName);
+        go |= pwfield(row("Password"), app.loginPw);
+        go |= pwfield(row("Repeat"), app.setupPw2);
+        c.y += 6;
+        if (button(c.row(36), "Create administrator and log in", {40, 110, 60, 255}) || go) {
+            std::string e;
+            UserAccount u; u.username = app.loginUser.str(); u.rank = app.setupRank.str(); u.name = app.setupName.str(); u.role = "admin";
+            if (app.loginPw.v.size() < kMinPasswordLength) app.loginMsg = "The password needs at least " + std::to_string(kMinPasswordLength) + " characters";
+            else if (app.loginPw.v != app.setupPw2.v) app.loginMsg = "The two passwords differ";
+            else if (!app.db.addUser(u, Credentials::derive(app.loginPw.v), &e)) app.loginMsg = e;
+            else if (!app.db.login(u.username, app.loginPw.v, &e)) app.loginMsg = e;
+            else afterLogin(app);
+        }
+    } else {
+        field(row("User name"), app.loginUser);
+        go |= pwfield(row("Password"), app.loginPw);
+        c.y += 8;
+        if (button(c.row(38), "Log in", {40, 80, 130, 255}) || go) {
+            std::string e;
+            if (app.db.login(app.loginUser.str(), app.loginPw.v, &e)) afterLogin(app);
+            else { app.loginMsg = e; app.loginPw.v.clear(); }
+        }
+    }
+    if (!app.loginMsg.empty()) T(c.x, c.y + 4, 15, kBad, "%s", clip(app.loginMsg, 15, c.w).c_str());
+}
+
+static void loadUserForm(App& app, const UserAccount* u) {
+    app.uNew = u == nullptr;
+    app.uName.set(u ? u->username : ""); app.uRank.set(u ? u->rank : ""); app.uFullName.set(u ? u->name : "");
+    app.uRole = 0; if (u) for (int i = 0; i < 3; ++i) if (u->role == kRoles[i]) app.uRole = i;
+    app.uActive = u ? u->active : true; app.uPw.v.clear();
+}
+
+static void drawAccounts(App& app, int W, int H) {
+    const UserAccount* me = app.db.currentUser();
+    const float LW = 380, MW = 470;
+    // ------------------------------------------------ left: my account
+    DrawRectangle(0, 48, static_cast<int>(LW), H - 74, kPanel);
+    Col c{14, 54, LW - 28, 7};
+    sectionTitle(c, "MY ACCOUNT");
+    if (!me) { T(c.x, c.y, 15, kDim, "Not logged in."); return; }
+    T(c.x, c.y, 18, kText, "%s", me->displayName().c_str()); c.y += 26;
+    T(c.x, c.y, 15, kDim, "%s, user name %s", roleTitle(me->role), me->username.c_str()); c.y += 22;
+    if (!me->lastLogin.empty()) { T(c.x, c.y, 14, kDim, "Logged in %s", me->lastLogin.c_str()); c.y += 22; }
+    c.y += 8;
+    sectionTitle(c, "CHANGE PASSWORD");
+    auto row = [&](Col& k, const char* label) { auto r = k.row(30); T(r.x, r.y + 6, 15, kDim, "%s", label); return Rectangle{r.x + 130, r.y, r.width - 130, 30}; };
+    pwfield(row(c, "Current"), app.myOld);
+    pwfield(row(c, "New"), app.myNew);
+    pwfield(row(c, "Repeat new"), app.myNew2);
+    if (button(c.row(32), "Change my password")) {
+        std::string e;
+        if (app.myNew.v.size() < kMinPasswordLength) app.say("A password needs at least " + std::to_string(kMinPasswordLength) + " characters", kBad);
+        else if (app.myNew.v != app.myNew2.v) app.say("The new passwords differ", kBad);
+        else if (app.db.setPassword(me->username, Credentials::derive(app.myNew.v), app.myOld.v, &e)) { app.say("Password changed", kGood); app.myOld.v.clear(); app.myNew.v.clear(); app.myNew2.v.clear(); }
+        else app.say("Not changed: " + e, kBad);
+    }
+    c.y += 10;
+    sectionTitle(c, "ROLES");
+    const char* roleText[] = {"Instructor: runs lessons and faults, saves sessions and remarks, adds trainees.",
+                              "Chief instructor: also signs sessions off (never their own), signs levels off, overrides prerequisites, reads the audit log.",
+                              "Administrator: also adds accounts, changes roles, disables accounts and resets passwords."};
+    for (auto* t : roleText) {
+        std::string line, word, all = t; std::size_t i = 0;
+        while (i <= all.size()) {   // simple word wrap
+            std::size_t j = all.find(' ', i); if (j == std::string::npos) j = all.size();
+            word = all.substr(i, j - i);
+            if (TW(line + " " + word, 14) > c.w && !line.empty()) { T(c.x, c.y, 14, kDim, "%s", line.c_str()); c.y += 18; line = word; }
+            else line = line.empty() ? word : line + " " + word;
+            i = j + 1;
+        }
+        T(c.x, c.y, 14, kDim, "%s", line.c_str()); c.y += 24;
+    }
+
+    // ------------------------------------------------ middle: account management
+    float mx = LW + 10;
+    if (app.db.can(Perm::ManageUsers)) {
+        DrawRectangle(static_cast<int>(mx), 48, static_cast<int>(MW), H - 74, kPanel2);
+        Col m{mx + 14, 54, MW - 28, 6};
+        sectionTitle(m, "ACCOUNTS");
+        std::vector<std::string> labels;
+        for (auto& u : app.db.users()) labels.push_back(u.displayName() + "  (" + u.username + ", " + roleTitle(u.role) + ")" + (u.active ? "" : "  [disabled]"));
+        std::vector<const char*> lp; for (auto& l : labels) lp.push_back(l.c_str());
+        int prev = app.uActiveIdx, fo = -1;
+        GuiListViewEx(m.row(220), lp.data(), static_cast<int>(lp.size()), &app.uScroll, &app.uActiveIdx, &fo);
+        if (app.uActiveIdx != prev && app.uActiveIdx >= 0 && app.uActiveIdx < static_cast<int>(app.db.users().size())) loadUserForm(app, &app.db.users()[static_cast<std::size_t>(app.uActiveIdx)]);
+        if (button(m.row(30), "New account", {40, 80, 130, 255})) { loadUserForm(app, nullptr); app.uActiveIdx = -1; }
+        sectionTitle(m, app.uNew ? "NEW ACCOUNT" : "EDIT ACCOUNT");
+        auto frow = [&](const char* label, Field& f, bool enabled = true) {
+            Rectangle r = row(m, label);
+            if (!enabled) GuiDisable();
+            field(r, f);
+            if (!enabled) GuiEnable();
+        };
+        frow("User name", app.uName, app.uNew);
+        frow("Rank", app.uRank);
+        frow("Name", app.uFullName);
+        {
+            Rectangle r = row(m, "Role");
+            int prevSize = GuiGetStyle(DEFAULT, TEXT_SIZE);
+            GuiSetStyle(DEFAULT, TEXT_SIZE, 14);
+            GuiToggleGroup({r.x, r.y, r.width / 3 - 2, 30}, "Instructor;Chief instr.;Admin", &app.uRole);
+            GuiSetStyle(DEFAULT, TEXT_SIZE, prevSize);
+        }
+        check({m.x + 130, m.y, 200, 26}, "Active (may log in)", app.uActive); m.y += 30;
+        pwfield(row(m, app.uNew ? "Password" : "New password"), app.uPw);
+        auto cells = m.cells(32, 2);
+        if (button(cells[0], app.uNew ? "Create account" : "Save changes", {40, 110, 60, 255})) {
+            std::string e;
+            UserAccount u; if (!app.uNew) if (const UserAccount* x = app.db.findUser(app.uName.str())) u = *x;
+            u.username = app.uName.str(); u.rank = app.uRank.str(); u.name = app.uFullName.str(); u.role = kRoles[app.uRole]; u.active = app.uActive;
+            bool ok;
+            if (app.uNew) {
+                if (app.uPw.v.size() < kMinPasswordLength) { e = "the password needs at least " + std::to_string(kMinPasswordLength) + " characters"; ok = false; }
+                else ok = app.db.addUser(u, Credentials::derive(app.uPw.v), &e);
+            } else ok = app.db.updateUser(u, &e);
+            if (ok) { app.say("Saved account " + u.username, kGood); app.uPw.v.clear(); app.uNew = false; app.auditAt = -100; }
+            else app.say("Not saved: " + e, kBad);
+        }
+        if (!app.uNew && button(cells[1], "Reset password")) {
+            std::string e;
+            if (app.uPw.v.size() < kMinPasswordLength) app.say("Type the new password (at least " + std::to_string(kMinPasswordLength) + " characters) first", kBad);
+            else if (app.db.setPassword(app.uName.str(), Credentials::derive(app.uPw.v), "", &e)) { app.say("Password reset for " + app.uName.str(), kGood); app.uPw.v.clear(); app.auditAt = -100; }
+            else app.say("Not reset: " + e, kBad);
+        }
+        T(m.x, m.y + 4, 13, kDim, "Accounts are never deleted: untick Active to stop someone logging in.");
+        mx += MW + 10;
+    }
+
+    // ------------------------------------------------ right: audit log
+    if (app.db.can(Perm::ViewAudit)) {
+        Col r{mx + 4, 54, static_cast<float>(W) - mx - 14, 6};
+        sectionTitle(r, "AUDIT LOG (newest first)");
+        if (button({r.x + r.w - 100, r.y - 30, 100, 24}, "Refresh") || GetTime() - app.auditAt > 15) {
+            app.auditAt = GetTime();
+            std::string e;
+            auto log = app.db.auditLog(400, &e);
+            app.auditLines.clear();
+            for (auto it = log.rbegin(); it != log.rend(); ++it)
+                app.auditLines.push_back(it->get("at", "").substr(5, 11) + "  " + it->get("user", "") + "  " + it->get("action", "") + "  " + it->get("target", "") +
+                                         (it->get("detail", "").empty() ? "" : "  " + it->get("detail", "")));
+            if (!e.empty()) app.auditLines.push_back("(" + e + ")");
+        }
+        std::vector<const char*> lp; for (auto& l : app.auditLines) lp.push_back(l.c_str());
+        int fo = -1;
+        int prevSize = GuiGetStyle(DEFAULT, TEXT_SIZE);
+        GuiSetStyle(DEFAULT, TEXT_SIZE, 14);
+        GuiListViewEx(r.row(static_cast<float>(H) - 34 - r.y), lp.data(), static_cast<int>(lp.size()), &app.aScroll, &app.aActive, &fo);
+        GuiSetStyle(DEFAULT, TEXT_SIZE, prevSize);
+    }
+}
+
 // ----------------------------------------------------------------------------- main
 
 int main(int argc, char** argv) {
@@ -1172,7 +1514,7 @@ int main(int argc, char** argv) {
     std::string recordsDir = "records", openFile, screenshotPath, instructorName;
     int telPort = 9200, width = 1600, height = 900, startView = -1;
     double screenshotAt = -1, seekTo = -1;
-    std::string selectTrainee;
+    std::string selectTrainee, loginUser;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -1181,16 +1523,18 @@ int main(int argc, char** argv) {
         else if (a == "--data") gDataDir = next();
         else if (a == "--telemetry-port") telPort = std::atoi(next().c_str());
         else if (a == "--instructor") instructorName = next();
+        else if (a == "--user") loginUser = next();
         else if (a == "--replay") openFile = next();
         else if (a == "--seek") seekTo = std::atof(next().c_str());
         else if (a == "--select") selectTrainee = next();
-        else if (a == "--view") { std::string v = next(); startView = v == "replay" ? 1 : v == "trainees" ? 2 : 0; }
+        else if (a == "--view") { std::string v = next(); startView = v == "replay" ? 1 : v == "trainees" ? 2 : v == "accounts" ? 3 : 0; }
         else if (a == "--size") { width = std::atoi(next().c_str()); height = std::atoi(next().c_str()); }
         else if (a == "--screenshot") { screenshotAt = std::atof(next().c_str()); screenshotPath = next(); }
         else {
-            std::printf("usage: ids_instructor [--station HOST[:PORT]]... [--records DIR] [--data DIR] [--telemetry-port N]\n"
-                        "                      [--instructor NAME] [--replay FILE] [--view live|replay|trainees] [--seek S] [--select ID] [--size W H]\n"
-                        "Defaults: --station 127.0.0.1:9100 --records records --data data --telemetry-port 9200\n");
+            std::printf("usage: ids_instructor [--station HOST[:PORT]]... [--records DIR|ids://HOST[:PORT]] [--data DIR] [--telemetry-port N]\n"
+                        "                      [--user NAME] [--replay FILE] [--view live|replay|trainees|accounts] [--seek S] [--select ID] [--size W H]\n"
+                        "Defaults: --station 127.0.0.1:9100 --records records --data data --telemetry-port 9200\n"
+                        "--records ids://HOST:9300 uses a shared records server (ids_records_server) instead of a local folder.\n");
             return a == "--help" || a == "-h" ? 0 : 2;
         }
     }
@@ -1199,7 +1543,18 @@ int main(int argc, char** argv) {
     App app;
     std::string err;
     if (!app.db.open(recordsDir, &err)) { std::fprintf(stderr, "error: %s\n", err.c_str()); return 1; }
-    app.exportDir = (fs::path(recordsDir) / "exports").string();
+    app.recordsWhere = recordsDir;
+    app.exportDir = RecordsDb::isServerUrl(recordsDir) ? std::string("exports") : (fs::path(recordsDir) / "exports").string();
+    {
+        std::vector<std::string> problems;
+        app.db.loadSyllabi(gDataDir, &problems);
+        for (auto& p : problems) std::fprintf(stderr, "syllabus problem: %s\n", p.c_str());
+    }
+    app.loginUser.set(loginUser);
+    // Unattended start (kiosk, demos, screenshots): IDS_PASSWORD with --user logs in straight away.
+    if (const char* envPw = std::getenv("IDS_PASSWORD"); envPw && !loginUser.empty() && !app.db.needsSetup()) {
+        if (!app.db.login(loginUser, envPw, &err)) std::fprintf(stderr, "log-in failed: %s\n", err.c_str());
+    }
     for (std::size_t i = 0; i < stationArgs.size(); ++i) {
         std::string h = stationArgs[i]; int port = 9100;
         auto k = h.find(':');
@@ -1207,7 +1562,7 @@ int main(int argc, char** argv) {
         app.stations.push_back(std::make_unique<StationLink>(h, port, telPort + static_cast<int>(i) * 10));
         app.ui.emplace_back();
     }
-    app.instructor.set(instructorName);
+    app.instructor.set(app.db.currentUser() ? app.db.currentUser()->displayName() : instructorName);
     app.view = startView < 0 ? (openFile.empty() ? 0 : 1) : startView;
     loadTraineeForm(app, selectTrainee.empty() ? nullptr : app.db.findTrainee(selectTrainee));
 
@@ -1229,6 +1584,11 @@ int main(int argc, char** argv) {
     while (!WindowShouldClose()) {
         double now = GetTime();
         for (auto& s : app.stations) s->update(now);
+        if (app.db.isRemote() && now >= app.nextSync) {   // pick up what other instructor stations changed
+            std::string e;
+            app.syncError = app.db.sync(&e) ? "" : e;
+            app.nextSync = now + (app.syncError.empty() ? 3.0 : 10.0);
+        }
         if (IsFileDropped()) {
             FilePathList dropped = LoadDroppedFiles();
             if (dropped.count > 0) {
@@ -1244,9 +1604,11 @@ int main(int argc, char** argv) {
         int W = GetScreenWidth(), H = GetScreenHeight();
         BeginDrawing();
         ClearBackground(kBg);
-        if (app.view == 0) drawLive(app, W, H);
+        if (app.needLogin()) drawLogin(app, W, H);
+        else if (app.view == 0) drawLive(app, W, H);
         else if (app.view == 1) drawReplay(app, W, H);
-        else drawTrainees(app, W, H);
+        else if (app.view == 2) drawTrainees(app, W, H);
+        else drawAccounts(app, W, H);
         drawTopBar(app, W);
         drawStatusBar(app, W, H);
         EndDrawing();

@@ -7,3 +7,6 @@
 # with port 9100 + slot, for example:
 # 192.168.1.10:9100
 # 192.168.1.10:9101
+# Several instructor PCs sharing one set of trainee records: add the records server
+# (the PC running ids_records_server), for example:
+# ids://192.168.1.5:9300
