@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic OpenStreetMap test fixture for ids_controls_tests (not real-world data): a signalised
+     crossroads, a side road with a STOP sign, a zebra crossing and a speed-limit sign. -->
+<osm version="0.6" generator="ids-test">
+  <bounds minlat="-0.0030" minlon="0" maxlat="0.0030" maxlon="0.0054"/>
+  <node id="1" lat="0" lon="0"/>
+  <node id="2" lat="0" lon="0.0013">
+    <tag k="highway" v="crossing"/>
+    <tag k="crossing" v="zebra"/>
+  </node>
+  <node id="3" lat="0" lon="0.0027">
+    <tag k="highway" v="traffic_signals"/>
+  </node>
+  <node id="4" lat="0" lon="0.0045"/>
+  <node id="5" lat="0" lon="0.0050">
+    <tag k="traffic_sign" v="maxspeed"/>
+    <tag k="maxspeed" v="30"/>
+    <tag k="direction" v="forward"/>
+  </node>
+  <node id="6" lat="0" lon="0.0054"/>
+  <node id="7" lat="-0.0027" lon="0.0027"/>
+  <node id="8" lat="0.0027" lon="0.0027"/>
+  <node id="9" lat="-0.0018" lon="0.0045"/>
+  <node id="10" lat="-0.00012" lon="0.0045">
+    <tag k="highway" v="stop"/>
+    <tag k="direction" v="forward"/>
+  </node>
+  <node id="11" lat="0.0010" lon="0.0045"/>
+  <way id="200">
+    <nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="5"/><nd ref="6"/>
+    <tag k="highway" v="secondary"/>
+    <tag k="name" v="Signal Avenue"/>
+    <tag k="maxspeed" v="60"/>
+  </way>
+  <way id="201">
+    <nd ref="7"/><nd ref="3"/><nd ref="8"/>
+    <tag k="highway" v="secondary"/>
+    <tag k="name" v="Cross Street"/>
+    <tag k="maxspeed" v="60"/>
+  </way>
+  <way id="202">
+    <nd ref="9"/><nd ref="10"/><nd ref="4"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Stop Lane"/>
+  </way>
+  <way id="203">
+    <nd ref="4"/><nd ref="11"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Entry Lane"/>
+  </way>
+</osm>

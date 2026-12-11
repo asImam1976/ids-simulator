@@ -64,6 +64,8 @@ struct TrafficVehicle {
     double leaderSince = 0;          // how long that trainee has been its leader [s]
     double hardBrakeTimer = 0;
     int colour = 0;
+    int stopDone = -1;               // STOP-sign control it has made its full stop at
+    int goThrough = -1;              // signal it decided to go through on amber
 };
 
 struct Pedestrian {
@@ -134,6 +136,11 @@ public:
         std::vector<int> conn;       // connector index per successor
         int endNode = -1;            // junction node at the lane end (-1: none)
         double stopBack = 0;         // give-way line: this far before the lane end [m]
+        struct Ctl { int control = -1; double s = 0; int kind = 0; };
+        std::vector<Ctl> ctl;        // traffic controls on this lane, by distance along it
+        int endSignal = -1;          // traffic signal controlling the lane end (junction approach)
+        bool minor = false;          // STOP or GIVE WAY at the lane end: gives way to everyone
+        bool noEntry = false;        // NO ENTRY sign at the lane start: AI traffic does not enter
         double length() const { return acc.empty() ? 0 : acc.back(); }
     };
     struct Connector {
@@ -180,6 +187,9 @@ private:
     int matchLane(const Vec3& p, double yaw, double& s, double& lateral) const;
 
     int connectorIndex(int from, int to) const;
+    void bindControls(const Terrain& t);
+    bool redAhead(int lane) const;   // the lane's junction signal shows red (or amber)
+    double controlGap(TrafficVehicle& c) const;
     void pathAhead(const TrafficVehicle& c, double range, double step, std::vector<Vec3>& out) const;
     bool hasPriority(int b, int a) const;
     static void samplePolyline(const std::vector<Vec3>& pts, const std::vector<double>& acc, double s, Vec3& p, double& hdg);
@@ -188,6 +198,8 @@ private:
     bool enabled_ = false;
     Rng rng_;
     double time_ = 0;
+    const TrafficControls* ctl_ = nullptr;
+    double now_ = 0;                 // world time for signal aspects
     std::vector<GLane> lanes_;
     std::vector<Connector> conns_;
     std::vector<Walkway> walks_;
