@@ -1,0 +1,30 @@
+{
+  "_comment": "Settings for the optional BeamNG.tech bridge (docs/BEAMNG.md). BeamNG.tech is licensed separately by BeamNG GmbH and is not part of IDS. Start it with: BeamNG.tech.x64.exe -tcom -tport 25252 (and a level loaded), then run ids_headless or ids_viewer with --beamng data/beamng/bridge.json.",
+  "host": "127.0.0.1",
+  "port": 25252,
+  "timeout_ms": 10000,
+  "protocol_version": "v1.27",
+  "mode": "lockstep",
+  "input_source": "ids",
+  "vehicle_mode": "spawn",
+  "attach_vids": [],
+  "vehicles": {
+    "_comment_models": "BeamNG model ids are examples: pick the closest vehicle in your licensed BeamNG.tech install for each IDS profile.",
+    "default": { "model": "pickup" },
+    "toyota_hilux": { "model": "pickup" },
+    "toyota_prado": { "model": "pickup" },
+    "toyota_hiace": { "model": "van" },
+    "toyota_coaster": { "model": "citybus" },
+    "tata_lpt1618": { "model": "us_semi" },
+    "tata_lpt1613": { "model": "us_semi" }
+  },
+  "origin": [0, 0, 0],
+  "ref_offset": [0, 0, 0],
+  "heading_offset_deg": 90,
+  "steering_sign": -1,
+  "safe_spawn": true,
+  "teleport_on_reset": true,
+  "auto_gears": { "P": 0, "R": -1, "N": 0, "D": 1 },
+  "park_applies_parkingbrake": true,
+  "collision_damage": 25
+}
