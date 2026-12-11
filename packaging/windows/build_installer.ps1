@@ -21,6 +21,8 @@ $Stage = Join-Path $Build "stage"
 if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }
 cmake --install $Build --config Release --prefix $Stage
 if ($LASTEXITCODE) { throw "install failed" }
+# makensis resolves relative File paths against the .nsi folder, so hand it an absolute stage path.
+$Stage = (Resolve-Path $Stage).Path
 
 $makensis = (Get-Command makensis.exe -ErrorAction SilentlyContinue).Source
 if (-not $makensis) {
