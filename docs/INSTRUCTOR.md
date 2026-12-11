@@ -151,12 +151,12 @@ ids_records --user musa audit 50
 
 ## 8. Syllabus: prerequisites, pass criteria and progression
 
-The syllabus says which lessons make up each training level, the order they may be taken in, what counts as a pass and when a trainee moves up. It is a JSON file in `data/syllabus/` that the school can edit without rebuilding anything. `data/syllabus/nasst_driver.json` is a **draft** built from the lessons that ship with IDS: its pass counts, minimum scores and order are placeholders for the school to confirm.
+The syllabus says which lessons make up each training level, the order they may be taken in, what counts as a pass and when a trainee moves up. It is a JSON file in `data/syllabus/` that the school can edit without rebuilding anything. `data/syllabus/nasst_driver.json` covers the lessons that ship with IDS. Its pass rules were confirmed on 11 December 2026: every basic lesson needs 2 approved passes in a row, every intermediate lesson a score of at least 75 (70 for the route drive with traffic), no critical errors in any qualifying pass, and chief instructor sign-off of each qualifying pass and of each level. Edit the file when lessons are added or the rules change.
 
 ```json
 {
   "id": "nasst_driver",
-  "title": "NASST driver training (draft)",
+  "title": "NASST driver training",
   "default": true,
   "pass_criteria": { "min_score": -1, "passes_required": 1, "consecutive": false,
                      "max_critical_errors": 0, "require_signoff": true, "require_verified_replay": false },

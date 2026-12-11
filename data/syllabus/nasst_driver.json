@@ -1,8 +1,8 @@
 {
   "format": "ids-syllabus-1",
   "id": "nasst_driver",
-  "title": "NASST driver training (draft)",
-  "description": "Draft syllabus built from the lessons shipped with IDS. Pass criteria, pass counts and order are placeholders for the school to confirm.",
+  "title": "NASST driver training",
+  "description": "Syllabus for the lessons shipped with IDS. Pass criteria confirmed 11 Dec 2026: basic lessons 2 consecutive approved passes; intermediate lessons minimum score 75 (route with traffic 70); no critical errors; chief instructor sign-off of every qualifying pass and of each level.",
   "default": true,
   "pass_criteria": {
     "min_score": -1,
