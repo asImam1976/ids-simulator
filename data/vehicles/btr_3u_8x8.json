@@ -1,0 +1,268 @@
+{
+  "id": "btr_3u_8x8",
+  "name": "BTR-3U 8x8 wheeled APC (generic driver-training profile)",
+  "category": "protected",
+  "class": "wheeled_apc_8x8",
+  "validation_status": "PROVISIONAL - generic driver-training figures assembled from public open sources (listed in reference.sources). Not manufacturer data; masses, CG, suspension, gear ratios, sprocket/tyre radii and track geometry are estimates. Verify against the vehicle documentation of the user's fleet before use for assessment.",
+  "notes": "8x8 with the two front axles steering (second axle at a reduced angle). Deutz diesel with Allison 6-speed automatic. Amphibious capability not simulated.",
+  "dimensions": {
+    "length": 7.65,
+    "width": 2.9,
+    "height": 2.8,
+    "frame_height": 0.6
+  },
+  "body_sections": [
+    {
+      "x_from": -3.82,
+      "x_to": 3.82,
+      "top": 2.05
+    }
+  ],
+  "mass": {
+    "curb": 16400,
+    "cg_height": 1.3,
+    "cg_x": 0.0,
+    "payload_max": 1000,
+    "payload_region": [
+      -1.5,
+      1.0
+    ]
+  },
+  "aero": {
+    "cd": 0.85,
+    "frontal_area": 5.9
+  },
+  "tyre_default": {
+    "radius": 0.56,
+    "width": 0.33,
+    "vertical_stiffness": 700000,
+    "vertical_damping": 3000,
+    "mu": 0.85,
+    "nominal_load": 20000,
+    "peak_slip_ratio": 0.12,
+    "peak_slip_angle_deg": 7.0,
+    "relax_long": 0.3,
+    "relax_lat": 0.75,
+    "run_flat": true
+  },
+  "axles": [
+    {
+      "x": 2.45,
+      "track": 2.41,
+      "steer": true,
+      "driven": true,
+      "ride_frequency_hz": 1.4,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 380,
+      "brake_torque": 7500,
+      "bump_travel": 0.2,
+      "droop_travel": 0.2,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 16
+    },
+    {
+      "x": 1.1,
+      "track": 2.41,
+      "steer": true,
+      "driven": true,
+      "ride_frequency_hz": 1.4,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 380,
+      "brake_torque": 7500,
+      "bump_travel": 0.2,
+      "droop_travel": 0.2,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 16
+    },
+    {
+      "x": -1.2,
+      "track": 2.41,
+      "steer": false,
+      "driven": true,
+      "ride_frequency_hz": 1.4,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 380,
+      "brake_torque": 7000,
+      "bump_travel": 0.2,
+      "droop_travel": 0.2,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 16
+    },
+    {
+      "x": -2.55,
+      "track": 2.41,
+      "steer": false,
+      "driven": true,
+      "ride_frequency_hz": 1.4,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 380,
+      "brake_torque": 7000,
+      "bump_travel": 0.2,
+      "droop_travel": 0.2,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 16
+    }
+  ],
+  "steering": {
+    "lock_to_lock_deg": 1440,
+    "max_road_wheel_deg": 30,
+    "ackermann": 0.7,
+    "assist": 0.8,
+    "caster_trail": 0.04,
+    "rate_deg_per_sec": 540
+  },
+  "engine": {
+    "diesel": true,
+    "idle_rpm": 650,
+    "stall_rpm": 350,
+    "redline_rpm": 2500,
+    "limiter_rpm": 2650,
+    "inertia": 1.4,
+    "friction_torque": 62,
+    "engine_brake_torque": 150,
+    "starter_torque": 312,
+    "torque_curve": [
+      [
+        0,
+        0
+      ],
+      [
+        500,
+        562.5
+      ],
+      [
+        650,
+        750.0
+      ],
+      [
+        1087,
+        1125.0
+      ],
+      [
+        1450,
+        1250
+      ],
+      [
+        1875,
+        1123.2
+      ],
+      [
+        2300,
+        996.4
+      ],
+      [
+        2500,
+        847.0
+      ],
+      [
+        2800,
+        298.9
+      ]
+    ]
+  },
+  "gearbox": {
+    "type": "automatic",
+    "ratios": [
+      4.59,
+      2.25,
+      1.54,
+      1.0,
+      0.75,
+      0.65
+    ],
+    "reverse": -5.0,
+    "final_drive": 9.95,
+    "clutch_max_torque": 2600,
+    "upshift_rpm": 2150,
+    "downshift_rpm": 1200,
+    "converter_k": 0.025,
+    "converter_stall_ratio": 2.2,
+    "ratios_status": "PROVISIONAL - generic 6-speed automatic; ratios chosen to give the published 85 km/h."
+  },
+  "brakes": {
+    "abs": false,
+    "air_brakes": true,
+    "lag_time": 0.35,
+    "handbrake_torque": 12000
+  },
+  "driver": {
+    "eye": [
+      2.6,
+      0.55,
+      1.85
+    ],
+    "eye_hatch_up": [
+      2.6,
+      0.55,
+      2.55
+    ],
+    "mirrors": [
+      [
+        2.95,
+        1.55,
+        1.9
+      ],
+      [
+        2.95,
+        -1.55,
+        1.9
+      ]
+    ],
+    "vision": [
+      {
+        "face": "front",
+        "x": 3.05,
+        "y": 0.55,
+        "z": 1.85,
+        "w": 0.55,
+        "h": 0.22
+      },
+      {
+        "face": "front",
+        "x": 3.05,
+        "y": -0.05,
+        "z": 1.85,
+        "w": 0.4,
+        "h": 0.22
+      },
+      {
+        "face": "left",
+        "x": 2.5,
+        "y": 1.15,
+        "z": 1.85,
+        "w": 0.25,
+        "h": 0.15
+      }
+    ]
+  },
+  "limits": {
+    "gradient_percent": 60,
+    "side_slope_percent": 30,
+    "limits_status": "PROVISIONAL generic class limits (not found in the sources used)."
+  },
+  "render": {
+    "style": "armoured",
+    "hull": "apc",
+    "colour": [
+      86,
+      96,
+      66
+    ],
+    "matte": 0.85
+  },
+  "reference": {
+    "kerb_mass_kg": 16400,
+    "top_speed_kph": 85,
+    "power_kw": 240,
+    "sources": [
+      "https://www.armyrecognition.com/military-products/army/infantry-fighting-vehicles/wheeled-vehicles/btr-3u-guardian-ukraine-uk (Deutz BF6M1015 326 hp, Allison MD3066, 85 km/h)",
+      "https://en.wikipedia.org/wiki/BTR-3 (7.65 m x 2.9 m x 2.8 m with turret)",
+      "https://mail.army-guide.com/eng/product2228.html (16.4 t)",
+      "Axle positions and track: estimates on the BTR-80 family layout."
+    ]
+  }
+}

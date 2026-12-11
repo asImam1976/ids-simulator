@@ -5,6 +5,7 @@
 // automated acceptance tests (identical inputs -> identical scores), for demonstrating lessons,
 // for vehicle-fidelity checks, and as a basis for AI traffic.
 #pragma once
+#include <algorithm>
 #include <vector>
 #include "ids/input.h"
 #include "ids/vehicle.h"
@@ -23,6 +24,11 @@ struct AutoDriverPlan {
     double brakeDecel = 1.8;         // planned deceleration for stops [m/s^2]
     bool hazardWhenStopped = false;
     double cornerLatAccel = 0;       // >0: slow for bends so lateral accel stays below this [m/s^2] (route lessons)
+    int maxGear = 0;                 // >0: manual gearbox stays at or below this gear (steep off-road slopes)
+    // Optional per-point limits from "path" entries [x, y, kph, max_gear] (0 = no limit), applied
+    // while the point is the next target: slow, low-gear sections such as steep off-road slopes.
+    std::vector<double> pointKph;
+    std::vector<int> pointMaxGear;
 
     // Legs from a lesson's "autodriver" array (path points, cruise_kph, stop_point, reverse, ...).
     static std::vector<AutoDriverPlan> fromLessonJson(const Json& legs);
@@ -33,6 +39,11 @@ public:
     void setPlan(const AutoDriverPlan& p) { plan_ = p; phase_ = Phase::Start; timer_ = 0; stopDone_ = false; target_ = 0; pendingGear_ = 0; trafficHold_ = false; }
     DriverInputs update(const Vehicle& v, double dt);
     bool done() const { return phase_ == Phase::Done; }
+    int maxGearNow() const {
+        int g = plan_.maxGear;
+        if (target_ < plan_.pointMaxGear.size() && plan_.pointMaxGear[target_] > 0) g = g > 0 ? std::min(g, plan_.pointMaxGear[target_]) : plan_.pointMaxGear[target_];
+        return g;
+    }
     // Traffic-aware speed cap [m/s] for the next update (AI traffic, pedestrians, give way).
     // The driver stops and holds when the cap drops to zero and moves off again when it lifts.
     void setSpeedCap(double mps, bool urgent = false) { capMps_ = mps; capUrgent_ = urgent; capUsed_ = true; }

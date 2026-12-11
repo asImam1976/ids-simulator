@@ -36,6 +36,8 @@ public:
     // crossings). Signal aspects at `signalTime` (the simulation time; the host's when joined).
     void drawControls(Renderer& r, const ids::Terrain& t, double signalTime, double time, const ids::Vec3& eye, const ids::Vec3& fwd, double range);
     void clear();
+    // Driver's hatch drawn open on this vehicle (hatch-up view); nullptr = all closed.
+    void setHatchOpen(const ids::Vehicle* v) { hatchOpenFor_ = v; }
 
 private:
     struct ControlsMeshes;
@@ -49,6 +51,7 @@ private:
     struct PedMesh;
     std::unique_ptr<PedMesh> ped_;
     int quality_ = 2;
+    const ids::Vehicle* hatchOpenFor_ = nullptr;
 };
 
 }  // namespace ids_render

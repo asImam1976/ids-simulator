@@ -1,0 +1,247 @@
+{
+  "id": "otokar_cobra_4x4",
+  "name": "Otokar Cobra 4x4 light armoured vehicle (generic driver-training profile)",
+  "category": "protected",
+  "class": "light_armoured_4x4",
+  "validation_status": "PROVISIONAL - generic driver-training figures assembled from public open sources (listed in reference.sources). Not manufacturer data; masses, CG, suspension, gear ratios, sprocket/tyre radii and track geometry are estimates. Verify against the vehicle documentation of the user's fleet before use for assessment.",
+  "notes": "Permanent 4x4, 4-speed automatic with 2-speed transfer case (simulated in high range). Run-flat tyres. Light armoured vehicle on a commercial-derived driveline.",
+  "dimensions": {
+    "length": 5.23,
+    "width": 2.22,
+    "height": 2.1,
+    "frame_height": 0.75
+  },
+  "body_sections": [
+    {
+      "x_from": -2.62,
+      "x_to": 1.0,
+      "top": 2.1
+    },
+    {
+      "x_from": 1.0,
+      "x_to": 2.62,
+      "top": 1.55
+    }
+  ],
+  "mass": {
+    "curb": 6200,
+    "cg_height": 1.15,
+    "cg_x": 0.35,
+    "payload_max": 500,
+    "payload_region": [
+      -2.0,
+      0.2
+    ]
+  },
+  "aero": {
+    "cd": 0.75,
+    "frontal_area": 4.2
+  },
+  "tyre_default": {
+    "radius": 0.54,
+    "width": 0.32,
+    "vertical_stiffness": 600000,
+    "vertical_damping": 2500,
+    "mu": 0.9,
+    "nominal_load": 15000,
+    "peak_slip_ratio": 0.12,
+    "peak_slip_angle_deg": 7.5,
+    "relax_long": 0.3,
+    "relax_lat": 0.7,
+    "run_flat": true
+  },
+  "axles": [
+    {
+      "x": 1.65,
+      "track": 1.82,
+      "steer": true,
+      "driven": true,
+      "ride_frequency_hz": 1.5,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 260,
+      "brake_torque": 5500,
+      "bump_travel": 0.14,
+      "droop_travel": 0.16,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 12
+    },
+    {
+      "x": -1.65,
+      "track": 1.82,
+      "steer": false,
+      "driven": true,
+      "ride_frequency_hz": 1.5,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 300,
+      "brake_torque": 5000,
+      "bump_travel": 0.14,
+      "droop_travel": 0.16,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 12
+    }
+  ],
+  "steering": {
+    "lock_to_lock_deg": 1260,
+    "max_road_wheel_deg": 30,
+    "ackermann": 0.8,
+    "assist": 0.8,
+    "caster_trail": 0.035,
+    "rate_deg_per_sec": 600
+  },
+  "engine": {
+    "diesel": true,
+    "idle_rpm": 700,
+    "stall_rpm": 350,
+    "redline_rpm": 3500,
+    "limiter_rpm": 3650,
+    "inertia": 0.6,
+    "friction_torque": 30,
+    "engine_brake_torque": 72,
+    "starter_torque": 150,
+    "torque_curve": [
+      [
+        0,
+        0
+      ],
+      [
+        550,
+        270.0
+      ],
+      [
+        700,
+        360.0
+      ],
+      [
+        1350,
+        540.0
+      ],
+      [
+        1800,
+        600
+      ],
+      [
+        2600,
+        499.4
+      ],
+      [
+        3400,
+        398.8
+      ],
+      [
+        3500,
+        339.0
+      ],
+      [
+        3800,
+        119.6
+      ]
+    ]
+  },
+  "gearbox": {
+    "type": "automatic",
+    "ratios": [
+      2.48,
+      1.48,
+      1.0,
+      0.75
+    ],
+    "reverse": -2.08,
+    "final_drive": 8.25,
+    "clutch_max_torque": 1200,
+    "upshift_rpm": 3000,
+    "downshift_rpm": 1400,
+    "converter_k": 0.012,
+    "converter_stall_ratio": 2.0,
+    "ratios_status": "PROVISIONAL - generic 4-speed automatic; ratios chosen to give the published 115 km/h."
+  },
+  "brakes": {
+    "abs": true,
+    "air_brakes": false,
+    "lag_time": 0.12,
+    "handbrake_torque": 6000
+  },
+  "driver": {
+    "eye": [
+      0.4,
+      0.48,
+      1.85
+    ],
+    "mirrors": [
+      [
+        1.05,
+        1.25,
+        1.75
+      ],
+      [
+        1.05,
+        -1.25,
+        1.75
+      ]
+    ],
+    "vision": [
+      {
+        "face": "front",
+        "x": 1.0,
+        "y": 0.5,
+        "z": 1.82,
+        "w": 0.75,
+        "h": 0.4
+      },
+      {
+        "face": "front",
+        "x": 1.0,
+        "y": -0.5,
+        "z": 1.82,
+        "w": 0.75,
+        "h": 0.4
+      },
+      {
+        "face": "left",
+        "x": 0.45,
+        "y": 1.1,
+        "z": 1.82,
+        "w": 0.45,
+        "h": 0.32
+      },
+      {
+        "face": "right",
+        "x": 0.45,
+        "y": -1.1,
+        "z": 1.82,
+        "w": 0.45,
+        "h": 0.32
+      }
+    ]
+  },
+  "limits": {
+    "gradient_percent": 60,
+    "side_slope_percent": 30,
+    "limits_status": "PROVISIONAL generic class limits (not found in the sources used)."
+  },
+  "render": {
+    "style": "armoured",
+    "hull": "light",
+    "colour": [
+      92,
+      98,
+      70
+    ],
+    "matte": 0.8
+  },
+  "reference": {
+    "kerb_mass_kg": 6200,
+    "gross_mass_kg": 6700,
+    "top_speed_kph": 115,
+    "power_kw": 142,
+    "kerb_to_kerb_m": 15.4,
+    "turning_note": "weaponsystems.net lists a 7.7 m turning radius (doubled to a diameter); convention not stated.",
+    "turning_convention_status": "UNCONFIRMED",
+    "sources": [
+      "https://defense.otokar.com.tr/OtokarSavunma/media/Otokar-Savunma/brochure/cobra-en-az53eg-25.pdf (GVW 6,700 kg, 5,480 mm with winch, 2,240 mm wide, 2,100 mm high)",
+      "https://old.weaponsystems.net/weaponsystem/CC01%20-%20Cobra.html (wheelbase 3.30 m, track 1.82 m, 190 hp 6.5 L V8 diesel, 4-speed automatic, 115 km/h, 7.7 m turning radius)",
+      "https://en.wikipedia.org/wiki/Otokar_Cobra (6,200 kg, 5.23 m, 2.22 m)"
+    ]
+  }
+}
