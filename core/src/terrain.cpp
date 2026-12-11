@@ -1,0 +1,300 @@
+#include "ids/terrain.h"
+#include <cmath>
+
+namespace ids {
+
+static const char* kSurfNames[] = {"asphalt", "concrete", "gravel", "dirt", "grass", "mud"};
+
+const char* surfaceName(Surface s) { return kSurfNames[static_cast<int>(s)]; }
+Surface surfaceFromName(const std::string& n) {
+    for (int i = 0; i < static_cast<int>(Surface::Count); ++i) if (n == kSurfNames[i]) return static_cast<Surface>(i);
+    return Surface::Asphalt;
+}
+
+SurfaceProps surfaceProps(Surface s) {
+    switch (s) {
+        case Surface::Asphalt:  return {1.00, 0.70, 0.012, 0.000};
+        case Surface::Concrete: return {1.00, 0.75, 0.011, 0.000};
+        case Surface::Gravel:   return {0.65, 0.85, 0.030, 0.010};
+        case Surface::Dirt:     return {0.60, 0.65, 0.040, 0.015};
+        case Surface::Grass:    return {0.50, 0.70, 0.060, 0.010};
+        case Surface::Mud:      return {0.35, 0.90, 0.100, 0.020};
+        default:                return {1.0, 0.7, 0.012, 0.0};
+    }
+}
+
+static OrientedRect rectFrom(const Json& j) {
+    OrientedRect r;
+    r.center = {j["center"][0].num(), j["center"][1].num(), 0};
+    r.heading = deg2rad(j.get("heading_deg", 0.0));
+    r.length = j.get("length", 10.0);
+    r.width = j.get("width", 10.0);
+    return r;
+}
+
+void OrientedRect::toLocal(double x, double y, double& s, double& t) const {
+    double dx = x - center.x, dy = y - center.y;
+    double c = std::cos(heading), sn = std::sin(heading);
+    s = dx * c + dy * sn;
+    t = -dx * sn + dy * c;
+}
+bool OrientedRect::contains(double x, double y) const {
+    double s, t; toLocal(x, y, s, t);
+    return std::fabs(s) <= length * 0.5 && std::fabs(t) <= width * 0.5;
+}
+
+static double smoothRamp(double s, double run, double grade, double blend) {
+    // Height of a ramp starting at s=0 with rounded transitions of length `blend`.
+    if (s <= -blend) return 0;
+    if (s < blend) { double u = s + blend; return grade * u * u / (4 * blend); }
+    if (s <= run - blend) return grade * s;
+    if (s < run + blend) { double u = run + blend - s; return grade * run - grade * u * u / (4 * blend); }
+    return grade * run;
+}
+
+double Ramp::heightAt(double x, double y) const {
+    double s, t; area.toLocal(x, y, s, t);
+    if (std::fabs(t) > area.width * 0.5 + 3.0) return 0;
+    double side = 1.0;  // fade out at the sides over 3 m
+    if (std::fabs(t) > area.width * 0.5) side = 1.0 - (std::fabs(t) - area.width * 0.5) / 3.0;
+    double s0 = s + area.length * 0.5;  // from start of footprint
+    const double blend = 2.0;
+    double up = smoothRamp(s0, upLength, grade, blend);
+    double down = smoothRamp(s0 - upLength - topLength, downLength, grade, blend);
+    return std::max(0.0, up - down) * side;
+}
+
+bool Lane::project(double x, double y, double& lateral, double& along, double& headingOut) const {
+    double best = 1e300; bool found = false; double acc = 0;
+    for (std::size_t i = 1; i < points.size(); ++i) {
+        Vec3 a = points[i - 1], b = points[i];
+        double dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy;
+        double len = std::sqrt(len2);
+        if (len < 1e-9) continue;
+        double u = clamp(((x - a.x) * dx + (y - a.y) * dy) / len2, 0.0, 1.0);
+        double px = a.x + u * dx, py = a.y + u * dy;
+        double d2 = (x - px) * (x - px) + (y - py) * (y - py);
+        if (d2 < best) {
+            best = d2; found = true;
+            double cross = dx * (y - a.y) - dy * (x - a.x);
+            lateral = (cross >= 0 ? 1 : -1) * std::sqrt(d2);
+            along = acc + u * len;
+            headingOut = std::atan2(dy, dx);
+        }
+        acc += len;
+    }
+    return found;
+}
+
+void Terrain::clear() {
+    ramps_.clear(); zones_.clear(); lanes_.clear(); obstacles_.clear();
+    roads_.clear(); roadGrid_.clear(); heightTiles_.clear(); groundHeight_ = 0; hasBounds_ = false;
+}
+
+// --- imported road strips ----------------------------------------------------------------------
+static constexpr double kRoadCell = 50.0;     // grid cell size [m]
+static constexpr double kRoadRadius = 100.0;  // influence radius of a road on the ground height [m]
+
+static long long cellKey(long long cx, long long cy) { return (cx << 32) ^ (cy & 0xffffffffLL); }
+
+void Terrain::indexRoads() {
+    roadGrid_.clear();
+    for (std::size_t si = 0; si < roads_.size(); ++si) {
+        const RoadStrip& r = roads_[si];
+        for (std::size_t i = 1; i < r.points.size(); ++i) {
+            double hw = 0.5 * std::max(r.widths[i - 1], r.widths[i]);
+            double x0 = std::min(r.points[i - 1].x, r.points[i].x) - hw, x1 = std::max(r.points[i - 1].x, r.points[i].x) + hw;
+            double y0 = std::min(r.points[i - 1].y, r.points[i].y) - hw, y1 = std::max(r.points[i - 1].y, r.points[i].y) + hw;
+            for (long long cx = static_cast<long long>(std::floor(x0 / kRoadCell)); cx <= static_cast<long long>(std::floor(x1 / kRoadCell)); ++cx)
+                for (long long cy = static_cast<long long>(std::floor(y0 / kRoadCell)); cy <= static_cast<long long>(std::floor(y1 / kRoadCell)); ++cy)
+                    roadGrid_[cellKey(cx, cy)].push_back({static_cast<int>(si), static_cast<int>(i)});
+        }
+    }
+}
+
+// Nearest point of each road strip within kRoadRadius: distance outside the strip edge (0 inside) and its z.
+int Terrain::nearRoads(double x, double y, double radius, NearRoad* out, int maxOut) const {
+    int n = 0;
+    long long cx0 = static_cast<long long>(std::floor((x - radius) / kRoadCell)), cx1 = static_cast<long long>(std::floor((x + radius) / kRoadCell));
+    long long cy0 = static_cast<long long>(std::floor((y - radius) / kRoadCell)), cy1 = static_cast<long long>(std::floor((y + radius) / kRoadCell));
+    for (long long cx = cx0; cx <= cx1; ++cx)
+        for (long long cy = cy0; cy <= cy1; ++cy) {
+            auto it = roadGrid_.find(cellKey(cx, cy));
+            if (it == roadGrid_.end()) continue;
+            for (const auto& ref : it->second) {
+                const RoadStrip& r = roads_[static_cast<std::size_t>(ref.first)];
+                std::size_t i = static_cast<std::size_t>(ref.second);
+                const Vec3& a = r.points[i - 1]; const Vec3& b = r.points[i];
+                double dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+                double u = l2 > 1e-12 ? clamp(((x - a.x) * dx + (y - a.y) * dy) / l2, 0.0, 1.0) : 0.0;
+                double px = a.x + u * dx - x, py = a.y + u * dy - y;
+                double d = std::sqrt(px * px + py * py) - 0.5 * lerp(r.widths[i - 1], r.widths[i], u);
+                if (d > radius) continue;
+                double z = lerp(a.z, b.z, u);
+                int k = 0;
+                for (; k < n; ++k) if (out[k].strip == ref.first) break;
+                if (k < n) { if (d < out[k].dEdge) { out[k].dEdge = d; out[k].z = z; } }
+                else if (n < maxOut) { out[n++] = {ref.first, d, z}; }
+            }
+        }
+    return n;
+}
+
+double Terrain::roadGroundHeight(double x, double y) const {
+    NearRoad nr[32];
+    int n = nearRoads(x, y, kRoadRadius, nr, 32);
+    // Inverse-distance blend of nearby road heights; the open-ground height takes over with
+    // distance from the nearest road edge (exactly zero weight on a road, full weight beyond R).
+    double dmin = kRoadRadius;
+    for (int i = 0; i < n; ++i) dmin = std::min(dmin, std::max(0.0, nr[i].dEdge));
+    double g = dmin / kRoadRadius;
+    double wsum = g * g / (kRoadRadius * kRoadRadius), hsum = wsum * groundHeight_;
+    for (int i = 0; i < n; ++i) {
+        double d = std::max(0.0, nr[i].dEdge);
+        double f = 1.0 - d / kRoadRadius;
+        double w = f * f / (d * d + 1.0);
+        wsum += w; hsum += w * nr[i].z;
+    }
+    return wsum > 0 ? hsum / wsum : groundHeight_;
+}
+
+// The blend is smooth, so it is sampled once on a 2 m grid (64 m tiles, built on first use) and
+// interpolated bilinearly. Values depend only on the map, so caching keeps runs deterministic.
+static constexpr int kTileCells = 32;
+static constexpr double kTileStep = 2.0;
+double Terrain::cachedRoadHeight(double x, double y) const {
+    double gx = x / kTileStep, gy = y / kTileStep;
+    long long ix = static_cast<long long>(std::floor(gx)), iy = static_cast<long long>(std::floor(gy));
+    long long tx = ix >= 0 ? ix / kTileCells : -((-ix - 1) / kTileCells) - 1;
+    long long ty = iy >= 0 ? iy / kTileCells : -((-iy - 1) / kTileCells) - 1;
+    long long key = cellKey(tx, ty);
+    auto it = heightTiles_.find(key);
+    if (it == heightTiles_.end()) {
+        if (heightTiles_.size() > 8192) heightTiles_.clear();  // bound memory (~70 MB); values are recomputed identically
+        std::vector<double> tile(static_cast<std::size_t>((kTileCells + 1) * (kTileCells + 1)));
+        for (int j = 0; j <= kTileCells; ++j)
+            for (int i = 0; i <= kTileCells; ++i)
+                tile[static_cast<std::size_t>(j * (kTileCells + 1) + i)] =
+                    roadGroundHeight((tx * kTileCells + i) * kTileStep, (ty * kTileCells + j) * kTileStep);
+        it = heightTiles_.emplace(key, std::move(tile)).first;
+    }
+    const std::vector<double>& t = it->second;
+    int i = static_cast<int>(ix - tx * kTileCells), j = static_cast<int>(iy - ty * kTileCells);
+    double fx = gx - static_cast<double>(ix), fy = gy - static_cast<double>(iy);
+    auto at = [&](int a, int b) { return t[static_cast<std::size_t>(b * (kTileCells + 1) + a)]; };
+    return lerp(lerp(at(i, j), at(i + 1, j), fx), lerp(at(i, j + 1), at(i + 1, j + 1), fx), fy);
+}
+
+void Terrain::load(const Json& map) {
+    clear();
+    raw_ = map;
+    name_ = map.get("name", "unnamed");
+    extent_ = map.get("extent", 500.0);
+    base_ = surfaceFromName(map.get("base_surface", "asphalt"));
+    globalWet_ = map.getBool("wet", false);
+    for (auto& r : map["ramps"].items()) {
+        Ramp rp; rp.area = rectFrom(r);
+        rp.grade = r.get("grade_percent", 10.0) / 100.0;
+        rp.upLength = r.get("up_length", 20.0);
+        rp.topLength = r.get("top_length", 10.0);
+        rp.downLength = r.get("down_length", 20.0);
+        rp.area.length = rp.upLength + rp.topLength + rp.downLength;
+        ramps_.push_back(rp);
+    }
+    for (auto& z : map["surface_zones"].items()) {
+        SurfaceZone sz; sz.area = rectFrom(z);
+        sz.surface = surfaceFromName(z.get("surface", "asphalt"));
+        sz.wet = z.getBool("wet", false);
+        zones_.push_back(sz);
+    }
+    for (auto& l : map["lanes"].items()) {
+        Lane ln; ln.id = l.get("id", "lane");
+        ln.width = l.get("width", 3.5);
+        ln.speedLimitKph = l.get("speed_limit_kph", 50.0);
+        for (auto& p : l["points"].items()) ln.points.push_back({p[0].num(), p[1].num(), 0});
+        lanes_.push_back(ln);
+    }
+    for (auto& o : map["obstacles"].items()) {
+        Obstacle ob; ob.id = o.get("id", "obj");
+        std::string kind = o.get("kind", "cone");
+        ob.kind = kind == "box" ? Obstacle::Kind::Box : Obstacle::Kind::Cone;
+        ob.area = rectFrom(o);
+        if (ob.kind == Obstacle::Kind::Cone) { ob.area.length = ob.area.width = o.get("diameter", 0.35); ob.height = 0.7; }
+        else ob.height = o.get("height", 1.5);
+        obstacles_.push_back(ob);
+    }
+    // Imported road strips: {"roads": [{"id", "surface", "wet", "points": [[x, y, z, width], ...]}]}
+    groundHeight_ = map.get("ground_height", 0.0);
+    for (auto& r : map["roads"].items()) {
+        RoadStrip rs; rs.id = r.get("id", "road");
+        rs.surface = surfaceFromName(r.get("surface", "asphalt"));
+        rs.wet = r.getBool("wet", false);
+        for (auto& p : r["points"].items()) { rs.points.push_back({p[0].num(), p[1].num(), p[2].num()}); rs.widths.push_back(p[3].num(3.5)); }
+        if (rs.points.size() >= 2) roads_.push_back(std::move(rs));
+    }
+    if (!roads_.empty()) indexRoads();
+    if (map["bounds"].size() == 4) {
+        hasBounds_ = true;
+        for (int i = 0; i < 4; ++i) bounds_[i] = map["bounds"][i].num();
+    }
+    // Rows of cones: {"cone_row": {"from":[x,y], "to":[x,y], "spacing":2}}
+    for (auto& row : map["cone_rows"].items()) {
+        Vec3 a{row["from"][0].num(), row["from"][1].num(), 0}, b{row["to"][0].num(), row["to"][1].num(), 0};
+        double sp = row.get("spacing", 2.0);
+        double len = (b - a).length();
+        int n = std::max(1, static_cast<int>(std::floor(len / sp)));
+        for (int i = 0; i <= n; ++i) {
+            Obstacle ob; ob.kind = Obstacle::Kind::Cone; ob.id = row.get("id", "cones") + std::string("_") + std::to_string(i);
+            ob.area.center = a + (b - a) * (static_cast<double>(i) / n);
+            ob.area.length = ob.area.width = 0.35;
+            obstacles_.push_back(ob);
+        }
+    }
+}
+
+double Terrain::height(double x, double y) const {
+    double h = roads_.empty() ? 0.0 : cachedRoadHeight(x, y);
+    for (auto& r : ramps_) h = std::max(h, r.heightAt(x, y));
+    Surface s = surface(x, y);
+    double rough = surfaceProps(s).roughness;
+    if (rough > 0) h += rough * (std::sin(x * 2.1) * std::sin(y * 1.7) + 0.5 * std::sin(x * 5.3 + y * 4.1));
+    return h;
+}
+
+Vec3 Terrain::normal(double x, double y) const {
+    const double e = 0.05;
+    double hx = (height(x + e, y) - height(x - e, y)) / (2 * e);
+    double hy = (height(x, y + e) - height(x, y - e)) / (2 * e);
+    return Vec3{-hx, -hy, 1}.normalized();
+}
+
+Surface Terrain::surface(double x, double y) const {
+    for (auto it = zones_.rbegin(); it != zones_.rend(); ++it) if (it->area.contains(x, y)) return it->surface;
+    if (!roads_.empty()) {
+        NearRoad nr[32];
+        int n = nearRoads(x, y, 0.0, nr, 32), best = -1;
+        for (int i = 0; i < n; ++i) if (nr[i].dEdge <= 0 && (best < 0 || nr[i].dEdge < nr[best].dEdge)) best = i;
+        if (best >= 0) return roads_[static_cast<std::size_t>(nr[best].strip)].surface;
+    }
+    return base_;
+}
+
+bool Terrain::isWet(double x, double y) const {
+    if (globalWet_) return true;
+    for (auto it = zones_.rbegin(); it != zones_.rend(); ++it) if (it->area.contains(x, y)) return it->wet;
+    if (!roads_.empty()) {
+        NearRoad nr[32];
+        int n = nearRoads(x, y, 0.0, nr, 32);
+        for (int i = 0; i < n; ++i) if (nr[i].dEdge <= 0 && roads_[static_cast<std::size_t>(nr[i].strip)].wet) return true;
+    }
+    return false;
+}
+
+double Terrain::friction(double x, double y) const {
+    SurfaceProps p = surfaceProps(surface(x, y));
+    return p.mu * (isWet(x, y) ? p.muWetScale : 1.0);
+}
+
+double Terrain::rolling(double x, double y) const { return surfaceProps(surface(x, y)).rolling; }
+
+}  // namespace ids

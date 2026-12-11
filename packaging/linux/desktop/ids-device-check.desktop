@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=IDS Wheel, pedals and shifter check
+Comment=Show device GUIDs, axes, buttons and live raw values
+Exec=ids_viewer --list-devices
+Icon=input-gaming
+Terminal=true
+Categories=Education;Simulation;

@@ -1,0 +1,11 @@
+# Shared driving: several trainees in one world with AI traffic (see docs/MULTIDRIVER.md).
+# Used by the "IDS Shared Drive" shortcuts. Lines starting with # are ignored.
+#
+# host: numeric IPv4 address of the PC that runs "IDS Shared Drive Host"
+host=192.168.1.10
+# slot: this driver station's place in the lesson, counting from 0 (0 = Station 1, 1 = Station 2, ...)
+slot=0
+# lesson: the shared lesson the host runs (a file in data/lessons, without .json)
+lesson=shared_kaduna_traffic
+# host_auto: yes gives slots without a joined station a reference driver; no keeps them parked
+host_auto=no

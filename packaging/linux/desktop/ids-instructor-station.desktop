@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=IDS Instructor Station
+Comment=Watch and control driver stations, replay, trainee records
+Exec=ids-instructor-start
+Icon=ids-simulator
+Terminal=false
+Categories=Education;Simulation;

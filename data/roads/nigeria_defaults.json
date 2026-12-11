@@ -1,0 +1,21 @@
+{
+  "description": "Defaults used when importing real roads (OpenStreetMap / OpenDRIVE) where the data has no value. Right-hand traffic. Speed limits are the car limits commonly cited from the Nigeria Highway Code / FRSC (50 km/h built-up, 80 km/h highways, 100 km/h expressways); confirm them with the training authority and adjust here. Tagged maxspeed values in the data always win. Any limit from 5 to 200 km/h is supported (defaults, OSM maxspeed tags, OpenDRIVE speed records and Road Studio).",
+  "speed_by_road_type_kph": { "town": 50, "lowSpeed": 30, "pedestrian": 10, "rural": 80, "motorway": 100 },
+  "surface_by_lane_type": { "default": "asphalt", "shoulder": "gravel", "sidewalk": "concrete", "curb": "concrete", "median": "grass", "parking": "asphalt" },
+  "surface_aliases": { "paved": "asphalt", "laterite": "dirt", "earth": "dirt", "unpaved": "gravel", "compacted": "gravel", "sand": "dirt" },
+  "osm_surface": { "asphalt": "asphalt", "paved": "asphalt", "chipseal": "asphalt", "concrete": "concrete", "paving_stones": "concrete",
+                   "unpaved": "gravel", "gravel": "gravel", "fine_gravel": "gravel", "compacted": "gravel", "pebblestone": "gravel",
+                   "dirt": "dirt", "earth": "dirt", "ground": "dirt", "laterite": "dirt", "sand": "dirt", "mud": "mud", "grass": "grass" },
+  "osm_classes": {
+    "motorway":      { "lane_width_m": 3.65, "lanes_each_way": 2, "oneway": true, "speed_kph": 100, "road_type": "motorway", "shoulder_m": 2.5, "corner_radius_m": 150 },
+    "trunk":         { "lane_width_m": 3.65, "lanes_each_way": 1, "speed_kph": 80, "road_type": "rural", "shoulder_m": 1.5, "corner_radius_m": 100 },
+    "primary":       { "lane_width_m": 3.65, "lanes_each_way": 1, "speed_kph": 80, "road_type": "rural", "shoulder_m": 1.0, "corner_radius_m": 60 },
+    "secondary":     { "lane_width_m": 3.5,  "lanes_each_way": 1, "speed_kph": 80, "road_type": "rural", "shoulder_m": 0.75, "corner_radius_m": 40 },
+    "tertiary":      { "lane_width_m": 3.25, "lanes_each_way": 1, "speed_kph": 50, "road_type": "town", "corner_radius_m": 25 },
+    "unclassified":  { "lane_width_m": 3.0,  "lanes_each_way": 1, "speed_kph": 50, "road_type": "town", "corner_radius_m": 12 },
+    "residential":   { "lane_width_m": 3.0,  "lanes_each_way": 1, "speed_kph": 50, "road_type": "town", "corner_radius_m": 12 },
+    "living_street": { "lane_width_m": 2.75, "lanes_each_way": 1, "speed_kph": 20, "road_type": "town", "corner_radius_m": 8 },
+    "service":       { "lane_width_m": 2.75, "lanes_each_way": 1, "speed_kph": 30, "road_type": "town", "corner_radius_m": 8 },
+    "track":         { "lane_width_m": 2.5,  "lanes_each_way": 1, "speed_kph": 30, "road_type": "rural", "surface": "dirt", "corner_radius_m": 15 }
+  }
+}

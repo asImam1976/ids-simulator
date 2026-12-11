@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=IDS Edit shared drive settings
+Comment=Host address, slot and lesson for shared driving
+Exec=xdg-open /var/lib/ids-simulator/shared_drive.txt
+Icon=accessories-text-editor
+Terminal=false
+Categories=Education;Simulation;

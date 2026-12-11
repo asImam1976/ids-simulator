@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=IDS Network Station (no graphics)
+Comment=Station controlled entirely by the instructor
+Exec=ids_headless --serve
+Icon=ids-simulator
+Terminal=true
+Categories=Education;Simulation;

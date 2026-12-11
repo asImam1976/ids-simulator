@@ -1,0 +1,268 @@
+#include "ids/autodriver.h"
+
+namespace ids {
+
+std::vector<AutoDriverPlan> AutoDriverPlan::fromLessonJson(const Json& legs) {
+    std::vector<AutoDriverPlan> out;
+    for (auto& l : legs.items()) {
+        AutoDriverPlan p;
+        for (auto& pt : l["path"].items()) p.path.push_back({pt[0].num(), pt[1].num(), 0});
+        // optional arc helper: {"arc": {"center":[x,y], "radius":r, "from_deg":a, "to_deg":b, "step_deg":5}}
+        if (l.has("arc")) {
+            const Json& a = l["arc"];
+            double cx = a["center"][0].num(), cy = a["center"][1].num(), r = a.get("radius", 6.0);
+            double a0 = a.get("from_deg", 0.0), a1 = a.get("to_deg", 90.0), st = a.get("step_deg", 5.0);
+            int n = std::max(2, static_cast<int>(std::fabs(a1 - a0) / st));
+            std::vector<Vec3> arc;
+            for (int i = 0; i <= n; ++i) { double t = deg2rad(a0 + (a1 - a0) * i / n); arc.push_back({cx + r * std::cos(t), cy + r * std::sin(t), 0}); }
+            std::vector<Vec3> merged;
+            for (auto& pt : l["path_before"].items()) merged.push_back({pt[0].num(), pt[1].num(), 0});
+            merged.insert(merged.end(), arc.begin(), arc.end());
+            for (auto& pt : p.path) merged.push_back(pt);
+            p.path = merged;
+        }
+        p.cruiseKph = l.get("cruise_kph", 25.0);
+        p.stopAtEnd = l.getBool("stop_at_end", true);
+        if (l.has("stop_point")) { p.hasStopPoint = true; p.stopPoint = {l["stop_point"][0].num(), l["stop_point"][1].num(), 0}; }
+        p.stopHoldSeconds = l.get("stop_hold_s", 2.0);
+        p.reverse = l.getBool("reverse", false);
+        p.doProcedure = l.getBool("procedure", true);
+        p.brakeDecel = l.get("brake_decel", 1.8);
+        p.hazardWhenStopped = l.getBool("hazard_when_stopped", false);
+        p.cornerLatAccel = l.get("corner_lat_accel", 0.0);
+        out.push_back(p);
+    }
+    return out;
+}
+
+double AutoDriver::pursuitSteer(const Vehicle& v, double& distToEnd) {
+    const auto& P = plan_.path;
+    distToEnd = 0;
+    if (P.empty()) return 0;
+    bool rev = plan_.reverse;
+    // Pure pursuit on the rear (non-steered) axle; when reversing the lookahead point lies behind.
+    Vec3 ref = v.bodyToWorld({v.rearAxleX(), 0, 0});
+    // advance target index past points that are behind / close
+    while (target_ + 1 < P.size()) {
+        Vec3 d = P[target_] - ref; d.z = 0;
+        Vec3 seg = P[target_ + 1] - P[target_]; seg.z = 0;
+        if (d.length() < 2.0 || d.dot(seg) < 0) ++target_; else break;
+    }
+    double speed = std::fabs(v.telemetry().forwardSpeed);
+    double Ld = clamp(3.0 + 0.6 * speed, 3.5, 20.0);
+    // Lookahead point: furthest intersection of the lookahead circle with the path, searching
+    // forward from the current segment. Falls back to the path end.
+    Vec3 look = P.back();
+    bool found = false;
+    for (std::size_t i = target_ > 0 ? target_ - 1 : 0; i + 1 < P.size() && !found; ++i) {
+        Vec3 a = P[i], b = P[i + 1];
+        a.z = b.z = 0;
+        Vec3 r0{ref.x, ref.y, 0};
+        Vec3 d = b - a, f = a - r0;
+        double A = d.dot(d), B = 2 * f.dot(d), C = f.dot(f) - Ld * Ld;
+        double disc = B * B - 4 * A * C;
+        if (A < 1e-9 || disc < 0) continue;
+        double t2 = (-B + std::sqrt(disc)) / (2 * A);
+        if (t2 >= 0 && t2 <= 1) { look = a + d * t2; found = true; }
+    }
+    if (!found && P.size() >= 2) {
+        // beyond the end: extend the last segment so the vehicle keeps tracking the final heading
+        Vec3 a = P[P.size() - 2], b = P.back(); a.z = b.z = 0;
+        Vec3 dir = (b - a).normalized();
+        Vec3 r0{ref.x, ref.y, 0};
+        double along = (r0 - b).dot(dir);
+        look = b + dir * (std::max(0.0, along) + Ld);
+    }
+    // distance to the end of the path
+    Vec3 dd = P.back() - ref; dd.z = 0;
+    distToEnd = dd.length();
+    Vec3 lb = v.frame().transposeMul(look - ref);
+    double alpha = std::atan2(lb.y, std::max(0.1, rev ? -lb.x : lb.x));
+    double wb = v.frontAxleX() - v.rearAxleX();
+    double delta = std::atan(2.0 * wb * std::sin(alpha) / Ld);
+    const auto& S = v.profile().steering;
+    double ratio = (S.lockToLockDeg / 2) / S.maxRoadWheelDeg;
+    return clamp(rad2deg(delta) * ratio, -S.lockToLockDeg / 2, S.lockToLockDeg / 2);
+}
+
+DriverInputs AutoDriver::update(const Vehicle& v, double dt) {
+    const auto& ps = v.powertrain().state();
+    bool manual = v.profile().gearbox.type == TransmissionType::Manual;
+    double fwd = v.telemetry().forwardSpeed;
+    double speed = std::fabs(fwd);
+    timer_ += dt;
+    out_.shiftUp = out_.shiftDown = false;
+    out_.autoSelector = 0;
+    out_.mirrorCheckLeft = out_.mirrorCheckRight = out_.mirrorCheckCentre = false;
+    int driveGear = plan_.reverse ? -1 : 1;
+
+    switch (phase_) {
+        case Phase::Start:
+            out_ = DriverInputs{};
+            out_.handbrake = 1; out_.brake = 0.3; out_.clutch = 1; out_.seatbelt = plan_.doProcedure;
+            out_.ignition = true;
+            out_.steeringWheelDeg = v.telemetry().steeringWheelDeg;
+            if (ps.running) { phase_ = Phase::Prepare; timer_ = 0; }
+            else { phase_ = Phase::Crank; timer_ = 0; }
+            break;
+        case Phase::Crank:
+            out_.starter = !ps.running && timer_ < 3.0;
+            if (ps.running && timer_ > 0.5) { out_.starter = false; phase_ = Phase::Prepare; timer_ = 0; }
+            break;
+        case Phase::Prepare:
+            out_.clutch = 1; out_.brake = 0.4;
+            if (timer_ > 0.3 && timer_ < 0.6) out_.mirrorCheckRight = true;
+            if (timer_ > 0.6 && timer_ < 0.9) out_.mirrorCheckCentre = true;
+            if (plan_.doProcedure && !plan_.reverse) out_.indicatorLeft = timer_ > 0.5 && timer_ < 4.0;  // pull out to the left lane side
+            if (manual) out_.gear = driveGear;
+            else if (timer_ > 0.2) out_.autoSelector = plan_.reverse ? 'R' : 'D';
+            if (timer_ > 1.5) { out_.handbrake = 0; }
+            if (timer_ > 2.0) { phase_ = Phase::Launch; timer_ = 0; integ_ = 0; }
+            break;
+        case Phase::Launch: {
+            out_.handbrake = 0;
+            out_.brake = 0;
+            double dist; out_.steeringWheelDeg = pursuitSteer(v, dist);
+            if (manual) {
+                // Biting point management: hold rpm around 1.6x idle while the clutch comes up.
+                double idle = v.profile().engine.idleRpm;
+                double rpmErr = (1.7 * idle - ps.engineRpm) / idle;
+                out_.throttle = clamp(0.18 + 0.6 * rpmErr, 0.05, 0.6);
+                double rate = ps.engineRpm > 1.3 * idle ? -0.9 : (ps.engineRpm < 1.1 * idle ? 0.6 : -0.15);
+                out_.clutch = clamp(out_.clutch + dt * rate, 0.0, 1.0);
+                if (out_.clutch <= 0.0 || speed > 2.5) { out_.clutch = 0; phase_ = Phase::Drive; timer_ = 0; }
+            } else {
+                out_.throttle = 0.25;
+                if (speed > 1.0) { phase_ = Phase::Drive; timer_ = 0; }
+            }
+            if (timer_ > 1.0) out_.indicatorLeft = false;
+            break;
+        }
+        case Phase::Drive:
+        case Phase::Stopping: {
+            if (!ps.running && !ps.cranking && capUsed_) {
+                // stalled in traffic: restart the engine and move off again
+                trafficHold_ = false; phase_ = Phase::Start; timer_ = 0;
+                break;
+            }
+            out_.indicatorLeft = false;
+            double distEnd;
+            out_.steeringWheelDeg = pursuitSteer(v, distEnd);
+            if (trafficHold_) {
+                // waiting for traffic: hold on the footbrake, move off again once the way is clear
+                if (capMps_ > 2.0) {
+                    trafficHold_ = false; timer_ = 0; integ_ = 0; phase_ = Phase::Launch;
+                    if (manual) { out_.gear = driveGear; out_.clutch = 1; }
+                } else {
+                    out_.brake = 0.5; out_.throttle = 0; out_.clutch = manual ? 1.0 : 0.0;
+                    break;
+                }
+            }
+            double cruise = plan_.cruiseKph / 3.6;
+            // stopping distance targets (front bumper at stop point / path end)
+            double stopPointDist = 1e9, endDist = 1e9;
+            if (plan_.hasStopPoint && !stopDone_) {
+                Vec3 f = v.bodyToWorld({plan_.reverse ? -v.profile().length / 2 : v.profile().length / 2, 0, 0});
+                Vec3 d = plan_.stopPoint - f; d.z = 0;
+                Vec3 h = v.frame().c0 * (plan_.reverse ? -1.0 : 1.0);
+                stopPointDist = d.dot(h);
+            }
+            if (plan_.stopAtEnd) {
+                // distance from the reference axle to the leading bumper in the direction of travel
+                double extra = plan_.reverse ? (v.rearAxleX() + v.profile().length / 2) : (v.profile().length / 2 - v.rearAxleX());
+                endDist = distEnd - extra;
+            }
+            double stopDist = std::min(stopPointDist, endDist);
+            double vDes = cruise;
+            if (stopDist < 1e8) vDes = std::min(cruise, std::sqrt(std::max(0.0, 2 * plan_.brakeDecel * std::max(0.0, stopDist - 0.15))));
+            if (plan_.cornerLatAccel > 0) {
+                // Corner speed: estimate curvature from heading change over 6 m chords ahead and
+                // brake early enough (plan deceleration) to reach each corner at its limit speed.
+                const auto& P = plan_.path;
+                double ahead = 0;
+                for (std::size_t i = target_; i + 2 < P.size() && ahead < 60; ++i) {
+                    Vec3 a = P[i], b = P[i + 1];
+                    double seg = std::hypot(b.x - a.x, b.y - a.y);
+                    std::size_t j = i + 1; double len = seg;
+                    while (j + 1 < P.size() && len < 6.0) { len += std::hypot(P[j + 1].x - P[j].x, P[j + 1].y - P[j].y); ++j; }
+                    if (len < 1.0) { ahead += seg; continue; }
+                    double h0 = std::atan2(b.y - a.y, b.x - a.x), h1 = std::atan2(P[j].y - P[j - 1].y, P[j].x - P[j - 1].x);
+                    double k = std::fabs(wrapAngle(h1 - h0)) / len;
+                    if (k > 1e-3) {
+                        double vc = std::max(2.5, std::sqrt(plan_.cornerLatAccel / k));
+                        vDes = std::min(vDes, std::sqrt(vc * vc + 2 * plan_.brakeDecel * ahead));
+                    }
+                    ahead += seg;
+                }
+            }
+            // Traffic cap: follow drops in it at a comfortable rate unless the drop is an emergency.
+            {
+                double prev = std::min(capRamp_, speed + 0.5);
+                if (!capUrgent_ && capMps_ < prev && prev - capMps_ < 6.0) capRamp_ = std::max(capMps_, prev - 2.5 * dt);
+                else capRamp_ = capMps_;
+            }
+            if (capRamp_ < vDes) {
+                vDes = std::max(0.0, capRamp_);
+                if (capMps_ < 0.5 && speed < 0.6) trafficHold_ = true;
+            }
+            if (manual && capUsed_ && !plan_.reverse && speed < 1.5 && vDes > speed + 1.0 && ps.gear != driveGear && pendingGear_ == 0) {
+                // crawled almost to a stop for traffic in a high gear: move off again from first
+                out_.gear = driveGear; out_.clutch = 1; out_.throttle = 0; phase_ = Phase::Launch; timer_ = 0; integ_ = 0;
+                break;
+            }
+            double err = vDes - speed;
+            integ_ = clamp(integ_ + err * dt, -3, 3);
+            double cmd = 0.25 * err + 0.05 * integ_;
+            out_.throttle = cmd > 0 ? clamp(cmd, 0.0, 0.85) : 0;
+            out_.brake = cmd < -0.05 ? clamp(-cmd * 0.8, 0.0, 1.0) : 0;
+            if (stopDist < 0.6 && speed < 1.5) { out_.brake = std::max(out_.brake, 0.5); out_.throttle = 0; }
+            if (manual) {
+                double idle = v.profile().engine.idleRpm, red = v.profile().engine.redlineRpm;
+                shiftTimer_ = std::max(0.0, shiftTimer_ - dt);
+                if (pendingGear_ != 0) {
+                    out_.clutch = 1; out_.throttle = 0;
+                    if (shiftTimer_ < 0.25) out_.gear = pendingGear_;
+                    if (shiftTimer_ <= 0) { pendingGear_ = 0; }
+                } else {
+                    out_.clutch = (speed < 2.0 && out_.brake > 0) ? 1.0 : std::max(0.0, out_.clutch - dt * 2.0);
+                    // braking hard for traffic: declutch before the engine labours below idle
+                    if (capUsed_ && out_.brake > 0.2 && ps.gear > 0 && ps.engineRpm < v.profile().engine.idleRpm * 1.2) out_.clutch = 1.0;
+                    int g = ps.gear;
+                    sinceShift_ += dt;
+                    const auto& R = v.profile().gearbox.forward;
+                    bool settled = out_.clutch <= 0.0 && sinceShift_ > 1.2;
+                    double rpmAfterUp = (g > 0 && g < static_cast<int>(R.size())) ? ps.engineRpm * R[static_cast<std::size_t>(g)] / R[static_cast<std::size_t>(g - 1)] : 0;
+                    if (settled && !plan_.reverse && g > 0 && g < v.powertrain().forwardGears() && ps.engineRpm > std::min(0.62 * red, 2300.0)
+                        && rpmAfterUp > 1.5 * idle && out_.throttle > 0.05) { pendingGear_ = g + 1; shiftTimer_ = 0.5; sinceShift_ = 0; }
+                    else if (settled && !plan_.reverse && g > 1 && ps.engineRpm < idle * 1.35) { pendingGear_ = g - 1; shiftTimer_ = 0.5; sinceShift_ = 0; }
+                    if (ps.gear == 0 && speed < 1.0 && out_.brake == 0 && !(stopDist < 1.0)) { out_.gear = driveGear; out_.clutch = 1; phase_ = Phase::Launch; }
+                }
+            }
+            if (stopDist < 0.8 && speed < 0.05) {
+                phase_ = stopPointDist <= endDist ? Phase::Hold : Phase::Parking;
+                timer_ = 0;
+            }
+            break;
+        }
+        case Phase::Hold:
+            out_.brake = 0.5; out_.throttle = 0; out_.clutch = manual ? 1.0 : 0.0; out_.hazard = plan_.hazardWhenStopped;
+            if (timer_ > plan_.stopHoldSeconds) {
+                stopDone_ = true;
+                if (manual) { out_.gear = driveGear; phase_ = Phase::Launch; out_.clutch = 1; } else phase_ = Phase::Launch;
+                timer_ = 0;
+            }
+            break;
+        case Phase::Parking:
+            out_.brake = 0.6; out_.throttle = 0; out_.handbrake = 1; out_.hazard = plan_.hazardWhenStopped;
+            if (manual) { out_.clutch = 1; if (timer_ > 0.5) out_.gear = 0; if (timer_ > 1.0) out_.clutch = 0; }
+            else if (timer_ > 0.5) out_.autoSelector = 'P';
+            if (timer_ > 1.5) { out_.brake = 0; phase_ = Phase::Done; }
+            break;
+        case Phase::Done:
+            out_.handbrake = 1; out_.throttle = 0; out_.brake = 0; out_.hazard = plan_.hazardWhenStopped;
+            break;
+    }
+    return out_;
+}
+
+}  // namespace ids

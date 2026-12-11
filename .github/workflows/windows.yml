@@ -1,0 +1,43 @@
+# Builds the simulator with MSVC (Visual Studio 2022) on Windows, runs the test suites and
+# produces the Windows installer as a downloadable artifact. A second job cross-builds the same
+# installer with MinGW-w64 on Linux as a portability check.
+name: windows-installer
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  msvc:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
+      - name: Build, test and package (MSVC)
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File packaging\windows\build_installer.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IDS-Simulator-win64-setup-msvc
+          path: dist/*.exe
+          if-no-files-found: error
+
+  mingw-cross:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install MinGW-w64 and NSIS
+        run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix nsis
+      - name: Cross-build and package
+        run: packaging/windows/build_installer.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IDS-Simulator-win64-setup-mingw
+          path: dist/*.exe
+          if-no-files-found: error

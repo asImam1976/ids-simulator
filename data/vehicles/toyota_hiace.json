@@ -1,0 +1,183 @@
+{
+  "id": "toyota_hiace_27p_16seat_mt",
+  "name": "Toyota Hiace 2.7 petrol 16-seat bus, manual",
+  "category": "basic",
+  "validation_status": "FLEET REFERENCE (dimensions, masses, engine, tyres, turning radius from IDS Reference Vehicle Data annex (Dec 2026)). Keep distinct from Coaster. Gear/final-drive ratios, axle masses, CG and suspension are NOT in the annex and remain estimates: measure on the reference vehicle (annex section 4).",
+  "notes": "Rear-wheel drive, ventilated front discs, rear drums, 195R15C. Passenger load applied as payload.",
+  "dimensions": {
+    "length": 4.84,
+    "width": 1.88,
+    "height": 2.105,
+    "frame_height": 0.5
+  },
+  "body_sections": [
+    {
+      "x_from": -2.42,
+      "x_to": 2.1,
+      "top": 2.105
+    },
+    {
+      "x_from": 2.1,
+      "x_to": 2.42,
+      "top": 1.15
+    }
+  ],
+  "mass": {
+    "curb": 1895,
+    "cg_height": 0.92,
+    "cg_x": 0.25,
+    "payload_max": 1205,
+    "payload_region": [
+      -2.2,
+      1.3
+    ]
+  },
+  "aero": {
+    "cd": 0.42,
+    "frontal_area": 3.6
+  },
+  "tyre_default": {
+    "radius": 0.335,
+    "width": 0.195,
+    "vertical_stiffness": 280000,
+    "vertical_damping": 1200,
+    "mu": 0.95,
+    "nominal_load": 5500,
+    "peak_slip_ratio": 0.1,
+    "peak_slip_angle_deg": 6.5
+  },
+  "axles": [
+    {
+      "x": 1.45,
+      "track": 1.655,
+      "steer": true,
+      "driven": false,
+      "ride_frequency_hz": 1.45,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 50,
+      "brake_torque": 2500
+    },
+    {
+      "x": -1.12,
+      "track": 1.65,
+      "steer": false,
+      "driven": true,
+      "ride_frequency_hz": 1.7,
+      "damping_ratio": 0.3,
+      "unsprung_mass": 75,
+      "brake_torque": 1500
+    }
+  ],
+  "steering": {
+    "lock_to_lock_deg": 1260,
+    "max_road_wheel_deg": 37,
+    "ackermann": 0.8,
+    "assist": 0.75,
+    "caster_trail": 0.02
+  },
+  "engine": {
+    "diesel": false,
+    "idle_rpm": 700,
+    "stall_rpm": 350,
+    "redline_rpm": 5000,
+    "limiter_rpm": 5200,
+    "inertia": 0.18,
+    "friction_torque": 12,
+    "engine_brake_torque": 30,
+    "starter_torque": 70,
+    "torque_curve": [
+      [
+        0,
+        0
+      ],
+      [
+        600,
+        120
+      ],
+      [
+        1000,
+        159.06
+      ],
+      [
+        1600,
+        192.8
+      ],
+      [
+        2400,
+        212.08
+      ],
+      [
+        3200,
+        228.95
+      ],
+      [
+        3800,
+        241
+      ],
+      [
+        4800,
+        220.8
+      ],
+      [
+        5000,
+        187.7
+      ],
+      [
+        5400,
+        110.4
+      ]
+    ]
+  },
+  "gearbox": {
+    "type": "manual",
+    "ratios": [
+      4.313,
+      2.33,
+      1.436,
+      1.0,
+      0.838
+    ],
+    "reverse": -4.22,
+    "final_drive": 4.556,
+    "clutch_max_torque": 420,
+    "ratios_status": "PROVISIONAL - verify gearbox ratios, final-drive ratio and tyre rolling circumference for the exact fleet variant before using speed-per-gear or top speed for assessment."
+  },
+  "brakes": {
+    "abs": true,
+    "air_brakes": false,
+    "lag_time": 0.07,
+    "handbrake_torque": 1300
+  },
+  "driver": {
+    "eye": [
+      1.55,
+      0.42,
+      1.62
+    ],
+    "mirrors": [
+      [
+        2.05,
+        1.08,
+        1.45
+      ],
+      [
+        2.05,
+        -1.08,
+        1.45
+      ],
+      [
+        1.8,
+        0.0,
+        1.85
+      ]
+    ]
+  },
+  "reference": {
+    "kerb_mass_kg": 1895,
+    "gross_mass_kg": 3100,
+    "kerb_to_kerb_m": 10.6,
+    "wall_to_wall_m": 0,
+    "turning_note": "Annex: 5.3 m radius. No Toyota annex figure is confirmed as wall-to-wall. Published radii are doubled to diameters. IDS convention: kerb_to_kerb_m = outer tyre path diameter; wall_to_wall_m = outer body clearance diameter.",
+    "turning_convention_status": "UNCONFIRMED convention: CFAO does not state how the 5.3 m radius was measured (doubled to 10.6 m and compared as kerb-to-kerb for now)."
+  }
+}

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=IDS Driver Station (low graphics)
+Comment=Driver's 3D view for slower PCs: no shadows, simpler shading
+Exec=ids_viewer --devices data/devices/station.json --quality low
+Icon=ids-simulator
+Terminal=false
+Categories=Education;Simulation;

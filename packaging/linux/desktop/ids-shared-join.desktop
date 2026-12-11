@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=IDS Shared Drive - join host
+Comment=Drive your slot in a shared world hosted on another PC (settings in shared_drive.txt)
+Exec=ids-shared join
+Icon=ids-simulator
+Terminal=false
+Categories=Education;Simulation;

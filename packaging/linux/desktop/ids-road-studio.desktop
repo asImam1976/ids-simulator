@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=IDS Road Studio
+Comment=Import OpenStreetMap/OpenDRIVE/SRTM, draw roads, build route lessons
+Exec=ids_roadstudio
+Icon=ids-simulator
+Terminal=false
+Categories=Education;Simulation;

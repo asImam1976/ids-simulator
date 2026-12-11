@@ -1,0 +1,1404 @@
+// IDS viewer - procedural vehicle models. See vehicle_model.h.
+#include "vehicle_model.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <cstdio>
+#include <vector>
+#include "rlgl.h"
+
+using ids::Mat3;
+using ids::Vec3;
+
+namespace ids_render {
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+// vertex-colour alpha codes understood by the lit shader (mode 0)
+constexpr unsigned char kPaint = 100, kBrakeLamp = 150, kIndL = 168, kIndR = 182, kGlow = 200, kSolid = 255;
+
+Vector3 V(const Vec3& p) { return {static_cast<float>(p.x), static_cast<float>(p.z), static_cast<float>(-p.y)}; }
+double smooth(double e0, double e1, double x) { double t = std::clamp((x - e0) / (e1 - e0), 0.0, 1.0); return t * t * (3 - 2 * t); }
+Mat3 rotX(double a) { Mat3 m; double c = std::cos(a), s = std::sin(a); m.c0 = {1, 0, 0}; m.c1 = {0, c, s}; m.c2 = {0, -s, c}; return m; }
+// body-frame rotation + translation -> raylib model matrix
+Matrix toMatrix(const Mat3& R, const Vec3& t) {
+    Vector3 a = V(R.c0), b = V(R.c1), c = V(R.c2), p = V(t);
+    Matrix m{};
+    m.m0 = a.x; m.m1 = a.y; m.m2 = a.z; m.m3 = 0;
+    m.m4 = b.x; m.m5 = b.y; m.m6 = b.z; m.m7 = 0;
+    m.m8 = c.x; m.m9 = c.y; m.m10 = c.z; m.m11 = 0;
+    m.m12 = p.x; m.m13 = p.y; m.m14 = p.z; m.m15 = 1;
+    return m;
+}
+Color rgb(int r, int g, int b, unsigned char a = kSolid) { return {static_cast<unsigned char>(r), static_cast<unsigned char>(g), static_cast<unsigned char>(b), a}; }
+
+// ---------------------------------------------------------------- mesh building
+struct MeshData {
+    std::vector<float> pos, nrm, uv, uv2;
+    std::vector<unsigned char> col;
+    std::size_t count() const { return pos.size() / 3; }
+    void vert(const Vec3& p, const Vec3& n, float u, float v, Color c) {
+        pos.insert(pos.end(), {static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)});
+        nrm.insert(nrm.end(), {static_cast<float>(n.x), static_cast<float>(n.y), static_cast<float>(n.z)});
+        uv.insert(uv.end(), {u, v});
+        uv2.insert(uv2.end(), {0.f, 0.f});
+        col.insert(col.end(), {c.r, c.g, c.b, c.a});
+    }
+    // flat triangle in vertex-material mode: uv = (roughness, metallic)
+    void tri(const Vec3& a, const Vec3& b, const Vec3& c, Color k, float rough, float metal) {
+        Vec3 n = (b - a).cross(c - a);
+        double l = n.length();
+        if (l < 1e-12) return;
+        n = n / l;
+        vert(a, n, rough, metal, k); vert(b, n, rough, metal, k); vert(c, n, rough, metal, k);
+    }
+    void quad(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d, Color k, float rough, float metal) {
+        tri(a, b, c, k, rough, metal); tri(a, c, d, k, rough, metal);
+    }
+    // oriented box: centre, half extents along R's axes
+    void box(const Vec3& c, const Vec3& h, const Mat3& R, Color k, float rough, float metal) {
+        Vec3 p[8];
+        for (int i = 0; i < 8; ++i) p[i] = c + R * Vec3{(i & 1 ? h.x : -h.x), (i & 2 ? h.y : -h.y), (i & 4 ? h.z : -h.z)};
+        const int f[6][4] = {{0, 2, 6, 4}, {1, 5, 7, 3}, {0, 4, 5, 1}, {2, 3, 7, 6}, {0, 1, 3, 2}, {4, 6, 7, 5}};
+        for (auto& q : f) quad(p[q[0]], p[q[1]], p[q[2]], p[q[3]], k, rough, metal);
+    }
+    void box(const Vec3& c, const Vec3& h, Color k, float rough, float metal) { box(c, h, Mat3{}, k, rough, metal); }
+    // smooth cylinder / cone between a and b
+    void cyl(const Vec3& a, const Vec3& b, double ra, double rb, int seg, Color k, float rough, float metal, bool caps = true) {
+        Vec3 ax = (b - a).normalized();
+        Vec3 t = std::fabs(ax.z) < 0.9 ? Vec3{0, 0, 1} : Vec3{1, 0, 0};
+        Vec3 u = ax.cross(t).normalized(), w = ax.cross(u);
+        for (int i = 0; i < seg; ++i) {
+            double a0 = 2 * kPi * i / seg, a1 = 2 * kPi * (i + 1) / seg;
+            Vec3 d0 = u * std::cos(a0) + w * std::sin(a0), d1 = u * std::cos(a1) + w * std::sin(a1);
+            Vec3 p0 = a + d0 * ra, p1 = a + d1 * ra, q0 = b + d0 * rb, q1 = b + d1 * rb;
+            vert(p0, d0, rough, metal, k); vert(p1, d1, rough, metal, k); vert(q1, d1, rough, metal, k);
+            vert(p0, d0, rough, metal, k); vert(q1, d1, rough, metal, k); vert(q0, d0, rough, metal, k);
+            if (caps) { tri(a, p1, p0, k, rough, metal); tri(b, q0, q1, k, rough, metal); }
+        }
+    }
+    // torus around axis 'ax' through c
+    void torus(const Vec3& c, const Vec3& ax, double R, double r, int seg, int sides, Color k, float rough, float metal) {
+        Vec3 t = std::fabs(ax.z) < 0.9 ? Vec3{0, 0, 1} : Vec3{1, 0, 0};
+        Vec3 u = ax.cross(t).normalized(), w = ax.cross(u);
+        auto P = [&](int i, int j, Vec3& n) {
+            double a = 2 * kPi * i / seg, b = 2 * kPi * j / sides;
+            Vec3 d = u * std::cos(a) + w * std::sin(a);
+            n = d * std::cos(b) + ax * std::sin(b);
+            return c + d * R + n * r;
+        };
+        for (int i = 0; i < seg; ++i)
+            for (int j = 0; j < sides; ++j) {
+                Vec3 n00, n10, n11, n01;
+                Vec3 p00 = P(i, j, n00), p10 = P(i + 1, j, n10), p11 = P(i + 1, j + 1, n11), p01 = P(i, j + 1, n01);
+                vert(p00, n00, rough, metal, k); vert(p10, n10, rough, metal, k); vert(p11, n11, rough, metal, k);
+                vert(p00, n00, rough, metal, k); vert(p11, n11, rough, metal, k); vert(p01, n01, rough, metal, k);
+            }
+    }
+    void append(const MeshData& o) {
+        pos.insert(pos.end(), o.pos.begin(), o.pos.end()); nrm.insert(nrm.end(), o.nrm.begin(), o.nrm.end());
+        uv.insert(uv.end(), o.uv.begin(), o.uv.end()); uv2.insert(uv2.end(), o.uv2.begin(), o.uv2.end());
+        col.insert(col.end(), o.col.begin(), o.col.end());
+    }
+    Mesh upload() const {
+        Mesh m{};
+        m.vertexCount = static_cast<int>(count());
+        m.triangleCount = m.vertexCount / 3;
+        if (m.vertexCount == 0) return m;
+        auto cp = [](const std::vector<float>& v) { float* p = static_cast<float*>(MemAlloc(static_cast<unsigned int>(v.size() * sizeof(float)))); std::memcpy(p, v.data(), v.size() * sizeof(float)); return p; };
+        m.vertices = cp(pos); m.normals = cp(nrm); m.texcoords = cp(uv); m.texcoords2 = cp(uv2);
+        m.colors = static_cast<unsigned char*>(MemAlloc(static_cast<unsigned int>(col.size())));
+        std::memcpy(m.colors, col.data(), col.size());
+        UploadMesh(&m, false);
+        return m;
+    }
+};
+
+// Chassis lattice of the soft body (rest positions), used to bend the shell with the physics.
+struct SkinInfo {
+    std::vector<double> xs, zt;
+    double zb = 0.5, halfW = 0.9;
+    int stations() const { return static_cast<int>(xs.size()); }
+    void apply(MeshData& m) const {
+        if (xs.size() < 2) return;
+        for (std::size_t i = 0; i < m.count(); ++i) {
+            double x = m.pos[i * 3], z = m.pos[i * 3 + 2];
+            std::size_t k = 0;
+            while (k + 2 < xs.size() && x > xs[k + 1]) ++k;
+            double tx = std::clamp((x - xs[k]) / (xs[k + 1] - xs[k]), 0.0, 1.0);
+            double top = zt[k] + (zt[k + 1] - zt[k]) * tx;
+            m.uv2[i * 2] = static_cast<float>(k + tx);
+            m.uv2[i * 2 + 1] = static_cast<float>(std::clamp((z - zb) / std::max(0.2, top - zb), 0.0, 1.0));
+        }
+    }
+};
+
+// ---------------------------------------------------------------- body shell (loft)
+struct Track {
+    std::vector<std::pair<double, double>> k;
+    Track& add(double x, double v) { k.push_back({x, v}); std::sort(k.begin(), k.end()); return *this; }
+    double at(double x) const {
+        if (k.empty()) return 0;
+        if (x <= k.front().first) return k.front().second;
+        if (x >= k.back().first) return k.back().second;
+        for (std::size_t i = 1; i < k.size(); ++i)
+            if (x <= k[i].first) {
+                double t = (x - k[i - 1].first) / std::max(1e-9, k[i].first - k[i - 1].first);
+                return k[i - 1].second + (k[i].second - k[i - 1].second) * t;
+            }
+        return k.back().second;
+    }
+};
+
+struct Loft {
+    double x0 = -2, x1 = 2, rR = 0.2, rF = 0.2;
+    Track zb, belt, top, wb, wt, bed;
+    double crown = 0.03, rb = 0.06, rr = 0.1, tuck = 0.03, inset = 0.03;
+};
+
+enum Seg { SegBottom = 0, SegCorner, SegSide, SegBelt, SegGreen, SegRoofEdge, SegRoof };
+struct SecPt { double y, z; int seg; double t; };
+
+const int kSegHi[7] = {3, 3, 7, 2, 6, 3, 6};
+const int kSegLo[7] = {2, 2, 4, 1, 4, 2, 4};
+
+double endShrink(const Loft& L, double x) {
+    if (L.rF > 0 && x > L.x1 - L.rF) { double t = std::min(1.0, (x - (L.x1 - L.rF)) / L.rF); return 1 - std::sqrt(std::max(0.0, 1 - t * t)); }
+    if (L.rR > 0 && x < L.x0 + L.rR) { double t = std::min(1.0, ((L.x0 + L.rR) - x) / L.rR); return 1 - std::sqrt(std::max(0.0, 1 - t * t)); }
+    return 0;
+}
+
+// Right half of the cross-section at x, bottom centre to top centre (y >= 0, mirrored later).
+std::vector<SecPt> section(const Loft& L, double x, bool hi) {
+    const int* n = hi ? kSegHi : kSegLo;
+    double zb = L.zb.at(x), top = L.top.at(x), belt = std::clamp(L.belt.at(x), zb + 0.1, top);
+    double wb = L.wb.at(x), wt = std::min(L.wt.at(x), wb), bed = L.bed.at(x);
+    double rb = std::min(L.rb, (belt - zb) * 0.4);
+    double gh = top - belt;
+    double rr = std::clamp(std::min(L.rr, gh * 0.6), 0.0, wt * 0.5);
+    double wg = wb - L.inset;
+    std::vector<SecPt> out;
+    auto put = [&](double y, double z, int s, double t) { out.push_back({std::max(0.0, y), z, s, t}); };
+    for (int i = 0; i < n[0]; ++i) { double t = double(i) / n[0]; put(t * (wb - rb), zb, SegBottom, t); }
+    for (int i = 0; i < n[1]; ++i) { double t = double(i) / n[1], a = -kPi / 2 + t * kPi / 2; put(wb - rb + rb * std::cos(a), zb + rb + rb * std::sin(a), SegCorner, t); }
+    for (int i = 0; i < n[2]; ++i) { double t = double(i) / n[2]; put(wb - L.tuck * std::pow(1 - t, 3), zb + rb + t * (belt - zb - rb), SegSide, t); }
+    double gz0 = std::min(belt + 0.015, top);
+    for (int i = 0; i < n[3]; ++i) { double t = double(i) / n[3]; put(wb - L.inset * t, belt + (gz0 - belt) * t, SegBelt, t); }
+    double zE = top - rr;
+    zE = std::max(zE, gz0);
+    for (int i = 0; i < n[4]; ++i) { double t = double(i) / n[4]; put(wg + (wt - wg) * t + (gh > 0.2 ? 0.012 * std::sin(kPi * t) : 0), gz0 + (zE - gz0) * t, SegGreen, t); }
+    for (int i = 0; i < n[5]; ++i) { double t = double(i) / n[5], a = t * kPi / 2; put(wt - rr + rr * std::cos(a), zE + rr * std::sin(a), SegRoofEdge, t); }
+    double yr = std::max(0.0, wt - rr);
+    double bf = std::clamp(bed / 0.03, 0.0, 1.0);
+    for (int i = 0; i <= n[6]; ++i) {
+        double t = double(i) / n[6];
+        double ry = yr * (1 - t), rz = top + L.crown * (1 - (1 - t) * (1 - t)) * (yr > 0.2 ? 1 : 0);
+        double by, bz;   // open load bed: rail top, inner wall, floor
+        if (t < 0.15) { double u = t / 0.15; by = yr + (wt - 0.07 - yr) * u; bz = top; }
+        else if (t < 0.45) { double u = (t - 0.15) / 0.30; by = wt - 0.07 - 0.015 * u; bz = top - bed * u; }
+        else { double u = (t - 0.45) / 0.55; by = (wt - 0.085) * (1 - u); bz = top - bed; }
+        put(ry + (by - ry) * bf, rz + (bz - rz) * bf, SegRoof, t);
+    }
+    double shrink = endShrink(L, x);
+    if (shrink > 0) for (auto& p : out) p.y = std::max(0.0, p.y - wb * shrink);
+    return out;
+}
+
+struct Arch { double x, zc, r, yIn; };
+double trunkTail(double zb) { return zb + 0.52; }
+
+struct Px { Color c{255, 255, 255, 255}; float rough = 0.4f, metal = 0.f, paint = 1.f; int lamp = 0; };
+struct Rect { double y0 = 0, y1 = 0, z0 = 0, z1 = 0; bool in(double ay, double z, double wb, double m = 0) const { return ay >= y0 * wb + m && ay <= y1 * wb - m && z >= z0 + m && z <= z1 - m; } bool valid() const { return z1 > z0; } };
+struct Span { double a, b; int side; };   // side 0 both, +1 left, -1 right
+
+// What is painted where on a shell: windows, pillars, seams, lamps, grille, plates, trim, dust.
+struct Look {
+    double x0 = 0, x1 = 0, roof = 2, belt = 1;
+    bool wsRamp = false; double wsBase = 0, wsTop = 0;
+    bool rwRamp = false; double rwBase = 0, rwTop = 0;
+    bool fGlass = false; Rect fg; bool rGlass = false; Rect rg;
+    std::vector<Span> windows, seams, handles;
+    bool blackPillars = true;
+    double frontZone = 0.2, rearZone = 0.15;
+    Rect head, ind, fog, grille, plate; double bumperF = 0; Color bumperFCol{40, 40, 42, 255}; bool bumperFPaint = false;
+    Rect tail, rplate; double bumperR = 0; Color bumperRCol{40, 40, 42, 255}; bool bumperRPaint = false;
+    double sill = 0;
+    bool stripe = false; double s0 = 0, s1 = 0; Color stripeCol{30, 30, 30, 255};
+    bool cargo = false;
+    double dust = 0.35;
+    bool hoodSeam = false; double hoodX = 0;
+};
+
+Px glassPx() { Px p; p.c = rgb(22, 26, 30); p.rough = 0.04f; p.metal = 0; p.paint = 0; return p; }
+Px sealPx() { Px p; p.c = rgb(12, 12, 12); p.rough = 0.5f; p.paint = 0; return p; }
+Px plasticPx(int g = 34) { Px p; p.c = rgb(g, g, g + 1); p.rough = 0.65f; p.paint = 0; return p; }
+
+Px classify(const Look& lk, const Loft& L, double x, double y, double z, int seg) {
+    double ay = std::fabs(y);
+    int side = y >= 0 ? 1 : -1;
+    double wb = L.wb.at(x), zb = L.zb.at(x), belt = L.belt.at(x), top = L.top.at(x);
+    bool front = x > lk.x1 - lk.frontZone, rear = x < lk.x0 + lk.rearZone;
+    Px p;
+    if (seg == SegBottom || (seg == SegCorner && !front && !rear)) { p = plasticPx(22); p.rough = 0.9f; return p; }
+    // ---- glass
+    auto aLine = [&](double zz) { return lk.wsBase + (zz - lk.belt) / std::max(0.1, lk.roof - lk.belt) * (lk.wsTop - lk.wsBase); };
+    auto cLine = [&](double zz) { return lk.rwBase + (zz - lk.belt) / std::max(0.1, lk.roof - lk.belt) * (lk.rwTop - lk.rwBase); };
+    bool greenSide = (seg == SegGreen || seg == SegRoofEdge || (seg == SegBelt && z > belt + 0.005)) && top - belt > 0.15;
+    double wtx = L.wt.at(x);
+    // windscreen / rear screen on the sloped part of the roof line (wrapping into the roof edge)
+    if (seg == SegRoof || seg == SegRoofEdge) {
+        for (double m : {0.02, 0.0}) {
+            if (lk.wsRamp && x > lk.wsTop + 0.03 + m && x < lk.wsBase - 0.02 - m && ay < wtx - 0.045 - m) return m > 0 ? glassPx() : sealPx();
+            if (lk.rwRamp && x > lk.rwBase + 0.02 + m && x < lk.rwTop - 0.03 - m && ay < wtx - 0.06 - m) return m > 0 ? glassPx() : sealPx();
+        }
+    }
+    if (greenSide && !front && !rear) {
+        for (double m : {0.02, 0.0}) {
+            for (const auto& w : lk.windows) {
+                if (w.side != 0 && w.side != side) continue;
+                double xa = w.b, xc = w.a;
+                if (lk.wsRamp) xa = std::min(xa, aLine(z) - 0.025);
+                if (lk.rwRamp) xc = std::max(xc, cLine(z) + 0.03);
+                if (x > xc + m && x < xa - m && z > belt + 0.02 + m && z < top - L.rr * 0.15 - m) return m > 0 ? glassPx() : sealPx();
+            }
+        }
+        if (lk.blackPillars) return plasticPx(18);
+    }
+    if ((seg == SegRoof || seg == SegRoofEdge) && lk.hoodSeam && std::fabs(x - lk.hoodX) < 0.004) return sealPx();
+    if (front && lk.fGlass) for (double m : {0.02, 0.0}) if (lk.fg.in(ay, z, wb, m)) return m > 0 ? glassPx() : sealPx();
+    if (rear && lk.rGlass) for (double m : {0.02, 0.0}) if (lk.rg.in(ay, z, wb, m)) return m > 0 ? glassPx() : sealPx();
+    // ---- front face
+    if (front) {
+        if (lk.head.valid() && lk.head.in(ay, z, wb)) {
+            if (!lk.head.in(ay, z, wb, 0.012)) return sealPx();
+            Px h; h.c = rgb(205, 208, 212); h.rough = 0.12f; h.metal = 0.85f; h.paint = 0; h.lamp = 1;
+            double cy = (lk.head.y0 + lk.head.y1) * 0.5 * wb, cz = (lk.head.z0 + lk.head.z1) * 0.5;
+            double rr = std::min((lk.head.y1 - lk.head.y0) * wb, lk.head.z1 - lk.head.z0) * 0.32;
+            if ((ay - cy) * (ay - cy) + (z - cz) * (z - cz) < rr * rr) h.c = rgb(240, 240, 235);
+            return h;
+        }
+        if (lk.ind.valid() && lk.ind.in(ay, z, wb)) { Px h; h.c = rgb(235, 130, 25); h.rough = 0.15f; h.paint = 0; h.lamp = side > 0 ? 3 : 4; return h; }
+        if (lk.fog.valid() && lk.fog.in(ay, z, wb)) { Px h; h.c = rgb(215, 215, 210); h.rough = 0.1f; h.metal = 0.6f; h.paint = 0; return h; }
+        if (lk.plate.valid() && lk.plate.in(ay * (y >= 0 ? 1 : 1), z, wb)) {
+            Px h; h.paint = 0; h.rough = 0.5f; h.c = rgb(236, 236, 230);
+            if (!lk.plate.in(ay, z, wb, 0.008)) h.c = rgb(30, 110, 60);
+            else if (z > lk.plate.z0 + 0.035 && z < lk.plate.z1 - 0.03) {
+                double cell = std::fmod(y + 1.0, 0.045);
+                if (cell > 0.008 && cell < 0.034) h.c = rgb(25, 90, 50);
+            }
+            return h;
+        }
+        if (lk.grille.valid() && lk.grille.in(ay, z, wb)) {
+            if (!lk.grille.in(ay, z, wb, 0.015)) { Px h; h.c = rgb(185, 188, 192); h.rough = 0.15f; h.metal = 1; h.paint = 0; return h; }
+            Px h = plasticPx(14);
+            if (std::fmod(z - lk.grille.z0, 0.045) < 0.016) h.c = rgb(55, 56, 58);
+            return h;
+        }
+        if (z < lk.bumperF) {
+            if (lk.bumperFPaint && z > zb + 0.07) return p;
+            Px h; h.c = lk.bumperFCol; h.rough = 0.55f; h.paint = 0; if (z < zb + 0.07) h.c = rgb(28, 28, 28); return h;
+        }
+    }
+    if (rear) {
+        if (lk.tail.valid() && lk.tail.in(ay, z, wb)) {
+            if (!lk.tail.in(ay, z, wb, 0.01)) return sealPx();
+            double f = (z - lk.tail.z0) / (lk.tail.z1 - lk.tail.z0);
+            Px h; h.rough = 0.12f; h.paint = 0;
+            if (f < 0.2) { h.c = rgb(230, 230, 228); h.lamp = 5; }
+            else if (f > 0.78) { h.c = rgb(235, 125, 25); h.lamp = side > 0 ? 3 : 4; }
+            else { h.c = rgb(175, 18, 16); h.lamp = 2; }
+            return h;
+        }
+        if (lk.rplate.valid() && lk.rplate.in(ay, z, wb)) {
+            Px h; h.paint = 0; h.rough = 0.5f; h.c = rgb(236, 236, 230);
+            if (!lk.rplate.in(ay, z, wb, 0.008)) h.c = rgb(30, 110, 60);
+            else if (z > lk.rplate.z0 + 0.035 && z < lk.rplate.z1 - 0.03) { double cell = std::fmod(y + 1.0, 0.045); if (cell > 0.008 && cell < 0.034) h.c = rgb(25, 90, 50); }
+            return h;
+        }
+        if (z < lk.bumperR) {
+            if (lk.bumperRPaint && z > zb + 0.07) return p;
+            Px h; h.c = lk.bumperRCol; h.rough = 0.5f; h.paint = 0; h.metal = lk.bumperRCol.r > 120 ? 0.8f : 0.f; if (z < zb + 0.06) h.c = rgb(28, 28, 28); return h;
+        }
+    }
+    // ---- cargo body planks
+    if (lk.cargo) {
+        Px h; h.paint = 0; h.rough = 0.8f;
+        double post = std::fmod(x - lk.x0 + 10.0, 1.05);
+        if (seg == SegRoof) { h.c = rgb(70, 52, 36); return h; }   // floor and inner walls
+        if (z > top - 0.06 || z < zb + 0.07) { h.c = rgb(45, 48, 52); h.metal = 0.5f; h.rough = 0.45f; return h; }   // steel rails
+        if (!rear && !front && post < 0.07) { h.c = rgb(50, 53, 58); h.metal = 0.5f; h.rough = 0.45f; return h; }    // posts
+        int plank = static_cast<int>((z - zb) / 0.2);
+        double gap = std::fmod(z - zb, 0.2);
+        int tone = 120 + ((plank * 37) % 23) - 11;
+        h.c = gap < 0.012 ? rgb(40, 30, 22) : rgb(tone, static_cast<int>(tone * 0.72), static_cast<int>(tone * 0.48));
+        if (rear && lk.tail.valid() && lk.tail.in(ay, z, wb)) { h.c = rgb(175, 18, 16); h.lamp = 2; h.rough = 0.15f; }
+        return h;
+    }
+    // ---- sides: seams, handles, sill trim, stripes
+    if (seg == SegSide || seg == SegBelt || seg == SegCorner) {
+        if (!front && !rear) {
+            for (const auto& s : lk.seams)
+                if ((s.side == 0 || s.side == side) && std::fabs(x - s.a) < 0.0035 && z > zb + 0.06 && z < std::min(belt, s.b)) return sealPx();
+            for (const auto& h : lk.handles)
+                if ((h.side == 0 || h.side == side) && std::fabs(x - h.a) < 0.075 && std::fabs(z - h.b) < 0.016) { Px q = plasticPx(30); q.rough = 0.35f; return q; }
+        }
+        if (lk.sill > 0 && z < zb + lk.sill && !front && !rear) return plasticPx(30);
+        if (lk.stripe && z > lk.s0 && z < lk.s1) { Px q; q.c = lk.stripeCol; q.rough = 0.35f; q.paint = 0; return q; }
+    }
+    // ---- paint with road dust towards the bottom
+    double d = smooth(zb + 0.55, zb, z) * lk.dust;
+    if (d > 0.01) { p.c = rgb(150, 128, 98); p.paint = static_cast<float>(1 - d * 0.85); p.rough = static_cast<float>(0.4 + 0.4 * d); }
+    return p;
+}
+
+// Shell grid: stations along x (spaced by arc length so noses and screens get detail).
+struct Shell {
+    std::vector<double> xs, ss;
+    double S = 1;
+    std::vector<std::vector<SecPt>> secs;
+};
+
+Shell makeStations(const Loft& L, double ds, bool hi) {
+    std::vector<double> fx, fs;
+    double s = 0, px = L.x0;
+    auto metric = [&](double x) { double sh = endShrink(L, x); return std::array<double, 4>{L.wb.at(x) * (1 - sh), L.top.at(x), L.zb.at(x), L.belt.at(x)}; };
+    auto pm = metric(px);
+    for (int i = 0; i <= 4000; ++i) {
+        double x = L.x0 + (L.x1 - L.x0) * i / 4000.0;
+        auto m = metric(x);
+        if (i > 0) s += std::sqrt((x - px) * (x - px) + (m[0] - pm[0]) * (m[0] - pm[0]) + (m[1] - pm[1]) * (m[1] - pm[1]) + 0.5 * (m[2] - pm[2]) * (m[2] - pm[2]));
+        fx.push_back(x); fs.push_back(s);
+        px = x; pm = m;
+    }
+    Shell sh;
+    sh.S = s;
+    int n = std::max(4, static_cast<int>(std::ceil(s / ds)) + 1);
+    std::size_t j = 0;
+    for (int k = 0; k < n; ++k) {
+        double target = s * k / (n - 1);
+        while (j + 1 < fs.size() && fs[j + 1] < target) ++j;
+        double x = fx[j];
+        if (j + 1 < fs.size() && fs[j + 1] > fs[j]) x = fx[j] + (fx[j + 1] - fx[j]) * std::clamp((target - fs[j]) / (fs[j + 1] - fs[j]), 0.0, 1.0);
+        sh.xs.push_back(k == 0 ? L.x0 : (k == n - 1 ? L.x1 : x));
+        sh.ss.push_back(target);
+    }
+    for (double x : sh.xs) sh.secs.push_back(section(L, x, hi));
+    return sh;
+}
+
+double xAtS(const Shell& sh, double s) {
+    if (s <= 0) return sh.xs.front();
+    for (std::size_t k = 1; k < sh.ss.size(); ++k)
+        if (s <= sh.ss[k]) { double t = (s - sh.ss[k - 1]) / std::max(1e-9, sh.ss[k] - sh.ss[k - 1]); return sh.xs[k - 1] + (sh.xs[k] - sh.xs[k - 1]) * t; }
+    return sh.xs.back();
+}
+
+// loop index u (0..NU) -> point on the full section (right side first, y < 0)
+SecPt loopPt(const std::vector<SecPt>& half, int u) {
+    int nh = static_cast<int>(half.size()), nu = 2 * (nh - 1);
+    u = ((u % nu) + nu) % nu;
+    if (u <= nh - 1) { SecPt p = half[static_cast<std::size_t>(u)]; p.y = -p.y; return p; }
+    return half[static_cast<std::size_t>(nu - u)];
+}
+
+struct ShellOut { MeshData mesh; Texture2D albedo{}, mat{}; };
+
+// Exterior shell mesh + baked look texture.
+ShellOut buildShell(const Loft& L, const Look& look, const std::vector<Arch>& arches, bool hi, bool texture, int texW, int texH) {
+    ShellOut out;
+    Shell sh = makeStations(L, hi ? 0.05 : 0.11, hi);
+    int ns = static_cast<int>(sh.xs.size()), nh = static_cast<int>(sh.secs[0].size()), nu = 2 * (nh - 1);
+    std::vector<std::vector<Vec3>> P(static_cast<std::size_t>(ns), std::vector<Vec3>(static_cast<std::size_t>(nu + 1)));
+    std::vector<std::vector<char>> inside(static_cast<std::size_t>(ns), std::vector<char>(static_cast<std::size_t>(nu + 1), 0));
+    for (int k = 0; k < ns; ++k)
+        for (int u = 0; u <= nu; ++u) {
+            SecPt q = loopPt(sh.secs[static_cast<std::size_t>(k)], u);
+            Vec3 p{sh.xs[static_cast<std::size_t>(k)], q.y, q.z};
+            P[static_cast<std::size_t>(k)][static_cast<std::size_t>(u)] = p;
+            for (const auto& a : arches)
+                if (std::fabs(p.y) > a.yIn && (p.x - a.x) * (p.x - a.x) + (p.z - a.zc) * (p.z - a.zc) < a.r * a.r) inside[static_cast<std::size_t>(k)][static_cast<std::size_t>(u)] = 1;
+        }
+    // pull the rim of each wheel-arch hole onto the circle so the cut-out is round
+    auto P0 = P;
+    for (int k = 0; k < ns; ++k)
+        for (int u = 0; u <= nu; ++u) {
+            if (!inside[static_cast<std::size_t>(k)][static_cast<std::size_t>(u)]) continue;
+            bool edge = false;
+            for (int dk = -1; dk <= 1 && !edge; ++dk)
+                for (int du = -1; du <= 1; ++du) {
+                    int kk = k + dk, uu = u + du;
+                    if (kk < 0 || kk >= ns) continue;
+                    uu = (uu + nu) % nu;
+                    if (!inside[static_cast<std::size_t>(kk)][static_cast<std::size_t>(uu)]) { edge = true; break; }
+                }
+            if (!edge) continue;
+            Vec3& p = P[static_cast<std::size_t>(k)][static_cast<std::size_t>(u)];
+            for (const auto& a : arches) {
+                double dx = P0[static_cast<std::size_t>(k)][static_cast<std::size_t>(u)].x - a.x, dz = P0[static_cast<std::size_t>(k)][static_cast<std::size_t>(u)].z - a.zc, d = std::sqrt(dx * dx + dz * dz);
+                if (d < a.r && d > 1e-6) { p.x = a.x + dx / d * a.r; p.z = a.zc + dz / d * a.r; }
+            }
+        }
+    // quad normals
+    auto qn = [&](int k, int u) { Vec3 n = (P[k + 1][u + 1] - P[k][u]).cross(P[k][u + 1] - P[k + 1][u]); double l = n.length(); return l > 1e-10 ? n / l : Vec3{0, 0, 0}; };
+    auto removed = [&](int k, int u) { return inside[k][u] && inside[k + 1][u] && inside[k + 1][u + 1] && inside[k][u + 1]; };
+    std::vector<std::vector<Vec3>> QN(static_cast<std::size_t>(ns - 1), std::vector<Vec3>(static_cast<std::size_t>(nu)));
+    for (int k = 0; k + 1 < ns; ++k) for (int u = 0; u < nu; ++u) QN[k][u] = removed(k, u) ? Vec3{0, 0, 0} : qn(k, u);
+    const double cosLim = std::cos(42.0 * kPi / 180.0);
+    auto vnormal = [&](int k, int u, const Vec3& self) {
+        Vec3 acc{0, 0, 0};
+        for (int dk = -1; dk <= 0; ++dk)
+            for (int du = -1; du <= 0; ++du) {
+                int kk = k + dk, uu = ((u + du) % nu + nu) % nu;
+                if (kk < 0 || kk >= ns - 1) continue;
+                const Vec3& n = QN[kk][uu];
+                if (n.length2() < 0.5) continue;
+                if (n.dot(self) >= cosLim) acc += n;
+            }
+        double l = acc.length();
+        return l > 1e-9 ? acc / l : self;
+    };
+    for (int k = 0; k + 1 < ns; ++k)
+        for (int u = 0; u < nu; ++u) {
+            if (removed(k, u)) continue;
+            Vec3 self = QN[k][u];
+            if (self.length2() < 0.5) continue;
+            float u0 = static_cast<float>(sh.ss[k] / sh.S), u1 = static_cast<float>(sh.ss[k + 1] / sh.S);
+            float v0 = static_cast<float>(double(u) / nu), v1 = static_cast<float>(double(u + 1) / nu);
+            Color w{255, 255, 255, 255};
+            auto put = [&](int kk, int uu, float tu, float tv) { out.mesh.vert(P[kk][uu], vnormal(kk, uu, self), tu, tv, w); };
+            put(k, u, u0, v0); put(k + 1, u, u1, v0); put(k + 1, u + 1, u1, v1);
+            put(k, u, u0, v0); put(k + 1, u + 1, u1, v1); put(k, u + 1, u0, v1);
+        }
+    if (texture) {
+        Image alb = GenImageColor(texW, texH, WHITE), mat = GenImageColor(texW, texH, WHITE);
+        Color* A = static_cast<Color*>(alb.data);
+        Color* M = static_cast<Color*>(mat.data);
+        for (int i = 0; i < texW; ++i) {
+            double x = xAtS(sh, (i + 0.5) / texW * sh.S);
+            auto half = section(L, x, hi);
+            for (int j = 0; j < texH; ++j) {
+                double uf = (j + 0.5) / texH * nu;
+                int ua = static_cast<int>(std::floor(uf));
+                double t = uf - ua;
+                SecPt a = loopPt(half, ua), b = loopPt(half, ua + 1);
+                double y = a.y + (b.y - a.y) * t, z = a.z + (b.z - a.z) * t;
+                int seg = t < 0.5 ? a.seg : b.seg;
+                Px px = classify(look, L, x, y, z, seg);
+                A[j * texW + i] = {px.c.r, px.c.g, px.c.b, 255};
+                M[j * texW + i] = {static_cast<unsigned char>(std::clamp(px.rough, 0.f, 1.f) * 255), static_cast<unsigned char>(std::clamp(px.metal, 0.f, 1.f) * 255),
+                                   static_cast<unsigned char>(std::clamp(px.paint, 0.f, 1.f) * 255), static_cast<unsigned char>(px.lamp * 32)};
+            }
+        }
+        out.albedo = LoadTextureFromImage(alb);
+        out.mat = LoadTextureFromImage(mat);
+        GenTextureMipmaps(&out.albedo);
+        GenTextureMipmaps(&out.mat);
+        SetTextureFilter(out.albedo, TEXTURE_FILTER_TRILINEAR);
+        SetTextureFilter(out.mat, TEXTURE_FILTER_TRILINEAR);
+        SetTextureWrap(out.albedo, TEXTURE_WRAP_CLAMP);
+        SetTextureWrap(out.mat, TEXTURE_WRAP_CLAMP);
+        UnloadImage(alb); UnloadImage(mat);
+    }
+    return out;
+}
+
+// Inside of the cab: same sections shrunk inwards, without the glass, faces pointing inwards.
+void buildInnerShell(MeshData& m, const Loft& L, const Look& look, double ix0, double ix1) {
+    Loft in = L;
+    in.x0 = ix0; in.x1 = ix1; in.rF = in.rR = 0;
+    Track zb, top, wb, wt;
+    for (double x = ix0; x <= ix1 + 1e-6; x += 0.02) {
+        zb.add(x, L.zb.at(x) + 0.12); top.add(x, L.top.at(x) - 0.05);
+        double sh = endShrink(L, x);
+        wb.add(x, (L.wb.at(x) - 0.05) * (1 - sh)); wt.add(x, (L.wt.at(x) - 0.05) * (1 - sh));
+    }
+    in.zb = zb; in.top = top; in.wb = wb; in.wt = wt; in.bed = Track().add(0, 0);
+    Shell sh = makeStations(in, 0.05, true);
+    int ns = static_cast<int>(sh.xs.size()), nh = static_cast<int>(sh.secs[0].size()), nu = 2 * (nh - 1);
+    for (int k = 0; k + 1 < ns; ++k) {
+        double xm = 0.5 * (sh.xs[k] + sh.xs[k + 1]);
+        auto outer = section(L, xm, true);
+        for (int u = 0; u < nu; ++u) {
+            SecPt a = loopPt(sh.secs[k], u), b = loopPt(sh.secs[k + 1], u), c = loopPt(sh.secs[k + 1], u + 1), d = loopPt(sh.secs[k], u + 1);
+            SecPt oa = loopPt(outer, u), ob = loopPt(outer, u + 1);
+            Px px = classify(look, L, xm, 0.5 * (oa.y + ob.y), 0.5 * (oa.z + ob.z), oa.seg);
+            if (px.rough < 0.05f && px.c.r < 40 && px.metal < 0.5f) continue;   // glass: leave open
+            double zmid = 0.25 * (a.z + b.z + c.z + d.z);
+            Color col; float rough = 0.85f;
+            if ((a.seg == SegRoof || a.seg == SegRoofEdge) && L.top.at(xm) > look.roof - 0.05) { col = rgb(150, 146, 138); rough = 0.95f; }   // headliner
+            else if (a.seg == SegBottom || a.seg == SegCorner) { col = rgb(24, 24, 24); }                 // floor mat
+            else if (zmid > L.belt.at(xm) + 0.01) { col = rgb(34, 34, 36); }                             // pillar trim
+            else { col = rgb(44, 44, 46); rough = 0.7f; }                                                // door cards
+            Vec3 pa{sh.xs[k], a.y, a.z}, pb{sh.xs[k + 1], b.y, b.z}, pc{sh.xs[k + 1], c.y, c.z}, pd{sh.xs[k], d.y, d.z};
+            m.quad(pa, pd, pc, pb, col, rough, 0);   // reversed: faces the cabin
+        }
+    }
+}
+
+// ---------------------------------------------------------------- wheels
+struct WheelStyle { bool steel = false; bool truck = false; Color face{190, 192, 196, 255}; };
+
+// Wheel in local coordinates: axle along +y (outer face at +y), centred at the origin.
+void buildWheel(MeshData& m, double R, double w, const WheelStyle& st, bool hi) {
+    int seg = hi ? 40 : 14;
+    double rim = R * (st.truck ? 0.6 : 0.6);
+    Color rubber = rgb(16, 16, 17), side = rgb(26, 26, 27);
+    // tyre: revolve a profile (radius, y)
+    std::vector<std::pair<double, double>> prof = {
+        {rim + 0.005, -w * 0.46}, {rim + (R - rim) * 0.45, -w * 0.52}, {R - 0.03, -w * 0.50}, {R - 0.008, -w * 0.44},
+        {R, -w * 0.36}, {R, -w * 0.12}, {R - 0.007, -w * 0.10}, {R - 0.007, -w * 0.06}, {R, -w * 0.04}, {R, w * 0.04}, {R - 0.007, w * 0.06}, {R - 0.007, w * 0.10}, {R, w * 0.12},
+        {R, w * 0.36}, {R - 0.008, w * 0.44}, {R - 0.03, w * 0.50}, {rim + (R - rim) * 0.45, w * 0.52}, {rim + 0.005, w * 0.46}};
+    for (int i = 0; i < seg; ++i) {
+        double a0 = 2 * kPi * i / seg, a1 = 2 * kPi * (i + 1) / seg;
+        bool lug = (i % 2) == 0;
+        for (std::size_t j = 0; j + 1 < prof.size(); ++j) {
+            double r0 = prof[j].first, r1 = prof[j + 1].first;
+            bool tread = j >= 4 && j <= 12;
+            if (tread && !lug && hi) { r0 -= 0.004; r1 -= 0.004; }
+            Vec3 p00{r0 * std::cos(a0), prof[j].second, r0 * std::sin(a0)}, p01{r1 * std::cos(a0), prof[j + 1].second, r1 * std::sin(a0)};
+            Vec3 p10{r0 * std::cos(a1), prof[j].second, r0 * std::sin(a1)}, p11{r1 * std::cos(a1), prof[j + 1].second, r1 * std::sin(a1)};
+            Color c = tread ? rubber : side;
+            m.quad(p00, p10, p11, p01, c, tread ? 0.9f : 0.75f, 0);
+        }
+    }
+    // rim barrel (inside), lip, face
+    double lipY = w * 0.44, faceY = w * (st.truck ? 0.22 : 0.30);
+    Color metal = st.face;
+    m.cyl({0, -w * 0.45, 0}, {0, lipY, 0}, rim - 0.008, rim - 0.008, seg, rgb(90, 92, 95), 0.4f, 0.8f, false);
+    for (int i = 0; i < seg; ++i) {   // lip ring
+        double a0 = 2 * kPi * i / seg, a1 = 2 * kPi * (i + 1) / seg;
+        auto P = [&](double r, double y, double a) { return Vec3{r * std::cos(a), y, r * std::sin(a)}; };
+        m.quad(P(rim + 0.006, lipY + 0.004, a0), P(rim + 0.006, lipY + 0.004, a1), P(rim - 0.02, lipY, a1), P(rim - 0.02, lipY, a0), metal, 0.2f, 0.9f);
+    }
+    double hubR = st.truck ? R * 0.30 : R * 0.2;
+    if (st.steel) {
+        // pressed steel disc with hand holes
+        int holes = st.truck ? 8 : 6;
+        for (int i = 0; i < seg; ++i) {
+            double a0 = 2 * kPi * i / seg, a1 = 2 * kPi * (i + 1) / seg, am = 0.5 * (a0 + a1);
+            double hp = std::fmod(am * holes / (2 * kPi), 1.0);
+            bool hole = std::fabs(hp - 0.5) < 0.17;
+            auto P = [&](double r, double y, double a) { return Vec3{r * std::cos(a), y, r * std::sin(a)}; };
+            double rm0 = hubR + (rim - hubR) * 0.35, rm1 = hubR + (rim - hubR) * 0.75;
+            m.quad(P(rim - 0.02, lipY, a0), P(rim - 0.02, lipY, a1), P(rm1, faceY, a1), P(rm1, faceY, a0), metal, 0.45f, 0.5f);
+            if (!hole) m.quad(P(rm1, faceY, a0), P(rm1, faceY, a1), P(rm0, faceY, a1), P(rm0, faceY, a0), metal, 0.45f, 0.5f);
+            else m.quad(P(rm1, faceY - 0.06, a0), P(rm1, faceY - 0.06, a1), P(rm0, faceY - 0.06, a1), P(rm0, faceY - 0.06, a0), rgb(20, 20, 20), 0.8f, 0);
+            m.quad(P(rm0, faceY, a0), P(rm0, faceY, a1), P(hubR, faceY + 0.01, a1), P(hubR, faceY + 0.01, a0), metal, 0.45f, 0.5f);
+        }
+    } else {
+        // cast wheel: six twin spokes over a dark brake disc
+        int spokes = 6;
+        for (int i = 0; i < spokes; ++i) {
+            double a = 2 * kPi * i / spokes;
+            for (double off : {-0.11, 0.11}) {
+                double aa = a + off;
+                Vec3 d{std::cos(aa), 0, std::sin(aa)}, t{-std::sin(aa), 0, std::cos(aa)};
+                Vec3 h0 = d * hubR + Vec3{0, faceY + 0.025, 0}, h1 = d * (rim - 0.02) + Vec3{0, lipY - 0.005, 0};
+                double wh = 0.022, wr = 0.03;
+                m.quad(h0 - t * wh, h1 - t * wr, h1 + t * wr, h0 + t * wh, metal, 0.22f, 0.9f);
+                Vec3 back{0, -0.025, 0};
+                m.quad(h0 + t * wh, h1 + t * wr, h1 + t * wr + back, h0 + t * wh + back, metal, 0.3f, 0.9f);
+                m.quad(h0 - t * wh + back, h1 - t * wr + back, h1 - t * wr, h0 - t * wh, metal, 0.3f, 0.9f);
+            }
+        }
+        m.cyl({0, -0.02, 0}, {0, 0.0, 0}, rim - 0.04, rim - 0.04, seg, rgb(70, 68, 66), 0.45f, 0.8f, true);   // brake disc
+        m.box({0.0, -0.03, rim - 0.09}, {0.06, 0.03, 0.035}, rgb(60, 60, 62), 0.5f, 0.3f);                    // caliper
+    }
+    // hub with wheel nuts and centre cap
+    m.cyl({0, faceY, 0}, {0, faceY + (st.truck ? 0.06 : 0.03), 0}, hubR, hubR * 0.92, hi ? 24 : 10, metal, 0.3f, 0.8f, true);
+    int nuts = st.truck ? 10 : 6;
+    for (int i = 0; i < nuts; ++i) {
+        double a = 2 * kPi * i / nuts, r = hubR * 0.72;
+        Vec3 c{r * std::cos(a), faceY + (st.truck ? 0.06 : 0.03), r * std::sin(a)};
+        m.cyl(c, c + Vec3{0, 0.018, 0}, st.truck ? 0.014 : 0.009, st.truck ? 0.012 : 0.008, 6, rgb(150, 150, 152), 0.3f, 0.9f, true);
+    }
+    if (!st.truck) m.cyl({0, faceY + 0.03, 0}, {0, faceY + 0.042, 0}, hubR * 0.45, hubR * 0.35, 16, rgb(25, 25, 27), 0.3f, 0.3f, true);
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------- visual definition
+struct VehicleVisual {
+    struct Part { Mesh mesh{}; Texture2D albedo{}, mat{}; bool textured = false, skinned = true, cull = true, interior = false; };
+    std::vector<Part> parts;
+    struct WheelSet { Mesh mesh{}; bool dual = false; double width = 0.2; };
+    std::vector<WheelSet> axleWheels;     // per axle
+    Mesh steering{}, dial{}, needle{};
+    bool hasSteering = false;
+    Vec3 steerPos; double steerTilt = 0.4;
+    Vec3 dialPos[2]; Vec3 dialNormal{-1, 0, 0};
+    SkinInfo skin;
+    std::vector<int> chassis;
+    std::vector<Vec3> rest;
+    Color paint{200, 200, 200, 255};
+    float flake = 0, matte = 0;
+    // traffic
+    double tLength = 4.5, tWidth = 1.8, tHeight = 1.5;
+    std::vector<std::pair<Vec3, double>> tWheels;   // (centre body coords, radius) for traffic
+    Mesh tWheel{};
+    double tWheelR = 0.3;
+    ~VehicleVisual() {
+        for (auto& p : parts) { UnloadMesh(p.mesh); if (p.albedo.id) UnloadTexture(p.albedo); if (p.mat.id) UnloadTexture(p.mat); }
+        for (auto& w : axleWheels) UnloadMesh(w.mesh);
+        if (hasSteering) { UnloadMesh(steering); UnloadMesh(dial); UnloadMesh(needle); }
+        if (tWheel.vertexCount) UnloadMesh(tWheel);
+    }
+};
+
+struct VehicleArt::PedMesh { Mesh walk{}, down{}; ~PedMesh() { UnloadMesh(walk); UnloadMesh(down); } };
+
+namespace {
+
+enum class Style { Pickup, Suv, Van, Bus, Truck, Sedan, Danfo };
+
+Style styleFor(const ids::VehicleProfile& p) {
+    std::string s = p.raw["render"].isObject() ? p.raw["render"].get("style", "") : std::string();
+    if (s == "pickup") return Style::Pickup;
+    if (s == "suv") return Style::Suv;
+    if (s == "van") return Style::Van;
+    if (s == "bus") return Style::Bus;
+    if (s == "truck") return Style::Truck;
+    if (s == "sedan") return Style::Sedan;
+    if (s == "danfo") return Style::Danfo;
+    const std::string& id = p.id;
+    if (id.find("tata") != std::string::npos || p.length > 7.5) return Style::Truck;
+    if (id.find("coaster") != std::string::npos || p.height > 2.4) return Style::Bus;
+    if (id.find("hiace") != std::string::npos) return Style::Van;
+    if (id.find("prado") != std::string::npos) return Style::Suv;
+    if (id.find("hilux") != std::string::npos) return Style::Pickup;
+    return p.sections.size() >= 3 ? Style::Pickup : Style::Suv;
+}
+
+Color paintFor(const ids::VehicleProfile& p, Style st, float& flake, float& matte) {
+    flake = 0; matte = 0;
+    if (p.raw["render"].isObject() && p.raw["render"]["colour"].isArray()) {
+        const ids::Json& c = p.raw["render"]["colour"];
+        flake = static_cast<float>(p.raw["render"].get("metallic", 0.0));
+        matte = static_cast<float>(p.raw["render"].get("matte", 0.0));
+        return rgb(static_cast<int>(c[0].num()), static_cast<int>(c[1].num()), static_cast<int>(c[2].num()));
+    }
+    switch (st) {
+        case Style::Pickup: matte = 0.55f; return rgb(88, 98, 70);
+        case Style::Suv: matte = 0.5f; return rgb(70, 80, 60);
+        case Style::Van: return rgb(222, 222, 218);
+        case Style::Bus: return rgb(224, 224, 220);
+        case Style::Truck: return rgb(190, 45, 32);
+        default: return rgb(200, 200, 205);
+    }
+}
+
+struct Dims {
+    double L, W, H, x0, x1, wb, zf;
+    double cabX0, cabX1, cabTop, frontTop, rearTop;
+};
+
+Dims dimsOf(const ids::VehicleProfile& p) {
+    Dims d{};
+    d.L = p.length; d.W = p.width; d.H = p.height; d.x0 = -p.length / 2; d.x1 = p.length / 2; d.wb = p.width / 2 - 0.012; d.zf = p.frameHeight;
+    d.cabX0 = d.x0; d.cabX1 = d.x1; d.cabTop = p.height; d.frontTop = p.height; d.rearTop = p.height;
+    if (!p.sections.empty()) {
+        const auto* best = &p.sections[0];
+        for (const auto& s : p.sections) if (s.top > best->top) best = &s;
+        d.cabX0 = best->xFrom; d.cabX1 = best->xTo; d.cabTop = best->top;
+        double fx = -1e9, rx = 1e9;
+        for (const auto& s : p.sections) { if (s.xTo > fx) { fx = s.xTo; d.frontTop = s.top; } if (s.xFrom < rx) { rx = s.xFrom; d.rearTop = s.top; } }
+    }
+    return d;
+}
+
+std::vector<Arch> archesFor(const ids::VehicleProfile& p, bool truck) {
+    std::vector<Arch> a;
+    for (const auto& ax : p.axles) {
+        double R = ax.tyre.radius, w = ax.tyre.width * (ax.tyre.dual ? 2.2 : 1.0);
+        a.push_back({ax.x, R + 0.015, R + (truck ? 0.08 : 0.05), ax.track / 2 - w / 2 - 0.05});
+    }
+    return a;
+}
+
+void addArchLiners(MeshData& m, const Loft& L, const std::vector<Arch>& arches) {
+    Color c = rgb(18, 18, 18);
+    for (const auto& a : arches) {
+        double zb = L.zb.at(a.x);
+        double s0 = std::clamp((zb - 0.02 - a.zc) / a.r, -0.5, 0.95);
+        double th0 = std::asin(s0), th1 = kPi - th0;
+        double yo = L.wb.at(a.x) + 0.005;
+        if (a.zc + a.r < zb) continue;
+        for (int side : {-1, 1}) {
+            int n = 24;
+            for (int i = 0; i < n; ++i) {
+                double t0 = th0 + (th1 - th0) * i / n, t1 = th0 + (th1 - th0) * (i + 1) / n;
+                Vec3 p0{a.x + a.r * std::cos(t0), 0, a.zc + a.r * std::sin(t0)}, p1{a.x + a.r * std::cos(t1), 0, a.zc + a.r * std::sin(t1)};
+                Vec3 o0 = p0, o1 = p1, i0 = p0, i1 = p1;
+                o0.y = o1.y = side * yo; i0.y = i1.y = side * a.yIn;
+                m.quad(o0, o1, i1, i0, c, 0.95f, 0);
+                Vec3 ctr{a.x, side * a.yIn, a.zc + a.r * std::sin(th0)};
+                m.tri(ctr, i0, i1, c, 0.95f, 0);
+            }
+        }
+    }
+}
+
+// Exterior extras common to the trainee vehicles: mirrors and wipers.
+void addMirrors(MeshData& m, const ids::VehicleProfile& p, bool big) {
+    for (std::size_t i = 0; i < p.mirrors.size() && i < 2; ++i) {
+        Vec3 mp = p.mirrors[i];
+        double side = mp.y >= 0 ? 1 : -1;
+        double hy = big ? 0.13 : 0.10, hz = big ? 0.2 : 0.075, hx = 0.045;
+        Vec3 c{mp.x + hx + 0.015, mp.y, mp.z};
+        m.box(c, {hx, hy, hz}, big ? rgb(22, 22, 22) : rgb(30, 30, 30, kPaint), 0.5f, 0);
+        m.box({mp.x + 0.012, mp.y, mp.z}, {0.004, hy - 0.012, hz - 0.012}, rgb(150, 155, 160), 0.04f, 1.0f);   // glass
+        double bodyY = side * (p.width / 2 - 0.05);
+        Vec3 arm0{mp.x + 0.1, bodyY, mp.z - (big ? 0.25 : 0.06)}, arm1{c.x, mp.y - side * hy * 0.8, mp.z - (big ? 0.15 : 0.02)};
+        m.cyl(arm0, arm1, big ? 0.015 : 0.03, big ? 0.015 : 0.025, 8, rgb(25, 25, 25), 0.5f, 0.2f, true);
+        if (big) m.cyl({mp.x + 0.1, bodyY, mp.z + 0.22}, {c.x, mp.y - side * hy * 0.8, mp.z + 0.15}, 0.015, 0.015, 8, rgb(25, 25, 25), 0.5f, 0.2f, true);
+    }
+}
+
+void addWipers(MeshData& m, double xBase, double zBase, double rake, double halfW, double len) {
+    // two blades lying on the screen, parked along its lower edge
+    for (double y0 : {halfW * 0.55, -halfW * 0.15}) {
+        Vec3 a{xBase - 0.03, y0, zBase + 0.03}, b{xBase - 0.03 - 0.06 * rake, y0 - len, zBase + 0.06};
+        m.cyl(a, b, 0.008, 0.008, 6, rgb(15, 15, 15), 0.6f, 0.1f, true);
+    }
+}
+
+MeshData steeringMesh(double R, int spokes3) {
+    // local: wheel in the y-z plane, column along -x (towards the dash)
+    MeshData m;
+    Color c = rgb(22, 22, 23);
+    m.torus({0, 0, 0}, {1, 0, 0}, R, R * 0.085, 36, 8, c, 0.6f, 0);
+    double ang[3] = {kPi / 2 * 0, kPi, -kPi / 2};
+    for (int i = 0; i < spokes3; ++i) {
+        double a = ang[i];
+        Vec3 d{0, std::cos(a), std::sin(a)};
+        m.cyl(Vec3{0.01, 0, 0} + d * 0.05, d * (R * 0.95), R * 0.07, R * 0.05, 8, c, 0.55f, 0, true);
+    }
+    m.cyl({0.0, 0, 0}, {0.03, 0, 0}, R * 0.3, R * 0.3, 18, c, 0.5f, 0, true);
+    m.cyl({0.03, 0, 0}, {0.35, 0, 0}, 0.035, 0.04, 10, rgb(30, 30, 30), 0.6f, 0, true);   // column shroud
+    return m;
+}
+
+// Build everything for one profile.
+void buildVisual(VehicleVisual& vis, const ids::VehicleProfile& prof, bool hi, bool interior) {
+    Style st = styleFor(prof);
+    vis.paint = paintFor(prof, st, vis.flake, vis.matte);
+    Dims d = dimsOf(prof);
+    bool truck = st == Style::Truck;
+    // ---- skin lattice from a freshly built (unspawned) copy of the vehicle: body coordinates
+    {
+        ids::Vehicle tmp(prof);
+        tmp.build();
+        const auto& ch = tmp.chassisNodes();
+        vis.chassis = ch;
+        vis.rest.clear();
+        for (int i : ch) vis.rest.push_back(tmp.body().nodes[static_cast<std::size_t>(i)].pos);
+        int nst = static_cast<int>(ch.size() / 4);
+        vis.skin.xs.clear(); vis.skin.zt.clear();
+        for (int s = 0; s < nst; ++s) { vis.skin.xs.push_back(vis.rest[static_cast<std::size_t>(s * 4)].x); vis.skin.zt.push_back(vis.rest[static_cast<std::size_t>(s * 4 + 2)].z); }
+        if (nst > 0) { vis.skin.zb = vis.rest[0].z; vis.skin.halfW = std::fabs(vis.rest[0].y); }
+        if (nst > 24) vis.skin.xs.clear();   // shader holds 24 stations
+    }
+    auto arches = archesFor(prof, truck);
+    MeshData extras, inner;
+    const Vec3 eye = prof.driverEye;
+    double steerR = 0.19, steerTilt = 25.0;
+
+    auto addShell = [&](const Loft& L, const Look& lk, const std::vector<Arch>& ar, int texW) {
+        ShellOut so = buildShell(L, lk, ar, hi, true, texW, hi ? 512 : 256);
+        vis.skin.apply(so.mesh);
+        VehicleVisual::Part p;
+        p.mesh = so.mesh.upload(); p.albedo = so.albedo; p.mat = so.mat; p.textured = true; p.cull = true;
+        vis.parts.push_back(p);
+        addArchLiners(extras, L, ar);
+    };
+    int texW = hi ? (d.L > 6 ? 2048 : 1024) : 256;
+    double zbase = std::max(0.30, d.zf * 0.82);
+    Loft L; Look lk;
+    L.x0 = d.x0; L.x1 = d.x1; lk.x0 = d.x0; lk.x1 = d.x1;
+    double ix0 = d.x0, ix1 = d.x1;   // interior span
+    double dashX = 0, wsBaseZ = 1.0;
+
+    if (st == Style::Pickup || st == Style::Suv || st == Style::Sedan) {
+        bool pickup = st == Style::Pickup, sedan = st == Style::Sedan;
+        double hood = d.frontTop, roof = d.cabTop;
+        double cx0 = pickup ? d.cabX0 : d.x0, cx1 = pickup ? d.cabX1 : d.cabX1;
+        if (sedan) { hood = 0.92; roof = d.H; cx1 = d.x1 - 1.3; }
+        double belt = pickup ? std::max(hood + 0.03, d.rearTop - 0.04) : hood + 0.04;
+        if (sedan) belt = 0.95;
+        double nose = hood - (sedan ? 0.16 : 0.12);
+        double wsBase = cx1, wsTop = cx1 - (roof - belt) * (sedan ? 1.6 : (pickup ? 1.45 : 1.45));
+        if (prof.mirrors.size() > 2) wsTop = std::max(wsTop, prof.mirrors[2].x + 0.06);
+        double zb = sedan ? 0.28 : zbase;
+        L.rF = sedan ? 0.38 : 0.32; L.rR = pickup ? 0.08 : (sedan ? 0.3 : 0.16);
+        L.zb.add(d.x0, zb + 0.05).add(d.x0 + 0.5, zb).add(d.x1 - 0.5, zb).add(d.x1, zb - 0.03);
+        L.wb.add(0, d.wb);
+        L.rb = 0.07; L.rr = sedan ? 0.1 : 0.1; L.crown = 0.03;
+        // top / belt / roof-width along x
+        L.top.add(d.x1, nose).add(d.x1 - 0.06, nose + 0.05).add(d.x1 - 0.22, hood - 0.04).add(wsBase + 0.06, hood).add(wsBase, belt + 0.005)
+            .add(wsTop, roof - 0.03).add(wsTop - 0.12, roof);
+        L.belt.add(d.x1, nose).add(d.x1 - 0.06, nose + 0.05).add(d.x1 - 0.22, hood - 0.04).add(wsBase + 0.06, hood).add(wsBase, belt);
+        L.wt.add(d.x1, d.wb - 0.08).add(wsBase + 0.05, d.wb - 0.08).add(wsBase, d.wb - 0.1).add(wsTop, d.wb - 0.15);
+        double rwTop = 0, rwBase = 0;
+        if (pickup) {
+            double bedTop = d.rearTop;
+            rwBase = cx0 + 0.01; rwTop = cx0 + 0.13;
+            L.top.add(rwTop + 0.1, roof).add(rwTop, roof - 0.02).add(rwBase, std::max(belt, bedTop) + 0.01).add(cx0 - 0.005, bedTop).add(d.x0 + 0.02, bedTop).add(d.x0, bedTop - 0.02);
+            L.belt.add(rwBase + 0.02, belt).add(rwBase, std::max(belt, bedTop)).add(cx0 - 0.005, bedTop).add(d.x0, bedTop - 0.02);
+            L.wt.add(rwTop, d.wb - 0.15).add(cx0 - 0.005, d.wb - 0.02).add(d.x0, d.wb - 0.02);
+            double floorZ = zb + 0.42;
+            L.bed.add(d.x0 + 0.05, 0).add(d.x0 + 0.07, bedTop - floorZ).add(cx0 - 0.1, bedTop - floorZ).add(cx0 - 0.08, 0);
+            ix0 = cx0 + 0.04;
+        } else if (sedan) {
+            double rwT = d.x0 + 1.55, rwB = d.x0 + 0.95, trunk = 1.0;
+            rwBase = rwB; rwTop = rwT;
+            L.top.add(rwT + 0.1, roof).add(rwT, roof - 0.03).add(rwB, trunk + 0.02).add(d.x0 + 0.15, trunk).add(d.x0, trunk - 0.12);
+            L.belt.add(rwB + 0.02, belt).add(rwB, trunk).add(d.x0 + 0.15, trunk).add(d.x0, trunk - 0.12);
+            L.wt.add(rwT, d.wb - 0.15).add(rwB, d.wb - 0.08).add(d.x0, d.wb - 0.1);
+            L.bed.add(0, 0);
+        } else {   // SUV: near-vertical tailgate glass
+            rwBase = d.x0 + 0.1; rwTop = d.x0 + 0.3;
+            L.top.add(rwTop + 0.1, roof).add(rwTop, roof - 0.02).add(rwBase, belt + 0.03).add(d.x0 + 0.03, belt).add(d.x0, belt - 0.03);
+            L.belt.add(rwBase + 0.02, belt).add(rwBase, belt + 0.01).add(d.x0, belt - 0.03);
+            L.wt.add(rwTop, d.wb - 0.14).add(d.x0, d.wb - 0.1);
+            L.bed.add(0, 0);
+            ix0 = d.x0 + 0.25;
+        }
+        lk.roof = roof; lk.belt = belt;
+        lk.wsRamp = true; lk.wsBase = wsBase; lk.wsTop = wsTop;
+        lk.rwRamp = true; lk.rwBase = rwBase; lk.rwTop = rwTop;
+        double B = pickup ? 0.5 * (wsTop + cx0) + 0.12 : (sedan ? -0.2 : wsTop - 1.0);
+        if (pickup) {
+            lk.windows = {{cx0 + 0.13, B - 0.04, 0}, {B + 0.05, wsBase, 0}};
+            lk.seams = {{wsBase + 0.05, belt, 0}, {B, belt, 0}, {cx0 + 0.03, belt, 0}};
+            lk.handles = {{B - 0.12, belt - 0.07, 0}, {cx0 + 0.16, belt - 0.07, 0}};
+            lk.tail = {0.84, 1.0, d.rearTop - 0.5, d.rearTop - 0.06};
+            lk.rplate = {0, 0.19, zb + 0.32, zb + 0.46};
+            lk.bumperR = zb + 0.22; lk.bumperRCol = rgb(165, 168, 172);
+            lk.sill = 0.06;
+        } else if (sedan) {
+            lk.windows = {{rwBase, B - 0.04, 0}, {B + 0.05, wsBase, 0}};
+            lk.seams = {{wsBase + 0.03, belt, 0}, {B, belt, 0}, {d.x0 + 1.25, belt, 0}};
+            lk.handles = {{B - 0.12, belt - 0.07, 0}, {d.x0 + 1.4, belt - 0.07, 0}};
+            lk.tail = {0.6, 0.98, trunkTail(zb), 0.98};
+            lk.rplate = {0, 0.2, zb + 0.28, zb + 0.42};
+            lk.bumperR = zb + 0.25; lk.bumperRPaint = true;
+            lk.blackPillars = true;
+        } else {
+            double C = d.x0 + 0.95;
+            lk.windows = {{rwTop + 0.08, C - 0.05, 0}, {C + 0.05, B - 0.04, 0}, {B + 0.05, wsBase, 0}};
+            lk.seams = {{wsBase + 0.05, belt, 0}, {B, belt, 0}, {C, belt, 0}};
+            lk.handles = {{B - 0.12, belt - 0.07, 0}, {C + 0.12, belt - 0.07, 0}};
+            lk.tail = {0.78, 1.0, belt - 0.24, belt + 0.02};
+            lk.rplate = {0, 0.19, zb + 0.36, zb + 0.5};
+            lk.bumperR = zb + 0.25; lk.bumperRCol = rgb(38, 38, 40);
+            lk.sill = 0.08;
+        }
+        lk.frontZone = L.rF * 0.92; lk.rearZone = L.rR + 0.02;
+        lk.head = {0.5, 0.97, nose - 0.17, nose - 0.01};
+        lk.ind = {0.84, 0.99, nose - 0.23, nose - 0.17};
+        lk.grille = {0.0, 0.47, nose - 0.32, nose - 0.02};
+        lk.plate = {0, 0.19, zb + 0.13, zb + 0.27};
+        lk.fog = {0.62, 0.78, zb + 0.11, zb + 0.19};
+        lk.bumperF = zb + 0.32; lk.bumperFCol = pickup ? rgb(160, 163, 167) : rgb(38, 38, 40); lk.bumperFPaint = sedan;
+        lk.hoodSeam = true; lk.hoodX = wsBase + 0.05;
+        if (sedan) lk.dust = 0.25;
+        addShell(L, lk, arches, texW);
+        ix1 = wsBase + 0.2;
+        dashX = wsBase;
+        wsBaseZ = belt;
+        if (hi) addWipers(extras, wsBase, belt, 1.0, d.wb - 0.1, d.wb * 0.85);
+    } else if (st == Style::Van || st == Style::Danfo) {
+        double hood = d.frontTop < d.H - 0.3 ? d.frontTop : 1.12;
+        double wsBase = d.cabX1 < d.x1 - 0.05 ? d.cabX1 : d.x1 - 0.35;
+        double belt = hood + 0.04, roof = d.H, nose = hood - 0.06;
+        double wsTop = wsBase - (roof - belt) * 0.72;
+        if (prof.mirrors.size() > 2) wsTop = std::max(wsTop, prof.mirrors[2].x + 0.06);
+        double zb = std::max(0.3, zbase - 0.05);
+        L.rF = 0.24; L.rR = 0.1; L.rb = 0.07; L.rr = 0.12; L.crown = 0.03;
+        L.zb.add(d.x0, zb + 0.04).add(d.x0 + 0.4, zb).add(d.x1, zb - 0.03);
+        L.wb.add(0, d.wb);
+        L.top.add(d.x1, nose).add(d.x1 - 0.05, nose + 0.04).add(wsBase + 0.04, hood).add(wsBase, belt + 0.005).add(wsTop, roof - 0.03).add(wsTop - 0.15, roof)
+            .add(d.x0 + 0.1, roof).add(d.x0 + 0.02, roof - 0.04).add(d.x0, roof - 0.08);
+        L.belt.add(d.x1, nose).add(d.x1 - 0.05, nose + 0.04).add(wsBase + 0.04, hood).add(wsBase, belt).add(d.x0, belt);
+        L.wt.add(d.x1, d.wb - 0.07).add(wsBase, d.wb - 0.08).add(wsTop, d.wb - 0.1).add(d.x0, d.wb - 0.1);
+        L.bed.add(0, 0);
+        lk.roof = roof; lk.belt = belt;
+        lk.wsRamp = true; lk.wsBase = wsBase; lk.wsTop = wsTop;
+        lk.rGlass = true; lk.rg = {0, 0.84, belt + 0.06, roof - 0.14};
+        double fd = std::max(eye.x - 0.25, wsTop - 0.2);   // front door rear edge
+        lk.windows.push_back({fd + 0.06, wsBase, 0});
+        double a = d.x0 + 0.22, b = fd - 0.08;
+        int n = std::max(1, static_cast<int>(std::round((b - a) / 0.8)));
+        for (int i = 0; i < n; ++i) lk.windows.push_back({a + (b - a) * i / n + (i ? 0.04 : 0), a + (b - a) * (i + 1) / n - 0.04, 0});
+        lk.seams = {{wsBase + 0.04, belt, 0}, {fd, belt, 0}, {fd - 0.05, belt, -1}, {fd - 1.05, belt, -1}};
+        lk.handles = {{fd - 0.12, belt - 0.08, 0}, {fd - 0.95, belt - 0.08, -1}};
+        lk.frontZone = L.rF * 0.92; lk.rearZone = L.rR + 0.03;
+        lk.head = {0.52, 0.97, nose - 0.2, nose - 0.04};
+        lk.ind = {0.84, 0.99, nose - 0.26, nose - 0.2};
+        lk.grille = {0.0, 0.48, nose - 0.36, nose - 0.04};
+        lk.plate = {0, 0.19, zb + 0.13, zb + 0.27};
+        lk.bumperF = zb + 0.3; lk.bumperFCol = rgb(150, 150, 150); lk.bumperFPaint = true;
+        lk.tail = {0.84, 1.0, zb + 0.35, belt - 0.02};
+        lk.rplate = {0, 0.19, zb + 0.32, zb + 0.46};
+        lk.bumperR = zb + 0.22; lk.bumperRPaint = true;
+        lk.blackPillars = true;
+        if (st == Style::Danfo) { lk.stripe = true; lk.s0 = belt - 0.2; lk.s1 = belt - 0.12; lk.stripeCol = rgb(20, 20, 20); }
+        addShell(L, lk, arches, texW);
+        ix0 = d.x0 + 0.08; ix1 = wsBase + 0.12;
+        dashX = wsBase; wsBaseZ = belt;
+        if (hi) addWipers(extras, wsBase, belt, 0.7, d.wb - 0.1, d.wb * 0.85);
+    } else if (st == Style::Bus) {
+        double roof = d.H, belt = std::max(1.2, d.zf + 0.7);
+        double zb = std::max(0.35, zbase - 0.05);
+        L.rF = 0.3; L.rR = 0.18; L.rb = 0.06; L.rr = 0.2; L.crown = 0.06; L.inset = 0.02;
+        L.zb.add(d.x0, zb + 0.08).add(d.x0 + 0.6, zb).add(d.x1, zb);
+        L.wb.add(0, d.wb);
+        L.top.add(d.x1, roof - 0.25).add(d.x1 - 0.06, roof - 0.12).add(d.x1 - 0.3, roof - 0.015).add(d.x1 - 0.5, roof).add(d.x0 + 0.25, roof).add(d.x0 + 0.04, roof - 0.06).add(d.x0, roof - 0.14);
+        L.belt.add(0, belt);
+        L.wt.add(0, d.wb - 0.05);
+        L.bed.add(0, 0);
+        lk.roof = roof; lk.belt = belt;
+        lk.fGlass = true; lk.fg = {0, 0.9, belt - 0.18, roof - 0.2};
+        lk.rGlass = true; lk.rg = {0, 0.82, belt + 0.1, roof - 0.16};
+        double door0 = d.x1 - 1.1, door1 = d.x1 - 0.32;
+        lk.windows.push_back({eye.x - 0.55, d.x1 - 0.3, 1});                     // driver's window
+        lk.windows.push_back({door0 + 0.05, door1 - 0.05, -1});                  // entry door glass
+        double a = d.x0 + 0.3, b = d.x1 - 1.18;
+        int n = std::max(1, static_cast<int>(std::round((b - a) / 0.95)));
+        for (int i = 0; i < n; ++i) lk.windows.push_back({a + (b - a) * i / n + (i ? 0.045 : 0), a + (b - a) * (i + 1) / n - 0.045, 0});
+        lk.windows.push_back({b + 0.05, eye.x - 0.6, 1});
+        lk.seams = {{door0, roof, -1}, {door1, roof, -1}, {eye.x - 0.6, belt, 1}, {d.x1 - 0.3, belt, 1}};
+        lk.handles = {{door0 + 0.1, belt - 0.1, -1}};
+        lk.frontZone = L.rF * 0.95; lk.rearZone = L.rR + 0.02;
+        lk.head = {0.55, 0.96, zb + 0.28, zb + 0.44};
+        lk.ind = {0.85, 0.98, zb + 0.46, zb + 0.53};
+        lk.grille = {0.0, 0.46, zb + 0.22, zb + 0.5};
+        lk.plate = {0, 0.19, zb + 0.06, zb + 0.2};
+        lk.bumperF = zb + 0.2; lk.bumperFCol = rgb(60, 62, 65);
+        lk.tail = {0.84, 1.0, zb + 0.2, zb + 0.75};
+        lk.rplate = {0, 0.19, zb + 0.25, zb + 0.39};
+        lk.bumperR = zb + 0.18; lk.bumperRCol = rgb(60, 62, 65);
+        lk.blackPillars = true;
+        lk.stripe = true; lk.s0 = belt - 0.2; lk.s1 = belt - 0.12; lk.stripeCol = rgb(40, 70, 120);
+        lk.dust = 0.3;
+        addShell(L, lk, arches, texW);
+        ix0 = d.x0 + 0.1; ix1 = d.x1 - 0.06;
+        dashX = d.x1 - 0.1; wsBaseZ = belt - 0.05;
+        steerR = 0.22; steerTilt = 55;
+        if (hi) {
+            for (double y0 : {d.wb * 0.5, -d.wb * 0.05})
+                extras.cyl({d.x1 + 0.005, y0, belt - 0.14}, {d.x1 + 0.005, y0 - d.wb * 0.75, belt - 0.12}, 0.009, 0.009, 6, rgb(15, 15, 15), 0.6f, 0.1f, true);
+        }
+    } else {   // Truck: forward-control cab + drop-side cargo body on a ladder frame
+        double cab0 = d.cabX0, roof = d.cabTop, belt = std::max(1.75, roof - 0.9);
+        double zb = std::max(0.7, d.zf - 0.13);
+        Loft C; Look ck;
+        C.x0 = cab0; C.x1 = d.x1; C.rF = 0.16; C.rR = 0.05; C.rb = 0.05; C.rr = 0.12; C.crown = 0.04; C.inset = 0.02;
+        C.zb.add(0, zb);
+        C.wb.add(0, d.wb - 0.03);
+        C.top.add(d.x1, roof - 0.16).add(d.x1 - 0.05, roof - 0.07).add(d.x1 - 0.25, roof).add(cab0, roof);
+        C.belt.add(0, belt);
+        C.wt.add(0, d.wb - 0.1);
+        C.bed.add(0, 0);
+        ck.x0 = cab0; ck.x1 = d.x1; ck.roof = roof; ck.belt = belt;
+        ck.fGlass = true; ck.fg = {0, 0.88, belt - 0.05, roof - 0.2};
+        ck.rGlass = true; ck.rg = {0, 0.4, belt + 0.12, roof - 0.3};
+        ck.windows = {{cab0 + 0.5, d.x1 - 0.22, 0}};
+        ck.seams = {{cab0 + 0.4, roof, 0}, {d.x1 - 0.14, roof, 0}};
+        ck.handles = {{cab0 + 0.55, belt - 0.12, 0}};
+        ck.frontZone = C.rF * 0.95; ck.rearZone = C.rR + 0.02;
+        ck.head = {0.6, 0.95, zb + 0.12, zb + 0.3};
+        ck.ind = {0.6, 0.95, zb + 0.32, zb + 0.39};
+        ck.grille = {0.0, 0.5, zb + 0.42, belt - 0.12};
+        ck.plate = {0, 0.19, zb + 0.02, zb + 0.13};
+        ck.bumperF = 0; ck.blackPillars = false; ck.dust = 0.4;
+        std::vector<Arch> cabArches;
+        for (const auto& a : arches) if (a.x > cab0) cabArches.push_back(a);
+        addShell(C, ck, cabArches, hi ? 1024 : 256);
+        // cargo body
+        Loft G; Look gk;
+        double gz = d.zf + 0.28, gTop = d.rearTop, g1 = cab0 - 0.12;
+        G.x0 = d.x0; G.x1 = g1; G.rF = 0.03; G.rR = 0.03; G.rb = 0.02; G.rr = 0.02; G.crown = 0; G.inset = 0.0; G.tuck = 0;
+        G.zb.add(0, gz); G.wb.add(0, d.wb); G.wt.add(0, d.wb); G.top.add(0, gTop); G.belt.add(0, gTop);
+        G.bed.add(d.x0 + 0.04, 0).add(d.x0 + 0.06, gTop - gz - 0.1).add(g1 - 0.06, gTop - gz - 0.1).add(g1 - 0.04, 0);
+        gk.x0 = d.x0; gk.x1 = g1; gk.cargo = true; gk.rearZone = 0.05; gk.frontZone = 0.05;
+        gk.tail = {0.72, 0.95, gz + 0.02, gz + 0.16};
+        addShell(G, gk, {}, texW);
+        // chassis, tank, bumper, steps, mud flaps, exhaust
+        Color blk = rgb(20, 20, 21);
+        extras.box({(d.x0 + d.x1) / 2 - 0.1, 0.43, d.zf}, {(d.x1 - d.x0) / 2 - 0.25, 0.04, 0.14}, blk, 0.6f, 0.2f);
+        extras.box({(d.x0 + d.x1) / 2 - 0.1, -0.43, d.zf}, {(d.x1 - d.x0) / 2 - 0.25, 0.04, 0.14}, blk, 0.6f, 0.2f);
+        extras.box({(d.x0 + g1) / 2, 0, gz - 0.06}, {(g1 - d.x0) / 2 - 0.05, d.wb - 0.05, 0.05}, rgb(30, 30, 32), 0.6f, 0.2f);
+        double tank = 0.5 * (cab0 + prof.axles.back().x);
+        extras.cyl({tank - 0.5, d.wb - 0.3, d.zf - 0.25}, {tank + 0.5, d.wb - 0.3, d.zf - 0.25}, 0.26, 0.26, hi ? 24 : 10, rgb(170, 172, 176), 0.3f, 0.9f, true);
+        extras.box({tank, -(d.wb - 0.3), d.zf - 0.25}, {0.3, 0.22, 0.2}, blk, 0.6f, 0.1f);
+        extras.box({d.x1 - 0.08, 0, zb - 0.12}, {0.12, d.wb - 0.02, 0.16}, rgb(45, 47, 50), 0.5f, 0.3f);
+        for (int s : {-1, 1}) {
+            extras.box({cab0 + 0.85, s * (d.wb - 0.12), zb - 0.25}, {0.22, 0.12, 0.02}, rgb(60, 62, 65), 0.5f, 0.7f);
+            double rx = prof.axles.back().x;
+            extras.box({rx - 0.75, s * (d.wb - 0.25), 0.75}, {0.008, 0.28, 0.42}, blk, 0.8f, 0);
+            extras.box({rx, s * (d.wb - 0.25), gz - 0.12}, {0.62, 0.3, 0.012}, blk, 0.7f, 0);
+        }
+        extras.box({d.x0 + 0.15, 0, 0.75}, {0.05, d.wb - 0.15, 0.07}, rgb(200, 160, 30), 0.5f, 0.3f);   // underrun bar
+        extras.cyl({cab0 - 0.1, -(d.wb - 0.35), d.zf}, {cab0 - 0.1, -(d.wb - 0.35), roof - 0.2}, 0.05, 0.05, 10, rgb(60, 60, 62), 0.4f, 0.8f, true);
+        lk = ck; L = C;
+        ix0 = cab0 + 0.05; ix1 = d.x1 - 0.06;
+        dashX = d.x1 - 0.12; wsBaseZ = belt + 0.03;
+        steerR = 0.24; steerTilt = 52;
+    }
+    if (st != Style::Bus && st != Style::Truck) addMirrors(extras, prof, false);
+    else addMirrors(extras, prof, true);
+    if (st == Style::Suv) {   // spare wheel on the tailgate
+        double R = prof.axles.back().tyre.radius, w = prof.axles.back().tyre.width;
+        MeshData sp;
+        buildWheel(sp, R, w, WheelStyle{}, hi);
+        // rotate: local +y (outer face) -> body -x
+        for (std::size_t i = 0; i < sp.count(); ++i) {
+            Vec3 p{sp.pos[i * 3], sp.pos[i * 3 + 1], sp.pos[i * 3 + 2]}, n{sp.nrm[i * 3], sp.nrm[i * 3 + 1], sp.nrm[i * 3 + 2]};
+            Vec3 q{-p.y + d.x0 - w * 0.5 - 0.02, p.x, p.z + zbase + 0.62}, m{-n.y, n.x, n.z};
+            sp.pos[i * 3] = static_cast<float>(q.x); sp.pos[i * 3 + 1] = static_cast<float>(q.y); sp.pos[i * 3 + 2] = static_cast<float>(q.z);
+            sp.nrm[i * 3] = static_cast<float>(m.x); sp.nrm[i * 3 + 1] = static_cast<float>(m.y); sp.nrm[i * 3 + 2] = static_cast<float>(m.z);
+        }
+        extras.append(sp);
+    }
+    if (extras.count()) {
+        vis.skin.apply(extras);
+        VehicleVisual::Part p; p.mesh = extras.upload(); p.cull = false; vis.parts.push_back(p);
+    }
+    // ---- interior
+    if (interior) {
+        buildInnerShell(inner, L, lk, ix0, ix1);
+        double yw = d.wb - 0.07;
+        Color dash = rgb(40, 40, 42), dark = rgb(26, 26, 27), seat = rgb(48, 46, 44);
+        double dz = wsBaseZ + 0.02;
+        bool bigCab = st == Style::Bus || st == Style::Truck;
+        double dx1 = dashX - 0.02, dx0 = std::max(eye.x + (bigCab ? 0.62 : 0.56), dashX - 0.65);
+        dx0 = std::min(dx0, dx1 - 0.3);
+        inner.box({0.5 * (dx0 + dx1), 0, dz - 0.2}, {0.5 * (dx1 - dx0), yw, 0.2}, dash, 0.75f, 0);   // dashboard
+        inner.box({dx0 + 0.06, 0, dz - 0.03}, {0.08, yw, 0.035}, rgb(34, 34, 36), 0.6f, 0);              // padded top edge
+        Vec3 wc{std::min(eye.x + (bigCab ? 0.46 : 0.4), dx0 - 0.04), eye.y, std::min(dz - 0.08, eye.z - (bigCab ? 0.45 : 0.38))};
+        vis.steerPos = wc; vis.steerTilt = steerTilt * kPi / 180.0;
+        // instrument binnacle and gauges ahead of the wheel
+        Vec3 bin{dx0 + 0.03, eye.y, dz + 0.02};
+        inner.box(bin, {0.09, 0.2, 0.06}, dark, 0.7f, 0);
+        inner.box(bin + Vec3{0.02, 0, 0.065}, {0.12, 0.21, 0.012}, dark, 0.7f, 0);
+        vis.dialPos[0] = bin + Vec3{-0.092, 0.08, 0.005}; vis.dialPos[1] = bin + Vec3{-0.092, -0.08, 0.005};
+        inner.box({dx0 + 0.05, 0, dz - 0.25}, {0.15, 0.12, 0.25}, rgb(32, 32, 33), 0.7f, 0);              // centre stack
+        inner.box({dx0 - 0.01, 0, dz - 0.12}, {0.01, 0.09, 0.05}, rgb(12, 12, 14), 0.2f, 0);                // radio panel
+        // seats
+        double floorZ = L.zb.at(eye.x) + 0.15;
+        for (double sy : {eye.y, -eye.y}) {
+            double sx = eye.x - 0.18;
+            inner.box({sx, sy, floorZ + 0.28}, {0.26, 0.25, 0.07}, seat, 0.9f, 0);
+            Mat3 rb = Mat3::rotY(-0.25);
+            inner.box({sx - 0.27, sy, floorZ + 0.58}, {0.06, 0.25, 0.27}, rb, seat, 0.9f, 0);
+            inner.box({sx - 0.34, sy, floorZ + 0.88}, {0.05, 0.13, 0.07}, rb, seat, 0.9f, 0);
+        }
+        if (st == Style::Van || st == Style::Bus || st == Style::Suv || st == Style::Pickup) {
+            double rowStep = st == Style::Bus ? 0.78 : 0.85;
+            for (double rx = eye.x - 0.95; rx > ix0 + 0.35; rx -= rowStep) {
+                inner.box({rx, 0, floorZ + 0.28}, {0.22, yw - 0.12, 0.07}, seat, 0.9f, 0);
+                inner.box({rx - 0.24, 0, floorZ + 0.55}, {0.05, yw - 0.12, 0.24}, Mat3::rotY(-0.2), seat, 0.9f, 0);
+            }
+        }
+        // gear lever (manual) and interior mirror
+        if (prof.gearbox.type != ids::TransmissionType::Automatic || true) {
+            Vec3 g0{eye.x + 0.15, 0.02, floorZ + 0.2};
+            inner.cyl(g0, g0 + Vec3{0.06, 0, 0.32}, 0.012, 0.01, 8, rgb(40, 40, 40), 0.4f, 0.5f, true);
+            inner.cyl(g0 + Vec3{0.06, 0, 0.32}, g0 + Vec3{0.07, 0, 0.37}, 0.028, 0.028, 10, rgb(20, 20, 20), 0.4f, 0, true);
+            inner.box(g0 + Vec3{0, 0, 0.0}, {0.09, 0.08, 0.03}, rgb(20, 20, 20), 0.9f, 0);
+        }
+        if (prof.mirrors.size() > 2) {
+            Vec3 im = prof.mirrors[2];
+            inner.box(im + Vec3{0.02, 0, 0}, {0.02, 0.13, 0.04}, rgb(30, 30, 32), 0.5f, 0);
+            inner.cyl(im + Vec3{0.03, 0, 0.03}, im + Vec3{0.06, 0, 0.12}, 0.01, 0.01, 6, rgb(30, 30, 32), 0.5f, 0, true);
+        }
+        // flat-fronted cabs: frame around the windscreen (header, corner posts, panel below)
+        if (lk.fGlass) {
+            double xf = ix1 + 0.01, wbf = (L.wb.at(xf) - 0.04), top = L.top.at(xf - 0.1) - 0.05, zf0 = L.zb.at(xf) + 0.12;
+            double gy = lk.fg.y1 * L.wb.at(xf) - 0.02, gz0 = lk.fg.z0 + 0.02, gz1 = lk.fg.z1 - 0.02;
+            Color fr = rgb(30, 30, 32);
+            inner.quad({xf, -wbf, gz1}, {xf, wbf, gz1}, {xf, wbf, top}, {xf, -wbf, top}, fr, 0.8f, 0);
+            inner.quad({xf, -wbf, zf0}, {xf, wbf, zf0}, {xf, wbf, gz0}, {xf, -wbf, gz0}, fr, 0.8f, 0);
+            for (int sd : {-1, 1}) inner.quad({xf, sd * gy, gz0}, {xf, sd * wbf, gz0}, {xf, sd * wbf, gz1}, {xf, sd * gy, gz1}, fr, 0.8f, 0);
+        }
+        // rear wall of the cab below the window line
+        {
+            double zb0 = L.zb.at(ix0) + 0.12, zb1 = L.belt.at(ix0 + 0.05);
+            double w0 = (L.wb.at(ix0) - 0.05) * (1 - endShrink(L, ix0));
+            inner.quad({ix0, -w0, zb0}, {ix0, w0, zb0}, {ix0, w0, zb1}, {ix0, -w0, zb1}, rgb(44, 44, 46), 0.8f, 0);
+        }
+        if (inner.count()) {
+            vis.skin.apply(inner);
+            VehicleVisual::Part p; p.mesh = inner.upload(); p.cull = false; p.interior = true; vis.parts.push_back(p);
+        }
+        MeshData sw = steeringMesh(steerR, 3);
+        vis.steering = sw.upload();
+        MeshData dial;
+        for (int i = 0; i < 40; ++i) {
+            double a0 = 2 * kPi * i / 40, a1 = 2 * kPi * (i + 1) / 40;
+            dial.tri({0, 0, 0}, {0, 0.045 * std::cos(a0), 0.045 * std::sin(a0)}, {0, 0.045 * std::cos(a1), 0.045 * std::sin(a1)}, rgb(18, 22, 30, kGlow), 0.4f, 0);
+        }
+        for (int t = 0; t <= 10; ++t) {   // tick marks over 270 degrees
+            double a = kPi * 1.25 - t * kPi * 1.5 / 10;
+            Vec3 dd{0, std::cos(a), std::sin(a)};
+            Vec3 tn{0, -std::sin(a), std::cos(a)};
+            Vec3 p0 = dd * 0.034 + Vec3{-0.001, 0, 0}, p1 = dd * 0.043 + Vec3{-0.001, 0, 0};
+            dial.quad(p0 - tn * 0.0015, p0 + tn * 0.0015, p1 + tn * 0.0015, p1 - tn * 0.0015, rgb(230, 230, 230, kGlow), 0.4f, 0);
+        }
+        vis.dial = dial.upload();
+        MeshData nd;
+        nd.quad({-0.002, -0.002, -0.004}, {-0.002, 0.002, -0.004}, {-0.002, 0.0008, 0.04}, {-0.002, -0.0008, 0.04}, rgb(255, 110, 20, kGlow), 0.4f, 0);
+        vis.needle = nd.upload();
+        vis.hasSteering = true;
+    }
+    // ---- wheels per axle
+    for (const auto& ax : prof.axles) {
+        VehicleVisual::WheelSet ws;
+        WheelStyle wst;
+        wst.truck = truck || st == Style::Bus;
+        wst.steel = wst.truck || st == Style::Van;
+        if (wst.truck) wst.face = truck ? rgb(200, 200, 196) : rgb(185, 187, 190);
+        if (st == Style::Van) wst.face = rgb(160, 162, 165);
+        MeshData wm;
+        buildWheel(wm, ax.tyre.radius, ax.tyre.width, wst, hi);
+        ws.mesh = wm.upload(); ws.dual = ax.tyre.dual; ws.width = ax.tyre.width;
+        vis.axleWheels.push_back(ws);
+    }
+}
+
+}  // namespace
+
+VehicleArt::VehicleArt() = default;
+VehicleArt::~VehicleArt() = default;
+void VehicleArt::clear() { cache_.clear(); traffic_.clear(); ped_.reset(); }
+
+VehicleVisual& VehicleArt::visualFor(const ids::Vehicle& v) {
+    auto it = cache_.find(v.profile().id);
+    if (it != cache_.end()) return *it->second;
+    auto vis = std::make_unique<VehicleVisual>();
+    buildVisual(*vis, v.profile(), quality_ >= 1, true);
+
+    auto& ref = *vis;
+    cache_[v.profile().id] = std::move(vis);
+    return ref;
+}
+
+static Matrix bodyMatrix(const ids::Vehicle& v) { return toMatrix(v.frame(), v.position()); }
+
+void VehicleArt::drawVehicle(Renderer& r, const ids::Vehicle& v, bool interior, double time) {
+    VehicleVisual& vis = visualFor(v);
+    Matrix M = bodyMatrix(v);
+    // lattice displacement (world, raylib axes) for the shader
+    std::vector<Vector3> disp;
+    if (!vis.skin.xs.empty() && vis.chassis.size() == v.chassisNodes().size()) {
+        disp.resize(vis.chassis.size());
+        for (std::size_t i = 0; i < vis.chassis.size(); ++i) {
+            Vec3 now = v.body().nodes[static_cast<std::size_t>(v.chassisNodes()[i])].pos;
+            Vec3 d = now - v.bodyToWorld(vis.rest[i]);
+            if (d.length() > 1.5) d = d * (1.5 / d.length());
+            disp[i] = V(d);
+        }
+    }
+    const auto& in = v.lastInputs();
+    bool blink = std::fmod(time, 0.8) < 0.4;
+    float indL = ((in.indicatorLeft || in.hazard) && blink) ? 1.f : 0.f, indR = ((in.indicatorRight || in.hazard) && blink) ? 1.f : 0.f;
+    float brake = in.brake > 0.05 ? 1.f : 0.f;
+    float rev = v.powertrain().state().gear < 0 || v.powertrain().state().autoMode == 'R' ? 1.f : 0.f;
+    r.setLamps(0, brake, indL, indR, rev);
+    r.setPaint(vis.paint, vis.flake, vis.matte);
+    r.setSkin(vis.skin.stations(), static_cast<float>(vis.skin.halfW), disp.data(), static_cast<int>(disp.size()));
+    for (const auto& p : vis.parts) {
+        if (p.interior && !interior) continue;
+        r.setMode(p.textured ? kTextured : kVertexMaterial);
+        if (!p.cull || r.inShadowPass()) rlDisableBackfaceCulling();
+        DrawMesh(p.mesh, p.textured ? r.material(p.albedo, p.mat) : r.vertexMaterial(), M);
+        if (!p.cull) rlEnableBackfaceCulling();
+    }
+    r.setSkin(0, 1, nullptr, 0);
+    // wheels: steer, spin and follow the hub nodes
+    r.setMode(kVertexMaterial);
+    rlDisableBackfaceCulling();
+    for (const auto& w : v.wheels()) {
+        if (w.axle < 0 || static_cast<std::size_t>(w.axle) >= vis.axleWheels.size()) continue;
+        const auto& ws = vis.axleWheels[static_cast<std::size_t>(w.axle)];
+        Vec3 hub = v.body().nodes[static_cast<std::size_t>(w.hub)].pos;
+        Mat3 R = v.frame() * Mat3::rotZ(w.steerAngle);
+        if (w.side < 0) R = R * Mat3::rotZ(kPi);
+        R = R * Mat3::rotY(w.side < 0 ? -w.spinAngle : w.spinAngle);
+        Vec3 axis = v.frame() * Mat3::rotZ(w.steerAngle) * Vec3{0, w.side, 0};
+        if (ws.dual) {
+            for (double o : {-0.55, 0.55}) DrawMesh(ws.mesh, r.vertexMaterial(), toMatrix(R, hub + axis * (o * ws.width * 1.02)));
+        } else DrawMesh(ws.mesh, r.vertexMaterial(), toMatrix(R, hub));
+    }
+    // steering wheel and gauges (cab view)
+    if (interior && vis.hasSteering && !r.inShadowPass()) {
+        double sdeg = v.telemetry().steeringWheelDeg;
+        Mat3 tilt = Mat3::rotY(vis.steerTilt);   // column runs forward and down into the dash
+        Mat3 R = v.frame() * tilt * rotX(-ids::deg2rad(sdeg));
+        DrawMesh(vis.steering, r.vertexMaterial(), toMatrix(R, v.bodyToWorld(vis.steerPos)));
+        Mat3 Rd = v.frame() * Mat3::rotY(0.25);
+        const auto& ps = v.powertrain().state();
+        double speedFrac = std::clamp(std::fabs(v.telemetry().speedKph) / (v.profile().height > 2.4 ? 140.0 : 200.0), 0.0, 1.0);
+        double rpmFrac = std::clamp(ps.engineRpm / std::max(1000.0, v.profile().engine.redlineRpm + 1000), 0.0, 1.0);
+        for (int i = 0; i < 2; ++i) {
+            Vec3 c = v.bodyToWorld(vis.dialPos[i]);
+            DrawMesh(vis.dial, r.vertexMaterial(), toMatrix(Rd, c));
+            double frac = i == 0 ? rpmFrac : speedFrac;
+            double a = kPi * 0.75 - frac * kPi * 1.5;   // from lower left, clockwise
+            DrawMesh(vis.needle, r.vertexMaterial(), toMatrix(Rd * rotX(-a + 0.0), c + (v.frame() * Mat3::rotY(0.25) * Vec3{-0.003, 0, 0})));
+        }
+    }
+    rlEnableBackfaceCulling();
+}
+
+// ---------------------------------------------------------------- traffic
+VehicleVisual& VehicleArt::trafficVisual(int kind) {
+    auto it = traffic_.find(kind);
+    if (it != traffic_.end()) return *it->second;
+    auto vis = std::make_unique<VehicleVisual>();
+    ids::VehicleProfile p;
+    double R = 0.31;
+    if (kind == 1) { p.id = "traffic_danfo"; p.length = 4.9; p.width = 1.9; p.height = 2.1; p.frameHeight = 0.45; R = 0.32;
+        p.sections = {{-2.45, 2.15, 2.1}, {2.15, 2.45, 1.12}}; }
+    else if (kind == 3) { p.id = "traffic_truck"; p.length = 8.5; p.width = 2.4; p.height = 3.0; p.frameHeight = 0.95; R = 0.5;
+        p.sections = {{-4.25, 2.6, 2.5}, {2.6, 4.25, 3.0}}; }
+    else { p.id = "traffic_car"; p.length = 4.5; p.width = 1.8; p.height = 1.45; p.frameHeight = 0.35; R = 0.31;
+        p.sections = {{-2.25, 2.25, 1.45}}; }
+    double wbase = kind == 3 ? 5.0 : (kind == 1 ? 2.6 : 2.65);
+    double fx = kind == 3 ? p.length / 2 - 1.3 : wbase / 2 + (kind == 1 ? 0.25 : 0.05);
+    for (double x : {fx, fx - wbase}) {
+        ids::AxleSpec a; a.x = x; a.track = p.width - 0.25; a.tyre.radius = R; a.tyre.width = kind == 3 ? 0.28 : 0.2; a.tyre.dual = kind == 3 && x < 0;
+        p.axles.push_back(a);
+    }
+    p.driverEye = {fx - 1.0, 0.4, p.height * 0.8};
+    vis->tLength = p.length; vis->tWidth = p.width; vis->tHeight = p.height;
+    if (kind == 2) {   // tricycle taxi: built from simple solids
+        MeshData m;
+        Color paint = rgb(250, 250, 250, kPaint), blk = rgb(20, 20, 20), seat = rgb(40, 38, 36);
+        m.box({0.55, 0, 0.7}, {0.35, 0.42, 0.3}, Mat3::rotY(-0.15), paint, 0.4f, 0);         // front cowl
+        m.box({1.0, 0, 0.55}, {0.12, 0.18, 0.25}, Mat3::rotY(-0.3), paint, 0.4f, 0);
+        m.box({-0.6, 0, 0.62}, {0.65, 0.6, 0.3}, paint, 0.4f, 0);                             // rear tub
+        m.box({0.0, 0, 0.38}, {1.15, 0.55, 0.05}, blk, 0.7f, 0);                              // floor
+        m.box({-0.25, 0, 1.72}, {1.15, 0.67, 0.04}, rgb(25, 25, 25), 0.8f, 0);                // canopy
+        m.quad({0.88, -0.5, 1.68}, {0.88, 0.5, 1.68}, {0.85, 0.5, 1.02}, {0.85, -0.5, 1.02}, rgb(10, 12, 14), 0.03f, 0);   // screen
+        for (double x : {0.86, -1.32}) for (double y : {-0.6, 0.6}) m.cyl({x, y, 0.95}, {x, y, 1.7}, 0.025, 0.025, 6, blk, 0.6f, 0.2f, true);
+        m.box({-0.65, 0, 0.98}, {0.25, 0.58, 0.08}, seat, 0.9f, 0);
+        m.box({-0.92, 0, 1.25}, {0.06, 0.58, 0.25}, seat, 0.9f, 0);
+        m.cyl({0.65, -0.35, 1.08}, {0.65, 0.35, 1.08}, 0.015, 0.015, 6, blk, 0.4f, 0.5f, true);   // handlebar
+        m.box({-1.26, 0, 0.62}, {0.02, 0.5, 0.12}, rgb(170, 18, 16, kBrakeLamp), 0.2f, 0);
+        WheelStyle ws; ws.steel = true;
+        for (auto c : {Vec3{1.08, 0, 0.25}, Vec3{-0.85, 0.6, 0.25}, Vec3{-0.85, -0.6, 0.25}}) {
+            MeshData w; buildWheel(w, 0.25, 0.12, ws, false);
+            for (std::size_t i = 0; i < w.count(); ++i) { w.pos[i * 3] += static_cast<float>(c.x); w.pos[i * 3 + 1] += static_cast<float>(c.y); w.pos[i * 3 + 2] += static_cast<float>(c.z); }
+            m.append(w);
+        }
+        VehicleVisual::Part part; part.mesh = m.upload(); part.cull = false; part.skinned = false;
+        vis->parts.push_back(part);
+        vis->tLength = 2.7; vis->tWidth = 1.35; vis->tHeight = 1.75;
+    } else {
+        // generic sedan / minibus / truck shell without interior
+        ids::VehicleProfile q = p;
+        q.raw = ids::Json::object();
+        q.raw["render"]["style"] = ids::Json(kind == 3 ? "truck" : (kind == 1 ? "danfo" : "sedan"));
+        buildVisual(*vis, q, false, false);
+        vis->skin.xs.clear();
+        for (std::size_t a = 0; a < q.axles.size(); ++a) for (int s : {-1, 1}) vis->tWheels.push_back({Vec3{q.axles[a].x, s * q.axles[a].track / 2, q.axles[a].tyre.radius}, q.axles[a].tyre.radius});
+        vis->tWheelR = R;
+    }
+    auto& ref = *vis;
+    traffic_[kind] = std::move(vis);
+    return ref;
+}
+
+void VehicleArt::drawTraffic(Renderer& r, const ids::Session& s, double time, const Vec3& eye, const Vec3& fwd, double range) {
+    static const Color paint[8] = {{190, 192, 196, 255}, {24, 24, 28, 255}, {150, 22, 24, 255}, {235, 235, 230, 255},
+                                   {30, 60, 125, 255}, {200, 170, 40, 255}, {50, 95, 60, 255}, {110, 112, 118, 255}};
+    const auto& T = s.world.terrain;
+    (void)time;
+    auto visible = [&](const Vec3& p, double radius, double maxRange) {
+        Vec3 d = p - eye; d.z = 0;
+        double dist = d.length();
+        if (dist > maxRange + radius) return false;
+        if (fwd.length2() > 0.5 && d.dot(fwd) < -radius - 2.0) return false;   // behind the camera
+        return true;
+    };
+    for (const auto& c : s.traffic.vehicles()) {
+        if (!c.active || !visible(c.pos, c.length, range)) continue;
+        VehicleVisual& vis = trafficVisual(c.kind);
+        Color col = c.kind == 1 ? Color{235, 200, 30, 255} : c.kind == 2 ? Color{60, 140, 70, 255} : paint[c.colour & 7];
+        if (c.kind == 3) col = c.colour % 2 ? Color{175, 45, 35, 255} : Color{35, 80, 150, 255};
+        float flake = (c.kind == 0 && (c.colour & 7) != 3 && (c.colour & 7) != 5) ? 0.8f : 0.f;
+        double gz = T.height(c.pos.x, c.pos.y);
+        Mat3 R = Mat3::rotZ(c.yaw);
+        if (c.crashed) R = R * rotX(0.1);
+        // scale the generic body to this vehicle's size
+        Mat3 S = R;
+        double sx = c.length / vis.tLength, sy = c.width / vis.tWidth, sz = c.height / vis.tHeight;
+        S.c0 = S.c0 * sx; S.c1 = S.c1 * sy; S.c2 = S.c2 * sz;
+        Matrix M = toMatrix(S, {c.pos.x, c.pos.y, gz});
+        r.setPaint(col, flake, 0);
+        r.setLamps(0, c.accel < -0.5 ? 1.f : 0.f, 0, 0, 0);
+        for (const auto& p : vis.parts) {
+            r.setMode(p.textured ? kTextured : kVertexMaterial);
+            if (!p.cull || r.inShadowPass()) rlDisableBackfaceCulling();
+            DrawMesh(p.mesh, p.textured ? r.material(p.albedo, p.mat) : r.vertexMaterial(), M);
+            rlEnableBackfaceCulling();
+        }
+        if (!vis.tWheels.empty() && !vis.axleWheels.empty()) {
+            r.setMode(kVertexMaterial);
+            rlDisableBackfaceCulling();
+            double spin = std::fmod(c.s / std::max(0.2, vis.tWheelR), 2 * kPi);
+            for (std::size_t i = 0; i < vis.tWheels.size(); ++i) {
+                const auto& w = vis.tWheels[i];
+                std::size_t axle = std::min(vis.axleWheels.size() - 1, i / 2);
+                const auto& ws = vis.axleWheels[axle];
+                Vec3 lc{w.first.x * sx, w.first.y * sy, w.first.z};
+                Vec3 cw = Vec3{c.pos.x, c.pos.y, gz} + R * lc;
+                double side = w.first.y >= 0 ? 1 : -1;
+                Mat3 W = R;
+                if (side < 0) W = W * Mat3::rotZ(kPi);
+                W = W * Mat3::rotY(side < 0 ? -spin : spin);
+                Vec3 axis = R * Vec3{0, side, 0};
+                if (ws.dual) for (double o : {-0.55, 0.55}) DrawMesh(ws.mesh, r.vertexMaterial(), toMatrix(W, cw + axis * (o * ws.width)));
+                else DrawMesh(ws.mesh, r.vertexMaterial(), toMatrix(W, cw));
+            }
+            rlEnableBackfaceCulling();
+        }
+    }
+    // pedestrians
+    if (!ped_) {
+        ped_ = std::make_unique<PedMesh>();
+        auto person = [](bool down) {
+            MeshData m;
+            Color skin = rgb(92, 60, 42), trousers = rgb(45, 45, 55), shirt = rgb(255, 255, 255, kPaint), shoe = rgb(20, 20, 20);
+            auto P = [&](Vec3 p) { return down ? Vec3{p.z, p.y, 0.12 + p.x * 0.3} : p; };
+            auto box = [&](Vec3 c, Vec3 h, Color k) { if (down) { m.box(P(c), {h.z, h.y, h.x}, k, 0.85f, 0); } else m.box(c, h, k, 0.85f, 0); };
+            box({0, 0.1, 0.42}, {0.07, 0.07, 0.42}, trousers); box({0, -0.1, 0.42}, {0.07, 0.07, 0.42}, trousers);
+            box({0.03, 0.1, 0.03}, {0.11, 0.06, 0.03}, shoe); box({0.03, -0.1, 0.03}, {0.11, 0.06, 0.03}, shoe);
+            box({0, 0, 1.15}, {0.11, 0.21, 0.32}, shirt);
+            box({0, 0.27, 1.12}, {0.055, 0.055, 0.3}, shirt); box({0, -0.27, 1.12}, {0.055, 0.055, 0.3}, shirt);
+            box({0, 0.27, 0.78}, {0.045, 0.045, 0.06}, skin); box({0, -0.27, 0.78}, {0.045, 0.045, 0.06}, skin);
+            box({0, 0, 1.52}, {0.05, 0.05, 0.05}, skin);
+            if (down) m.box(P({0, 0, 1.66}), {0.11, 0.09, 0.1}, skin, 0.7f, 0);
+            else m.cyl({0, 0, 1.56}, {0, 0, 1.76}, 0.095, 0.09, 10, skin, 0.7f, 0, true);
+            return m.upload();
+        };
+        ped_->walk = person(false);
+        ped_->down = person(true);
+    }
+    static const Color shirt[6] = {{180, 40, 40, 255}, {40, 90, 170, 255}, {230, 200, 60, 255}, {60, 140, 80, 255}, {240, 240, 240, 255}, {150, 70, 150, 255}};
+    r.setMode(kVertexMaterial);
+    rlDisableBackfaceCulling();
+    for (const auto& p : s.traffic.pedestrians()) {
+        if (!p.active || !visible(p.pos, 1.0, std::min(range, 160.0))) continue;
+        double gz = T.height(p.pos.x, p.pos.y);
+        r.setPaint(shirt[p.colour % 6], 0, 0.6f);
+        bool down = p.state == ids::Pedestrian::State::Down;
+        DrawMesh(down ? ped_->down : ped_->walk, r.vertexMaterial(), toMatrix(Mat3::rotZ(p.yaw), {p.pos.x, p.pos.y, gz}));
+    }
+    rlEnableBackfaceCulling();
+}
+
+}  // namespace ids_render

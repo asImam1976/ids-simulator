@@ -1,0 +1,342 @@
+#include "ids/assessment.h"
+#include <cstdio>
+#include "ids/roadnet.h"
+
+namespace ids {
+
+static OrientedRect rectJ(const Json& j) {
+    OrientedRect r;
+    r.center = {j["center"][0].num(), j["center"][1].num(), 0};
+    r.heading = deg2rad(j.get("heading_deg", 0.0));
+    r.length = j.get("length", 5.0);
+    r.width = j.get("width", 5.0);
+    return r;
+}
+
+static std::string joinPath(const std::string& dir, const std::string& rel) {
+    if (rel.empty() || rel[0] == '/' || (rel.size() > 1 && rel[1] == ':')) return rel;
+    return dir + "/" + rel;
+}
+
+Lesson Lesson::loadFile(const std::string& path, const std::string& dataDir) {
+    const Json j = Json::loadFile(path);
+    Lesson L;
+    L.id = j.get("id", "lesson");
+    L.title = j["title"].str(L.id);
+    L.level = j.get("level", "basic");
+    L.description = j.get("description", "");
+    L.mapPath = joinPath(dataDir, j.get("map", "maps/training_ground.json"));
+    L.vehiclePath = joinPath(dataDir, j.get("vehicle", "vehicles/toyota_hilux.json"));
+    L.map = loadMapFile(L.mapPath, dataDir);  // .json, or .xodr/.osm imported on load
+    L.startX = j["start"]["position"][0].num(); L.startY = j["start"]["position"][1].num();
+    L.startHeadingDeg = j["start"].get("heading_deg", 0.0);
+    L.payloadKg = j.get("payload_kg", 0.0);
+    L.wet = j.getBool("wet", false);
+    L.engineRunning = j["start"].getBool("engine_running", false);
+    L.timeLimit = j.get("time_limit_s", 600.0);
+    L.passMark = j.get("pass_mark", 70.0);
+    L.rules = j["rules"];
+    for (auto& e : j["events"].items()) {
+        ScriptedEvent se; se.id = e.get("id", "event"); se.command = e.get("command", "");
+        se.atTime = e.get("at_time", -1.0);
+        if (e.has("area")) { se.hasArea = true; se.area = rectJ(e["area"]); }
+        L.scripted.push_back(se);
+    }
+    if (j.has("finish")) {
+        L.hasFinish = true; L.finish = rectJ(j["finish"]);
+        L.finishNeedsHandbrake = j["finish"].getBool("handbrake", false);
+    }
+    return L;
+}
+
+void Assessor::begin(const Lesson& lesson, const World& world) {
+    lesson_ = &lesson;
+    events_.clear();
+    finished_ = false; finishReason_.clear();
+    passMark_ = lesson.passMark;
+    rs_.assign(lesson.rules.size(), RuleState{});
+    prevSpeed_ = 0; movedOff_ = false; lastMirrorCheck_ = -1e9; lastIndicator_ = -1e9;
+    maxSpeed_ = 0; distance_ = 0; laneOffsetSq_ = 0; laneSamples_ = 0; stoppedTimer_ = 0;
+    measured_ = Json::object();
+    if (static_cast<int>(world.vehicles.size()) > vehicle_) prevPos_ = world.vehicles[static_cast<std::size_t>(vehicle_)]->position();
+}
+
+void Assessor::add(double t, const std::string& rule, const std::string& msg, double pen, bool crit) {
+    events_.push_back({t, rule, msg, pen, crit});
+}
+
+void Assessor::instructorPenalty(double t, double points, const std::string& reason, bool critical) {
+    add(t, "instructor", reason, points, critical);
+}
+
+static bool footprintInside(const Vehicle& v, const OrientedRect& r) {
+    double hl = v.profile().length / 2, hw = v.profile().width / 2;
+    for (double sx : {-1.0, 1.0}) for (double sy : {-1.0, 1.0}) {
+        Vec3 c = v.bodyToWorld({sx * hl, sy * hw, 0});
+        if (!r.contains(c.x, c.y)) return false;
+    }
+    return true;
+}
+
+void Assessor::update(const World& world, const std::vector<SimEvent>& simEvents) {
+    if (!lesson_ || finished_ || static_cast<int>(world.vehicles.size()) <= vehicle_) return;
+    const Vehicle& v = *world.vehicles[static_cast<std::size_t>(vehicle_)];
+    const auto& tel = v.telemetry();
+    const auto& in = v.lastInputs();
+    const auto& ps = v.powertrain().state();
+    double t = world.time();
+    double dt = World::kControlDt;
+    double speed = tel.speed, kph = tel.speedKph;
+    bool still = std::fabs(tel.forwardSpeed) < 0.1;  // stationary (ignores body bounce after stopping)
+    Vec3 pos = v.position();
+
+    maxSpeed_ = std::max(maxSpeed_, kph);
+    distance_ += (Vec3{pos.x, pos.y, 0} - Vec3{prevPos_.x, prevPos_.y, 0}).length();
+    if (in.mirrorCheckLeft || in.mirrorCheckRight || in.mirrorCheckCentre) lastMirrorCheck_ = t;
+    if (in.indicatorLeft || in.indicatorRight) lastIndicator_ = t;
+
+    bool movingOffNow = !movedOff_ && speed > 0.5;
+    if (movingOffNow) movedOff_ = true;
+
+    for (std::size_t i = 0; i < lesson_->rules.size(); ++i) {
+        const Json& r = lesson_->rules[i];
+        RuleState& s = rs_[i];
+        std::string type = r.get("type", "");
+        std::string name = r["name"].str(type);
+        double pen = r.get("penalty", 5.0);
+
+        if (type == "speed_limit") {
+            double lim = r.get("kph", 30.0), tol = r.get("tolerance_kph", 3.0);
+            double crit = r.get("critical_over_kph", 1e9);
+            if (r.getBool("use_lane_limits", false)) {
+                for (auto& ln : world.terrain.lanes()) {
+                    double lat, along, hd;
+                    if (ln.project(pos.x, pos.y, lat, along, hd) && std::fabs(lat) < ln.width) { lim = ln.speedLimitKph; break; }
+                }
+                // Critical threshold relative to the posted limit (limits can be up to 200 km/h).
+                if (r.has("critical_margin_kph")) crit = lim + r.get("critical_margin_kph", 40.0);
+            }
+            if (kph > lim + tol) {
+                s.timer += dt;
+                if (!s.active && s.timer > 1.0) {
+                    s.active = true;
+                    char b[96]; std::snprintf(b, sizeof b, "exceeded %.0f km/h limit (%.1f km/h)", lim, kph);
+                    add(t, name, b, pen, false);
+                }
+                if (kph > crit && !s.done) { s.done = true; add(t, name, "dangerous speed", 0, true); }
+            } else { s.timer = 0; if (kph < lim) s.active = false; }
+        } else if (type == "lane_keeping") {
+            double best = 1e9; double width = 3.5; double laneHd = 0; double bestAlong = 0, bestLen = 1e9;
+            for (auto& ln : world.terrain.lanes()) {
+                double lat, along, hd;
+                if (ln.project(pos.x, pos.y, lat, along, hd) && std::fabs(lat) < std::fabs(best)) {
+                    best = lat; width = ln.width; laneHd = hd; bestAlong = along; bestLen = 0;
+                    for (std::size_t k = 1; k < ln.points.size(); ++k) bestLen += std::hypot(ln.points[k].x - ln.points[k - 1].x, ln.points[k].y - ln.points[k - 1].y);
+                }
+            }
+            // Optional: do not judge lane position within this distance of a lane's start or end
+            // (junctions on imported road networks, where the turning path leaves the centrelines).
+            double endZone = r.get("ignore_lane_ends_m", 0.0);
+            if (endZone > 0 && (bestAlong < endZone || bestAlong > bestLen - endZone)) { s.timer = 0; s.active = false; continue; }
+            if (std::fabs(best) < 20) {
+                laneOffsetSq_ += best * best; ++laneSamples_;
+                double margin = width / 2 - v.profile().width / 2;
+                double allowed = margin + r.get("tolerance", 0.15);
+                (void)laneHd;
+                if (std::fabs(best) > allowed && speed > 1.0) {
+                    s.timer += dt;
+                    if (!s.active && s.timer > r.get("min_duration_s", 0.5)) { s.active = true; add(t, name, "lane departure", pen, false); }
+                } else { s.timer = 0; s.active = false; }
+            }
+        } else if (type == "wrong_way") {
+            // Driving forwards against the direction of the nearest lane (wrong side of the road).
+            if (s.done && !r.getBool("repeat", false)) continue;
+            double best = 1e9, laneHd = 0, laneW = 3.5;
+            for (auto& ln : world.terrain.lanes()) {
+                double lat, along, hd;
+                if (ln.project(pos.x, pos.y, lat, along, hd) && std::fabs(lat) < std::fabs(best)) { best = lat; laneHd = hd; laneW = ln.width; }
+            }
+            bool against = std::fabs(best) < laneW / 2 + 0.3 && tel.forwardSpeed > 2.0 &&
+                           std::fabs(wrapAngle(tel.yaw - laneHd)) > deg2rad(r.get("angle_deg", 120.0));
+            if (against) {
+                s.timer += dt;
+                if (!s.active && s.timer > r.get("min_duration_s", 2.0)) {
+                    s.active = true; s.done = true;
+                    add(t, name, "driving against the traffic direction", pen, r.getBool("critical", false));
+                }
+            } else { s.timer = 0; s.active = false; }
+        } else if (type == "stop_line") {
+            if (s.done) continue;
+            OrientedRect line = rectJ(r);  // thin rectangle across the road; length axis = travel direction
+            double sl, tl;
+            Vec3 f = v.bodyToWorld({v.profile().length / 2, 0, 0});
+            line.toLocal(f.x, f.y, sl, tl);
+            if (std::fabs(tl) > line.width / 2 + 2) continue;
+            double tol = r.get("tolerance", 0.5);
+            if (still && sl > -r.get("approach_zone", 8.0) && sl < tol) {
+                s.timer += dt;
+                if (s.timer > 1.0) {
+                    s.done = true;
+                    double err = sl;
+                    measured_[name + "_error_m"] = err;
+                    if (std::fabs(err) > tol) {
+                        char b[96]; std::snprintf(b, sizeof b, "stopped %.2f m %s the line", std::fabs(err), err < 0 ? "short of" : "past");
+                        add(t, name, b, pen * std::min(3.0, std::fabs(err) / tol), false);
+                    } else add(t, name, "accurate stop", 0, false);
+                }
+            } else s.timer = 0;
+            if (sl > tol + 1.0 && speed > 0.5) { s.done = true; add(t, name, "failed to stop at line", r.get("missed_penalty", 20.0), r.getBool("critical_if_missed", false)); }
+        } else if (type == "rollback") {
+            // Measures distance travelled against the selected direction while in gear.
+            double fwd = tel.forwardSpeed;
+            int dir = ps.gear > 0 || ps.autoMode == 'D' ? 1 : (ps.gear < 0 || ps.autoMode == 'R' ? -1 : 0);
+            if (dir != 0 && fwd * dir < -0.02) {
+                s.accum += std::fabs(fwd) * dt;
+                double maxM = r.get("max_m", 0.3), critM = r.get("critical_m", 1.0);
+                if (!s.active && s.accum > maxM) { s.active = true; char b[64]; std::snprintf(b, sizeof b, "rolled back > %.2f m", maxM); add(t, name, b, pen, false); }
+                if (!s.done && s.accum > critM) { s.done = true; add(t, name, "uncontrolled rollback", 0, r.getBool("critical", true)); }
+            } else if (fwd * dir > 0.3) { s.accum = 0; s.active = false; }
+            measured_[name + "_max_m"] = std::max(measured_[name + "_max_m"].num(0), s.accum);
+        } else if (type == "stall") {
+            for (auto& e : simEvents) if (e.vehicle == vehicle_ && e.type == "stall") add(e.time, name, "engine stalled", pen, false);
+        } else if (type == "gear_grind") {
+            for (auto& e : simEvents) if (e.vehicle == vehicle_ && e.type == "gear_grind") add(e.time, name, "gear engaged without clutch", pen, false);
+        } else if (type == "collision") {
+            for (auto& e : simEvents) {
+                if (e.vehicle != vehicle_) continue;
+                if (e.type == "cone_hit") add(e.time, name, "struck cone " + e.detail, r.get("penalty_cone", 5.0), false);
+                if (e.type == "collision") {
+                    char b[96]; std::snprintf(b, sizeof b, "collision with %s at %.1f km/h", e.detail.c_str(), e.value * 3.6);
+                    add(e.time, name, b, r.get("penalty_collision", 25.0), r.getBool("critical_collision", true));
+                }
+            }
+        } else if (type == "harsh_braking") {
+            double decel = -(speed - prevSpeed_) / dt;
+            if (decel > r.get("max_decel_g", 0.45) * kGravity) {
+                s.timer += dt;
+                if (!s.active && s.timer > 0.3) { s.active = true; add(t, name, "harsh braking", pen, false); }
+            } else { s.timer = 0; s.active = false; }
+        } else if (type == "stopping_distance") {
+            OrientedRect trig = rectJ(r);
+            if (!s.active && !s.done && trig.contains(pos.x, pos.y)) {
+                s.active = true; s.refPos = pos; s.ref = kph;
+                if (kph < r.get("min_entry_kph", 40.0)) { add(t, name, "entry speed too low for test", pen, false); s.done = true; s.active = false; }
+            }
+            if (s.active && still) {
+                s.active = false; s.done = true;
+                double d = (pos - s.refPos).length();
+                measured_[name + "_m"] = d; measured_[name + "_entry_kph"] = s.ref;
+                double maxM = r.get("max_m", 25.0);
+                char b[96]; std::snprintf(b, sizeof b, "stopped in %.1f m from %.0f km/h (limit %.1f m)", d, s.ref, maxM);
+                add(t, name, b, d > maxM ? pen : 0, d > maxM * 1.5 && r.getBool("critical", false));
+            }
+        } else if (type == "procedure") {
+            // Move-off procedure: seatbelt, mirror check and signal shortly before moving off; handbrake released.
+            if (movingOffNow) {
+                double win = r.get("window_s", 6.0);
+                for (auto& st : r["steps"].items()) {
+                    std::string step = st.str();
+                    if (step == "seatbelt" && !in.seatbelt) add(t, name, "moved off without seatbelt", pen, false);
+                    if (step == "mirror_check" && t - lastMirrorCheck_ > win) add(t, name, "no mirror check before moving off", pen, false);
+                    if (step == "signal" && t - lastIndicator_ > win) add(t, name, "no signal before moving off", pen, false);
+                    if (step == "handbrake_release" && in.handbrake > 0.2) add(t, name, "moved off with handbrake applied", pen, false);
+                }
+            }
+        } else if (type == "park_bay") {
+            if (s.done) continue;
+            OrientedRect bay = rectJ(r);
+            if (still && footprintInside(v, bay)) {
+                s.timer += dt;
+                if (s.timer > 1.0) {
+                    s.done = true;
+                    double herr = std::fabs(rad2deg(wrapAngle(tel.yaw - bay.heading)));
+                    if (r.getBool("either_direction", true)) herr = std::min(herr, 180.0 - herr);
+                    measured_[name + "_heading_error_deg"] = herr;
+                    double tol = r.get("heading_tolerance_deg", 6.0);
+                    char b[96]; std::snprintf(b, sizeof b, "parked, heading error %.1f deg", herr);
+                    add(t, name, b, herr > tol ? pen : 0, false);
+                }
+            } else s.timer = 0;
+        } else if (type == "fault_response") {
+            // After a scripted fault id fires, the trainee must stop within max_s and switch hazards on.
+            if (s.done) continue;
+            std::string fid = r.get("event", "");
+            if (!s.active) {
+                for (auto& se : lesson_->scripted) if (se.id == fid && se.fired) { s.active = true; s.ref = t; }
+            } else {
+                if (still && in.hazard) {
+                    s.done = true; measured_[name + "_response_s"] = t - s.ref;
+                    add(t, name, "stopped safely with hazards after fault", 0, false);
+                } else if (t - s.ref > r.get("max_s", 30.0)) {
+                    s.done = true; add(t, name, "did not respond to fault in time", pen, r.getBool("critical", false));
+                }
+            }
+        }
+    }
+
+    // Rules flagged "ends_lesson" complete the lesson when they resolve.
+    {
+        bool any = false, all = true;
+        for (std::size_t i = 0; i < lesson_->rules.size(); ++i)
+            if (lesson_->rules[i].getBool("ends_lesson", false)) { any = true; all = all && rs_[i].done; }
+        if (any && all && !finished_) { finished_ = true; finishReason_ = "completed"; }
+    }
+    // Finish conditions.
+    if (lesson_->hasFinish) {
+        if (still && footprintInside(v, lesson_->finish) && (!lesson_->finishNeedsHandbrake || in.handbrake > 0.5)) {
+            stoppedTimer_ += dt;
+            if (stoppedTimer_ > 1.5) { finished_ = true; finishReason_ = "completed"; }
+        } else stoppedTimer_ = 0;
+    }
+    if (t >= lesson_->timeLimit && !finished_) {
+        finished_ = true; finishReason_ = "time_limit";
+        if (lesson_->hasFinish) add(t, "time_limit", "lesson not completed within time limit", 20, false);
+    }
+    for (auto& e : events_) if (e.critical && !finished_) { finished_ = true; finishReason_ = "critical_error"; }
+
+    prevSpeed_ = speed;
+    prevPos_ = pos;
+    lastTime_ = t;
+}
+
+double Assessor::score() const {
+    double s = 100;
+    for (auto& e : events_) s -= e.penalty;
+    return std::max(0.0, s);
+}
+
+bool Assessor::passed() const {
+    for (auto& e : events_) if (e.critical) return false;
+    return score() >= passMark_;
+}
+
+Json Assessor::metrics() const {
+    Json m = measured_;
+    m["max_speed_kph"] = maxSpeed_;
+    m["distance_m"] = distance_;
+    m["duration_s"] = lastTime_;
+    m["lane_offset_rms_m"] = laneSamples_ ? std::sqrt(laneOffsetSq_ / laneSamples_) : 0.0;
+    return m;
+}
+
+Json Assessor::report() const {
+    Json r = Json::object();
+    r["lesson"] = lesson_ ? lesson_->id : std::string();
+    r["score"] = std::round(score() * 10) / 10;
+    r["pass_mark"] = passMark_;
+    r["passed"] = passed();
+    r["finished"] = finished_;
+    r["finish_reason"] = finishReason_;
+    Json ev = Json::array();
+    for (auto& e : events_) {
+        Json j = Json::object();
+        j["t"] = std::round(e.time * 100) / 100; j["rule"] = e.rule; j["message"] = e.message;
+        j["penalty"] = e.penalty; j["critical"] = e.critical;
+        ev.push(j);
+    }
+    r["events"] = ev;
+    r["metrics"] = metrics();
+    return r;
+}
+
+}  // namespace ids

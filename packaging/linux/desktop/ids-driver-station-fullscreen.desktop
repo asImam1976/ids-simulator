@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=IDS Driver Station (full screen)
+Comment=Driver station in full screen
+Exec=ids_viewer --devices data/devices/station.json --fullscreen
+Icon=ids-simulator
+Terminal=false
+Categories=Education;Simulation;

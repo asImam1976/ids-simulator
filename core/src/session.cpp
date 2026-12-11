@@ -1,0 +1,691 @@
+#include "ids/session.h"
+#include <cstdio>
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <cstring>
+#include <filesystem>
+#include <sstream>
+#include "ids/station_net.h"
+
+namespace ids {
+
+static double steadyNow() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// Resolves a driver's lesson reference in a shared lesson: a plain id from <data>/lessons, or a path.
+static std::string driverLessonPath(const std::string& ref, const std::string& dataDir) {
+    if (ref.find('/') == std::string::npos && ref.find('\\') == std::string::npos) {
+        std::string id = ref;
+        if (id.size() > 5 && id.substr(id.size() - 5) == ".json") id = id.substr(0, id.size() - 5);
+        return dataDir + "/lessons/" + id + ".json";
+    }
+    if (!ref.empty() && (ref[0] == '/' || (ref.size() > 1 && ref[1] == ':'))) return ref;
+    return dataDir + "/" + ref;
+}
+
+bool Session::load(const std::string& path, const std::string& dir, std::string* error) {
+    try {
+        Json j = Json::loadFile(path);
+        std::vector<std::unique_ptr<DriverSlot>> extra;
+        std::vector<std::string> labels;
+        Lesson first;
+        bool isShared = j.has("drivers") && j["drivers"].size() > 0;
+        if (isShared) {
+            const auto& drivers = j["drivers"].items();
+            if (drivers.size() > 16) throw std::runtime_error("a shared session supports at most 16 drivers");
+            for (std::size_t i = 0; i < drivers.size(); ++i) {
+                const Json& d = drivers[i];
+                std::string ref = d.get("lesson", "");
+                if (ref.empty()) throw std::runtime_error("shared lesson: driver " + std::to_string(i + 1) + " has no lesson");
+                Lesson L = Lesson::loadFile(driverLessonPath(ref, dir), dir);
+                if (d.has("vehicle")) L.vehiclePath = dir + "/" + d.get("vehicle", "");
+                if (i > 0 && L.mapPath != first.mapPath)
+                    throw std::runtime_error("shared lesson: every driver's lesson must use the same map (" + L.id + " uses " + L.mapPath + ")");
+                labels.push_back(d.get("label", ("Station " + std::to_string(i + 1)).c_str()));
+                if (i == 0) first = std::move(L);
+                else { auto ds = std::make_unique<DriverSlot>(); ds->lesson = std::move(L); extra.push_back(std::move(ds)); }
+            }
+        } else {
+            first = Lesson::loadFile(path, dir);
+            labels.push_back("Station 1");
+        }
+        // keep trainee tags of slots that still exist
+        for (std::size_t i = 0; i < extra.size() && i < extra_.size(); ++i) { extra[i]->traineeId = extra_[i]->traineeId; extra[i]->traineeName = extra_[i]->traineeName; }
+        lessonPath = path; dataDir = dir;
+        lesson = std::move(first);
+        extra_ = std::move(extra);
+        slotLabels_ = labels;
+        shared = isShared;
+        sharedId = isShared ? j.get("id", "shared") : std::string();
+        sharedTitle = isShared ? j["title"].str(sharedId) : std::string();
+        trafficCfg_ = TrafficConfig::fromJson(j["traffic"]);
+        interactionRules_ = InteractionRules::fromJson(j["interaction"]);
+        reset();
+        return true;
+    } catch (const std::exception& e) {
+        if (error) *error = e.what();
+        return false;
+    }
+}
+
+std::string Session::slotLabel(int slot) const {
+    return slot >= 0 && slot < static_cast<int>(slotLabels_.size()) ? slotLabels_[static_cast<std::size_t>(slot)] : "Station " + std::to_string(slot + 1);
+}
+
+void Session::reset() {
+    const int N = slots();
+    world = World{};
+    world.terrain.load(lesson.map);
+    if (lesson.wet) world.terrain.setGlobalWet(true);
+    std::vector<VehicleProfile> profs;
+    for (int i = 0; i < N; ++i) {
+        const Lesson& L = lessonOf(i);
+        profs.push_back(VehicleProfile::loadFile(L.vehiclePath));
+        world.addVehicle(profs.back(), L.startX, L.startY, deg2rad(L.startHeadingDeg));
+    }
+    bool anyPayload = false;
+    for (int i = 0; i < N; ++i) if (lessonOf(i).payloadKg > 0) { world.vehicles[static_cast<std::size_t>(i)]->setPayload(lessonOf(i).payloadKg); anyPayload = true; }
+    if (anyPayload) {
+        // let the suspension settle under the load before the clock starts
+        DriverInputs hold; hold.brake = 1; hold.handbrake = 1;
+        std::vector<DriverInputs> holds(static_cast<std::size_t>(N), hold);
+        for (int i = 0; i < 100; ++i) world.tick(holds);
+        world.resetClock();
+    }
+    for (int i = 0; i < N; ++i) {
+        if (!lessonOf(i).engineRunning) continue;
+        Vehicle& v = *world.vehicles[static_cast<std::size_t>(i)];
+        const VehicleProfile& prof = profs[static_cast<std::size_t>(i)];
+        auto& st = v.powertrain().state();
+        st.running = true; st.ignition = true; st.engineOmega = prof.engine.idleRpm * 2 * kPi / 60; st.engineRpm = prof.engine.idleRpm;
+        if (prof.gearbox.type == TransmissionType::Automatic) st.autoMode = 'P';
+    }
+    for (int i = 0; i < N; ++i) for (auto& s : lessonOf(i).scripted) s.fired = false;
+    for (int i = 0; i < N; ++i) { assessorOf(i).setVehicle(i); assessorOf(i).begin(lessonOf(i), world); }
+    // AI traffic is placed after the trainee vehicles so it starts clear of them
+    if (trafficCfg_.enabled) traffic.init(trafficCfg_, world); else traffic.clear();
+    interact_.assign(static_cast<std::size_t>(N), InteractionAssessor{});
+    for (int i = 0; i < N; ++i) interact_[static_cast<std::size_t>(i)].begin(interactionRules_, i);
+    paused = false; emergencyStop = false; inputFault = false;
+    for (auto& e : extra_) e->inputFault = false;
+    log.clear(); recCommands_.clear(); seq_ = 0;
+    recInputs_.assign(static_cast<std::size_t>(N), {});
+    lastRecorded_.assign(static_cast<std::size_t>(N), std::string());
+    lastIn_.assign(static_cast<std::size_t>(N), DriverInputs{});
+    recordingCache_.assign(static_cast<std::size_t>(N), std::string());
+    stations_.resize(static_cast<std::size_t>(N));
+    ++generation_;
+    if (shared) {
+        logLine(0, "shared session '" + sharedId + "' loaded with " + std::to_string(N) + " driver" + (N > 1 ? "s" : ""));
+        for (int i = 0; i < N; ++i)
+            logLine(0, "[" + slotLabel(i) + "] lesson '" + lessonOf(i).id + "' with vehicle '" + profs[static_cast<std::size_t>(i)].id + "'");
+    } else {
+        logLine(0, "lesson '" + lesson.id + "' loaded with vehicle '" + profs[0].id + "' (" + profs[0].validationStatus.substr(0, 40) + ")");
+    }
+    if (traffic.enabled())
+        logLine(0, "traffic: " + std::to_string(traffic.vehicles().size()) + " vehicles, " + std::to_string(traffic.pedestrians().size()) + " pedestrians (seed " + std::to_string(trafficCfg_.seed) + ")");
+}
+
+bool Session::finished() const {
+    for (int i = 0; i < slots(); ++i) if (!assessorOf(i).finished()) return false;
+    return true;
+}
+
+void Session::logLine(double t, const std::string& s) {
+    char b[32]; std::snprintf(b, sizeof b, "[%8.2f] ", t);
+    log.push_back(b + s);
+}
+
+void Session::applyScripted() {
+    double t = world.time();
+    for (int i = 0; i < slots(); ++i) {
+        Vec3 p = world.vehicles[static_cast<std::size_t>(i)]->position();
+        for (auto& s : lessonOf(i).scripted) {
+            if (s.fired) continue;
+            bool go = (s.atTime >= 0 && t >= s.atTime) || (s.hasArea && s.area.contains(p.x, p.y));
+            if (go) {
+                s.fired = true;
+                logLine(t, (shared ? "[" + slotLabel(i) + "] " : std::string()) + "scripted event '" + s.id + "': " + s.command);
+                // Scripted commands are deterministic functions of state, so they are not recorded.
+                command(std::string(i > 0 ? "@" + std::to_string(i) + " " : "") + "__scripted " + s.command);
+            }
+        }
+    }
+}
+
+void Session::tick(const DriverInputs& rawIn) {
+    std::vector<DriverInputs> in = lastIn_;
+    if (in.empty()) in.resize(1);
+    in[0] = rawIn;
+    tickAll(in);
+}
+
+void Session::tickAll(const std::vector<DriverInputs>& rawIn) {
+    if (paused || finished()) return;
+    // Apply instructor commands queued from the network at a tick boundary (deterministic).
+    for (auto& c : pending_) command(c);
+    pending_.clear();
+
+    const int N = slots();
+    std::vector<DriverInputs> in(static_cast<std::size_t>(N));
+    for (int i = 0; i < N; ++i) {
+        auto ui = static_cast<std::size_t>(i);
+        DriverInputs d = ui < rawIn.size() ? rawIn[ui] : lastIn_[ui];
+        if (N > 1 && assessorOf(i).finished()) {
+            // a trainee who has finished stays parked while the others carry on
+            d.throttle = 0; d.brake = 1; d.handbrake = 1; d.clutch = 1;
+        }
+        if (inputFaultOf(i)) { d.throttle = 0; d.brake = std::max(d.brake, 0.5); d.clutch = 1; }
+        // Record only changed inputs.
+        Json ij = d.toJson();
+        std::string dump = ij.dump();
+        if (dump != lastRecorded_[ui]) { recInputs_[ui].push_back({world.tickCount(), ij}); lastRecorded_[ui] = dump; }
+        lastIn_[ui] = d;
+        in[ui] = d;
+    }
+
+    applyScripted();
+    traffic.update(world);
+    world.tick(in);
+    auto ev = world.drainEvents();
+    for (auto& e : ev) {
+        char b[200]; std::snprintf(b, sizeof b, "%s%s: %s (%.2f)", shared ? ("[" + slotLabel(e.vehicle) + "] ").c_str() : "", e.type.c_str(), e.detail.c_str(), e.value);
+        logLine(e.time, b);
+    }
+    std::vector<TrafficNotice> notices = traffic.drainNotices();
+    bool interactions = traffic.enabled() || N > 1;
+    for (int i = 0; i < N; ++i) {
+        Assessor& a = assessorOf(i);
+        bool wasFinished = a.finished();
+        std::size_t before = a.events().size();
+        a.update(world, ev);
+        if (interactions) interact_[static_cast<std::size_t>(i)].update(world, traffic, notices, a);
+        for (std::size_t k = before; k < a.events().size(); ++k) {
+            const auto& e = a.events()[k];
+            char b[260]; std::snprintf(b, sizeof b, "%sSCORE %s: %s (-%.1f%s)", shared ? ("[" + slotLabel(i) + "] ").c_str() : "", e.rule.c_str(), e.message.c_str(), e.penalty, e.critical ? ", CRITICAL" : "");
+            logLine(e.time, b);
+        }
+        if (shared && !wasFinished && a.finished()) logLine(world.time(), "[" + slotLabel(i) + "] lesson finished: " + a.finishReason());
+    }
+    if (finished()) logLine(world.time(), shared ? "shared session finished" : "lesson finished: " + assessor.finishReason());
+}
+
+void Session::setInputFault(int slot, bool lost) {
+    if (slot < 0 || slot >= slots()) return;
+    bool& f = slot == 0 ? inputFault : extra_[static_cast<std::size_t>(slot - 1)]->inputFault;
+    if (lost != f) logLine(world.time(), (shared ? "[" + slotLabel(slot) + "] " : std::string()) + (lost ? "input device lost: controlled stop engaged" : "input device restored"));
+    f = lost;
+}
+
+Json Session::command(const std::string& rawCmd) {
+    // "@N <command>" addresses driver slot N of a shared session
+    if (!rawCmd.empty() && rawCmd[0] == '@') {
+        std::size_t sp = rawCmd.find(' ');
+        int slot = std::atoi(rawCmd.substr(1, sp == std::string::npos ? std::string::npos : sp - 1).c_str());
+        std::string rest = sp == std::string::npos ? std::string() : rawCmd.substr(sp + 1);
+        if (slot < 0 || slot >= slots()) { Json r = Json::object(); r["ok"] = false; r["error"] = "no such driver slot"; return r; }
+        return commandForSlot(rest, slot);
+    }
+    return commandForSlot(rawCmd, 0);
+}
+
+Json Session::commandForSlot(const std::string& rawCmd, int slot) {
+    std::string cmdLine = rawCmd;
+    bool scripted = false;
+    if (cmdLine.rfind("__scripted ", 0) == 0) { scripted = true; cmdLine = cmdLine.substr(11); }
+    std::istringstream is(cmdLine);
+    std::string c; is >> c;
+    Json r = Json::object(); r["ok"] = true; r["command"] = cmdLine;
+    Vehicle& v = *world.vehicles[static_cast<std::size_t>(slot)];
+    Assessor& as = assessorOf(slot);
+    double t = world.time();
+    bool affectsSim = true;
+    if (c == "pause") { paused = true; affectsSim = false; }
+    else if (c == "resume") { paused = false; emergencyStop = false; affectsSim = false; }
+    else if (c == "estop") { paused = true; emergencyStop = true; affectsSim = false; }
+    else if (c == "status") { affectsSim = false; }
+    else if (c == "reset") { reset(); r["reset"] = true; return r; }
+    else if (c == "fault") {
+        std::string f; is >> f;
+        if (f == "brake_fade") { double k = 0.4; is >> k; v.faults().brakeFade = clamp(k, 0.0, 1.0); }
+        else if (f == "engine_stall") v.faults().engineStall = true;
+        else if (f == "puncture") { int i = 0; is >> i; v.puncture(i); }
+        else if (f == "assist_loss") v.faults().steeringAssistLoss = true;
+        else if (f == "abs_failure") v.faults().absFailure = true;
+        else if (f == "oil_warning") v.faults().oilPressureWarning = true;
+        else if (f == "overheat") v.faults().overheatWarning = true;
+        else { r["ok"] = false; r["error"] = "unknown fault " + f; }
+    }
+    else if (c == "clear_faults") v.repair();
+    else if (c == "wet") { std::string on; is >> on; world.terrain.setGlobalWet(on != "off"); }
+    else if (c == "payload") { double kg = 0; is >> kg; v.setPayload(kg); }
+    else if (c == "penalty") {
+        double pts = 0; is >> pts; std::string reason; std::getline(is, reason);
+        as.instructorPenalty(t, pts, reason.empty() ? "instructor penalty" : reason.substr(1), false);
+    }
+    else if (c == "critical") { std::string reason; std::getline(is, reason); as.instructorPenalty(t, 0, reason.empty() ? "instructor critical" : reason.substr(1), true); }
+    else if (c == "note") { affectsSim = false; }
+    else if (c == "info" || c == "log" || c == "lessons" || c == "trainee" || c == "load" || c == "fetch_recording" || c == "traffic") {
+        Json sr = stationCommand(cmdLine, c, is, slot);
+        if (c == "trainee" && sr["ok"].boolean()) logLine(t, (shared ? "[" + slotLabel(slot) + "] " : std::string()) + "instructor " + cmdLine);
+        return sr;
+    }
+    else { r["ok"] = false; r["error"] = "unknown command"; affectsSim = false; }
+
+    if (r["ok"].boolean() && c != "status") {
+        bool global = c == "pause" || c == "resume" || c == "estop" || c == "wet";
+        std::string tag = shared && !global ? "[" + slotLabel(slot) + "] " : std::string();
+        logLine(t, tag + (scripted ? "event " : "instructor ") + cmdLine);
+        std::string rec = slot > 0 ? "@" + std::to_string(slot) + " " + cmdLine : cmdLine;
+        if (!scripted && affectsSim) recCommands_.push_back({world.tickCount(), rec});
+        if (!scripted && c == "note") recCommands_.push_back({world.tickCount(), rec});
+    }
+    const auto& tel = v.telemetry();
+    r["time"] = std::round(t * 100) / 100; r["paused"] = paused; r["speed_kph"] = std::round(tel.speedKph * 10) / 10; r["score"] = as.score();
+    r["finished"] = shared ? as.finished() : finished(); r["lesson"] = lessonOf(slot).id;
+    return r;
+}
+
+// Instructor-station commands: queries and session management that never change the running
+// simulation (load starts a new session and recording, exactly like reset).
+Json Session::stationCommand(const std::string& cmdLine, const std::string& c, std::istringstream& is, int slot) {
+    Json r = Json::object(); r["ok"] = true; r["command"] = cmdLine;
+    const Vehicle& v = *world.vehicles[static_cast<std::size_t>(slot)];
+    const Lesson& L = lessonOf(slot);
+    const Assessor& as = assessorOf(slot);
+    if (c == "info") {
+        r["engine"] = kVersion;
+        r["generation"] = static_cast<double>(generation_);
+        r["lesson"] = L.id; r["title"] = L.title; r["level"] = L.level;
+        r["lesson_file"] = shared ? driverLessonPath(L.id, dataDir) : lessonPath;
+        r["pass_mark"] = L.passMark; r["time_limit_s"] = L.timeLimit;
+        r["vehicle"] = v.profile().id; r["vehicle_name"] = v.profile().name;
+        r["validation_status"] = v.profile().validationStatus;
+        r["map"] = world.terrain.name();
+        r["trainee_id"] = traineeIdOf(slot); r["trainee_name"] = traineeNameOf(slot);
+        r["time"] = world.time(); r["paused"] = paused; r["estop"] = emergencyStop; r["input_fault"] = inputFaultOf(slot);
+        r["finished"] = as.finished(); r["finish_reason"] = as.finishReason();
+        r["score"] = as.score(); r["passed"] = as.passed();
+        r["wet"] = world.terrain.globalWet(); r["payload_kg"] = v.payload();
+        Json f = Json::object();
+        f["brake_fade"] = v.faults().brakeFade; f["assist_loss"] = v.faults().steeringAssistLoss;
+        f["abs_failure"] = v.faults().absFailure; f["oil_warning"] = v.faults().oilPressureWarning;
+        f["overheat"] = v.faults().overheatWarning;
+        Json pw = Json::array();
+        for (std::size_t i = 0; i < v.wheels().size(); ++i) if (v.wheels()[i].punctured) pw.push(static_cast<int>(i));
+        f["punctured"] = pw;
+        r["faults"] = f;
+        r["log_size"] = static_cast<double>(log.size());
+        // shared session and traffic
+        r["shared"] = shared;
+        r["slot"] = slot; r["slots"] = slots(); r["slot_label"] = slotLabel(slot);
+        if (shared) { r["shared_id"] = sharedId; r["shared_title"] = sharedTitle; }
+        r["station_connected"] = slot < static_cast<int>(stations_.size()) && stations_[static_cast<std::size_t>(slot)].port != 0;
+        if (traffic.enabled()) {
+            int cars = 0, peds = 0;
+            for (auto& tv : traffic.vehicles()) cars += tv.active;
+            for (auto& p : traffic.pedestrians()) peds += p.active;
+            r["traffic_vehicles"] = cars; r["pedestrians"] = peds;
+        }
+    } else if (c == "log") {
+        // log <since> : event-log lines from index <since> (at most 60 per reply)
+        long long since = 0; is >> since;
+        if (since < 0 || since > static_cast<long long>(log.size())) since = 0;
+        std::size_t end = std::min(log.size(), static_cast<std::size_t>(since) + 60);
+        Json lines = Json::array();
+        for (std::size_t i = static_cast<std::size_t>(since); i < end; ++i) lines.push(log[i]);
+        r["from"] = static_cast<double>(since); r["next"] = static_cast<double>(end);
+        r["size"] = static_cast<double>(log.size()); r["generation"] = static_cast<double>(generation_);
+        r["lines"] = lines;
+    } else if (c == "lessons") {
+        Json list = Json::array();
+        std::vector<std::string> files;
+        std::error_code ec;
+        for (auto& e : std::filesystem::directory_iterator(dataDir + "/lessons", ec))
+            if (e.path().extension() == ".json") files.push_back(e.path().string());
+        std::sort(files.begin(), files.end());
+        for (auto& f : files) {
+            try {
+                Json lj = Json::loadFile(f);
+                Json e = Json::object();
+                e["id"] = lj.get("id", std::filesystem::path(f).stem().string().c_str());
+                e["title"] = lj.get("title", ""); e["level"] = lj.get("level", "");
+                if (lj.has("drivers")) { e["vehicle"] = "shared: " + std::to_string(lj["drivers"].size()) + " drivers"; e["drivers"] = static_cast<double>(lj["drivers"].size()); }
+                else e["vehicle"] = lj.get("vehicle", "");
+                list.push(e);
+            } catch (const std::exception&) {}
+        }
+        r["lessons"] = list;
+    } else if (c == "trainee") {
+        // trainee <id> [name...]   (id "-" clears)
+        std::string id, name; is >> id; std::getline(is, name);
+        if (!name.empty() && name[0] == ' ') name = name.substr(1);
+        if (id == "-") { id.clear(); name.clear(); }
+        if (slot == 0) { traineeId = id; traineeName = name; }
+        else { extra_[static_cast<std::size_t>(slot - 1)]->traineeId = id; extra_[static_cast<std::size_t>(slot - 1)]->traineeName = name; }
+        r["trainee_id"] = id; r["trainee_name"] = name;
+    } else if (c == "load") {
+        // load <lesson id> : only ids from <data>/lessons, never arbitrary paths
+        std::string id; is >> id;
+        bool valid = !id.empty() && std::all_of(id.begin(), id.end(), [](char ch) { return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_' || ch == '-'; });
+        std::string path = dataDir + "/lessons/" + id + ".json";
+        if (!valid) { r["ok"] = false; r["error"] = "invalid lesson id"; }
+        else if (!std::filesystem::exists(path)) { r["ok"] = false; r["error"] = "no such lesson: " + id; }
+        else {
+            // Validate the lesson and its vehicles before touching the running session.
+            try {
+                Session probe;
+                std::string err;
+                if (!probe.load(path, dataDir, &err)) throw std::runtime_error(err);
+            } catch (const std::exception& e) { r["ok"] = false; r["error"] = e.what(); }
+            std::string err;
+            if (r["ok"].boolean() && !load(path, dataDir, &err)) { r["ok"] = false; r["error"] = err; }
+            if (r["ok"].boolean()) { r["lesson"] = lessonOf(std::min(slot, slots() - 1)).id; r["generation"] = static_cast<double>(generation_); r["slots"] = slots(); }
+        }
+    } else if (c == "fetch_recording") {
+        // fetch_recording <offset> : the recording JSON in chunks (offset 0 takes a fresh snapshot)
+        long long off = 0; is >> off;
+        std::string& cache = recordingCache_[static_cast<std::size_t>(slot)];
+        if (off <= 0 || cache.empty()) { cache = recording(slot).dump(); off = std::max(0LL, off); }
+        constexpr std::size_t kChunk = 8000;
+        std::size_t o = std::min(static_cast<std::size_t>(off), cache.size());
+        r["offset"] = static_cast<double>(o); r["total"] = static_cast<double>(cache.size());
+        r["data"] = cache.substr(o, kChunk);
+    } else if (c == "traffic") {
+        // traffic : AI vehicles, pedestrians and trainee vehicles for the instructor's map
+        Json cars = Json::array(), peds = Json::array(), tr = Json::array();
+        auto r1 = [](double x) { return std::round(x * 10) / 10; };
+        for (auto& tv : traffic.vehicles()) {
+            if (!tv.active) continue;
+            Json e = Json::array();
+            e.push(tv.id); e.push(tv.kind); e.push(r1(tv.pos.x)); e.push(r1(tv.pos.y)); e.push(std::round(tv.yaw * 100) / 100);
+            e.push(r1(tv.speed * 3.6)); e.push(tv.crashed ? 1 : 0);
+            cars.push(e);
+        }
+        for (auto& p : traffic.pedestrians()) {
+            if (!p.active) continue;
+            Json e = Json::array();
+            e.push(p.id); e.push(static_cast<int>(p.state)); e.push(r1(p.pos.x)); e.push(r1(p.pos.y));
+            peds.push(e);
+        }
+        for (int i = 0; i < slots(); ++i) {
+            const Vehicle& tv = *world.vehicles[static_cast<std::size_t>(i)];
+            Json e = Json::array();
+            e.push(i); e.push(r1(tv.position().x)); e.push(r1(tv.position().y)); e.push(std::round(tv.telemetry().yaw * 100) / 100);
+            e.push(r1(tv.profile().length)); e.push(r1(tv.profile().width)); e.push(slotLabel(i)); e.push(traineeIdOf(i));
+            tr.push(e);
+        }
+        r["vehicles"] = cars; r["pedestrians"] = peds; r["trainees"] = tr; r["slot"] = slot;
+        r["time"] = world.time();
+    }
+    return r;
+}
+
+bool Session::enableTelemetry(const std::string& host, int port) {
+    telHost_ = host; telPort_ = port;
+    return telemetrySock_.open();
+}
+
+bool Session::enableInstructorPort(int port) {
+    instructorPort_ = port;
+    slotSocks_.clear();
+    bool ok = instructorSock_.bind(port);
+    for (int i = 1; i < slots(); ++i) slotSocket(i);
+    return ok;
+}
+
+UdpSocket& Session::slotSocket(int slot) {
+    if (slot == 0) return instructorSock_;
+    while (static_cast<int>(slotSocks_.size()) < slot) {
+        auto s = std::make_unique<UdpSocket>();
+        int p = instructorPort_ + static_cast<int>(slotSocks_.size()) + 1;
+        if (instructorPort_ > 0 && !s->bind(p)) std::fprintf(stderr, "warning: cannot bind port %d for driver slot %zu\n", p, slotSocks_.size() + 1);
+        slotSocks_.push_back(std::move(s));
+    }
+    return *slotSocks_[static_cast<std::size_t>(slot - 1)];
+}
+
+TelemetryPacketV1 Session::buildPacket(int slot) const {
+    TelemetryPacketV1 p{};
+    std::memcpy(p.magic, "IDS1", 4);
+    p.sequence = seq_;
+    p.status = (paused ? 1u : 0u) | (emergencyStop ? 2u : 0u) | (assessorOf(slot).finished() ? 4u : 0u) | (inputFaultOf(slot) ? 8u : 0u);
+    const Vehicle& v = *world.vehicles[static_cast<std::size_t>(slot)];
+    const auto& t = v.telemetry();
+    const auto& ps = v.powertrain().state();
+    static const DriverInputs none;
+    const DriverInputs& li = static_cast<std::size_t>(slot) < lastIn_.size() ? lastIn_[static_cast<std::size_t>(slot)] : none;
+    p.time = static_cast<float>(world.time());
+    p.position[0] = float(t.position.x); p.position[1] = float(t.position.y); p.position[2] = float(t.position.z);
+    p.velocity[0] = float(t.velocity.x); p.velocity[1] = float(t.velocity.y); p.velocity[2] = float(t.velocity.z);
+    p.yaw = float(t.yaw); p.pitch = float(t.pitch); p.roll = float(t.roll);
+    // When paused or stopped, motion platforms receive neutral cues (wash-out to rest).
+    bool neutral = paused || emergencyStop;
+    p.accelBody[0] = neutral ? 0.f : float(t.accelBody.x); p.accelBody[1] = neutral ? 0.f : float(t.accelBody.y);
+    p.accelBody[2] = neutral ? float(kGravity) : float(t.accelBody.z);
+    p.angVelBody[0] = neutral ? 0.f : float(t.angVelBody.x); p.angVelBody[1] = neutral ? 0.f : float(t.angVelBody.y); p.angVelBody[2] = neutral ? 0.f : float(t.angVelBody.z);
+    p.speed = float(t.speed); p.engineRpm = float(ps.engineRpm); p.gear = ps.gear;
+    p.steeringWheelDeg = float(t.steeringWheelDeg);
+    p.throttle = float(li.throttle); p.brake = float(li.brake); p.clutch = float(li.clutch);
+    p.ffbTorqueNm = neutral ? 0.f : float(t.ffbTorqueNm);
+    for (std::size_t i = 0; i < 4 && i < v.wheels().size(); ++i) {
+        p.wheelSlipRatio[i] = float(v.wheels()[i].ts.kappa);
+        p.wheelSlipAngle[i] = float(v.wheels()[i].ts.alpha);
+        p.suspensionCompression[i] = float(v.wheels()[i].compression);
+    }
+    p.score = float(assessorOf(slot).score());
+    return p;
+}
+
+bool Session::stationInput(int slot, DriverInputs& out) const {
+    if (slot < 0 || slot >= static_cast<int>(stations_.size())) return false;
+    const StationClient& sc = stations_[static_cast<std::size_t>(slot)];
+    if (sc.port == 0 || !sc.hasInput) return false;
+    out = sc.in;
+    return true;
+}
+
+int Session::stationCount() const {
+    int n = 0;
+    for (auto& s : stations_) n += s.port != 0;
+    return n;
+}
+
+void Session::handleDatagram(int slot, const char* buf, int n, const std::string& host, int port) {
+    UdpSocket& sock = slotSocket(slot);
+    double now = steadyNow();
+    if (n >= static_cast<int>(sizeof(StationInputPacket)) && std::memcmp(buf, "IDSI", 4) == 0) {
+        // driver station inputs for this slot (renews the join)
+        StationInputPacket p; std::memcpy(&p, buf, sizeof p);
+        StationClient& sc = stations_[static_cast<std::size_t>(slot)];
+        if (sc.port == 0 || sc.host != host || sc.port != port) {
+            if (sc.port != 0 && now - sc.lastSeen < 2.0) return;   // slot taken by another live station
+            sc = StationClient{}; sc.host = host; sc.port = port;
+            logLine(world.time(), "[" + slotLabel(slot) + "] driver station connected from " + host);
+        }
+        if (p.sequence < sc.seq && sc.seq - p.sequence < 1000) return;   // late duplicate
+        sc.seq = p.sequence; sc.lastSeen = now;
+        sc.in = decodeInputs(p); sc.hasInput = true;
+        if (inputFaultOf(slot)) setInputFault(slot, false);
+        return;
+    }
+    std::string cmd(buf, static_cast<std::size_t>(n));
+    while (!cmd.empty() && (cmd.back() == '\n' || cmd.back() == '\r' || cmd.back() == '\0')) cmd.pop_back();
+    std::string head = cmd.substr(0, cmd.find(' '));
+    Json reply;
+    std::string target = slot > 0 ? "@" + std::to_string(slot) + " " + cmd : cmd;
+    // Clock control and status act immediately; anything that changes the simulation is applied
+    // at the next tick boundary so that it can be replayed exactly.
+    if (head == "join") {
+        StationClient& sc = stations_[static_cast<std::size_t>(slot)];
+        if (sc.port != 0 && (sc.host != host || sc.port != port) && now - sc.lastSeen < 2.0) {
+            reply = Json::object(); reply["ok"] = false; reply["error"] = "slot " + std::to_string(slot) + " is in use by " + sc.host;
+        } else {
+            if (sc.host != host || sc.port != port) { sc = StationClient{}; logLine(world.time(), "[" + slotLabel(slot) + "] driver station joined from " + host); }
+            sc.host = host; sc.port = port; sc.lastSeen = now;
+            reply = commandForSlot("info", slot);
+            reply["command"] = "join";
+            reply["lesson_id"] = shared ? sharedId : lesson.id;   // what the station loads to draw the world
+        }
+    } else if (head == "leave") {
+        StationClient& sc = stations_[static_cast<std::size_t>(slot)];
+        if (sc.host == host && sc.port == port) { sc = StationClient{}; logLine(world.time(), "[" + slotLabel(slot) + "] driver station left"); }
+        reply = Json::object(); reply["ok"] = true; reply["command"] = cmd;
+    } else if (head == "subscribe" || head == "unsubscribe") {
+        // subscribe <port>: also stream telemetry to the sender's host on <port> for 10 s (renewable).
+        // Separate from --telemetry, so an instructor screen never takes over the motion platform feed.
+        std::istringstream is(cmd); std::string h; int p = 0; is >> h >> p;
+        subscribers_.erase(std::remove_if(subscribers_.begin(), subscribers_.end(),
+            [&](const Subscriber& s) { return (s.host == host && s.port == p && s.slot == slot) || s.expires < now; }), subscribers_.end());
+        reply = Json::object(); reply["ok"] = p > 0 && p < 65536; reply["command"] = cmd;
+        if (head == "subscribe" && p > 0 && p < 65536 && subscribers_.size() < 8u * static_cast<std::size_t>(slots())) subscribers_.push_back({host, p, now + 10.0, slot});
+    }
+    else if (head == "pause" || head == "resume" || head == "estop" || head == "status" || head == "reset" || head == "note" ||
+        head == "info" || head == "log" || head == "lessons" || head == "trainee" || head == "load" || head == "fetch_recording" ||
+        head == "report" || head == "traffic" || paused) reply = command(target);
+    else { pending_.push_back(target); reply = Json::object(); reply["ok"] = true; reply["queued"] = cmd; }
+    if (head == "report") {
+        int sl = std::min(slot, slots() - 1);
+        reply = assessorOf(sl).report(); reply["trainee_id"] = traineeIdOf(sl); reply["trainee_name"] = traineeNameOf(sl);
+    }
+    std::string out = reply.dump();
+    sock.sendTo(host, port, out.data(), out.size());
+}
+
+void Session::sendStationSnapshots() {
+    double now = steadyNow();
+    for (int i = 0; i < static_cast<int>(stations_.size()); ++i) {
+        StationClient& sc = stations_[static_cast<std::size_t>(i)];
+        if (sc.port == 0) continue;
+        if (now - sc.lastSeen > 0.5 && sc.hasInput && i < slots() && !inputFaultOf(i)) setInputFault(i, true);   // station went silent: controlled stop
+        if (now - sc.lastSeen > 10.0) { logLine(world.time(), "[" + slotLabel(i) + "] driver station timed out"); sc = StationClient{}; continue; }
+        if (i >= slots()) continue;
+        UdpSocket& sock = slotSocket(i);
+        std::string w = encodeWorldSnapshot(*this, i, seq_);
+        sock.sendTo(sc.host, sc.port, w.data(), w.size());
+        for (int k = 0; k < slots(); ++k) {
+            std::string b = encodeVehicleState(*this, k, seq_);
+            sock.sendTo(sc.host, sc.port, b.data(), b.size());
+        }
+    }
+}
+
+void Session::pollNetwork() {
+    if (instructorSock_.valid()) {
+        if (static_cast<int>(stations_.size()) < slots()) stations_.resize(static_cast<std::size_t>(slots()));
+        static thread_local char buf[2048];
+        for (int slot = 0; slot < slots(); ++slot) {
+            UdpSocket& sock = slotSocket(slot);
+            if (!sock.valid()) continue;
+            std::string host; int port = 0;
+            for (int n; (n = sock.receive(buf, sizeof buf - 1, &host, &port)) > 0;) {
+                buf[n] = 0;
+                handleDatagram(slot, buf, n, host, port);
+                if (slot >= slots()) break;   // a load changed the number of slots
+            }
+        }
+        sendStationSnapshots();
+    }
+    bool toMotion = telemetrySock_.valid() && telPort_ > 0;
+    if (toMotion || !subscribers_.empty()) {
+        if (toMotion) { TelemetryPacketV1 p = buildPacket(0); telemetrySock_.sendTo(telHost_, telPort_, &p, sizeof p); }
+        if (!subscribers_.empty()) {
+            double now = steadyNow();
+            subscribers_.erase(std::remove_if(subscribers_.begin(), subscribers_.end(), [&](const Subscriber& s) { return s.expires < now || s.slot >= slots(); }), subscribers_.end());
+            for (auto& sub : subscribers_) { TelemetryPacketV1 p = buildPacket(sub.slot); slotSocket(sub.slot).sendTo(sub.host, sub.port, &p, sizeof p); }
+        }
+        ++seq_;
+    } else if (stationCount() > 0) ++seq_;
+}
+
+std::uint64_t Session::stateHash() const {
+    if (world.vehicles.empty()) return 0;
+    if (world.vehicles.size() == 1 && !traffic.enabled()) return world.vehicles[0]->stateHash();
+    std::uint64_t h = 1469598103934665603ULL;
+    auto mix = [&](std::uint64_t u) { for (int i = 0; i < 8; ++i) { h ^= (u >> (i * 8)) & 0xFF; h *= 1099511628211ULL; } };
+    for (auto& v : world.vehicles) mix(v->stateHash());
+    if (traffic.enabled()) mix(traffic.stateHash());
+    return h;
+}
+
+Json Session::recording(int slot) const {
+    slot = std::max(0, std::min(slot, slots() - 1));
+    Json r = Json::object();
+    r["format"] = "ids-replay-1";
+    r["engine"] = kVersion;
+    r["lesson_file"] = lessonPath;
+    r["lesson"] = shared ? sharedId : lesson.id;
+    if (!traineeIdOf(slot).empty()) { r["trainee_id"] = traineeIdOf(slot); r["trainee_name"] = traineeNameOf(slot); }
+    r["ticks"] = static_cast<double>(world.tickCount());
+    auto inputsJson = [&](int s) {
+        Json inp = Json::array();
+        for (auto& [tk, j] : recInputs_[static_cast<std::size_t>(s)]) { Json e = Json::array(); e.push(static_cast<double>(tk)); e.push(j); inp.push(e); }
+        return inp;
+    };
+    r["inputs"] = inputsJson(slot);
+    if (shared || slots() > 1) {
+        // shared session: every driver's inputs are needed to re-simulate the world
+        r["slot"] = slot; r["slot_label"] = slotLabel(slot); r["slot_lesson"] = lessonOf(slot).id;
+        Json all = Json::array(), drivers = Json::array();
+        for (int i = 0; i < slots(); ++i) {
+            all.push(inputsJson(i));
+            Json d = Json::object();
+            d["slot"] = i; d["label"] = slotLabel(i); d["lesson"] = lessonOf(i).id;
+            d["trainee_id"] = traineeIdOf(i); d["trainee_name"] = traineeNameOf(i);
+            d["score"] = assessorOf(i).score(); d["passed"] = assessorOf(i).passed();
+            drivers.push(d);
+        }
+        r["driver_inputs"] = all; r["drivers"] = drivers;
+    }
+    Json cmds = Json::array();
+    for (auto& [tk, c] : recCommands_) { Json e = Json::array(); e.push(static_cast<double>(tk)); e.push(c); cmds.push(e); }
+    r["commands"] = cmds;
+    char h[32]; std::snprintf(h, sizeof h, "%016llx", static_cast<unsigned long long>(stateHash()));
+    r["final_state_hash"] = std::string(h);
+    r["report"] = assessorOf(slot).report();
+    if (shared) { r["report"]["shared_session"] = sharedId; r["report"]["slot"] = slot; }
+    return r;
+}
+
+void Session::ReplayFeed::begin(int slots) {
+    ci_ = 0;
+    ii_.assign(static_cast<std::size_t>(std::max(1, slots)), 0);
+    cur_.assign(static_cast<std::size_t>(std::max(1, slots)), DriverInputs{});
+}
+
+void Session::ReplayFeed::step(Session& s, const Json& rec) {
+    long long tk = s.world.tickCount();
+    const auto& cmds = rec["commands"].items();
+    while (ci_ < cmds.size() && static_cast<long long>(cmds[ci_][0].num()) == tk) { s.command(cmds[ci_][1].str()); ++ci_; }
+    bool multi = rec.has("driver_inputs");
+    for (std::size_t k = 0; k < cur_.size(); ++k) {
+        if (!multi && k > 0) break;
+        const auto& inputs = multi ? rec["driver_inputs"][k].items() : rec["inputs"].items();
+        while (ii_[k] < inputs.size() && static_cast<long long>(inputs[ii_[k]][0].num()) <= tk) { cur_[k] = DriverInputs::fromJson(inputs[ii_[k]][1]); ++ii_[k]; }
+    }
+    s.paused = false;
+    s.tickAll(cur_);
+}
+
+Json Session::replay(const Json& rec, const std::string& dataDir, std::uint64_t* hashOut) {
+    Session s;
+    std::string err;
+    if (!s.load(rec["lesson_file"].str(), dataDir, &err)) {
+        // Recordings made on another PC carry that PC's path: fall back to <data>/lessons/<id>.json.
+        std::string err2;
+        if (!s.load(dataDir + "/lessons/" + rec["lesson"].str() + ".json", dataDir, &err2)) throw std::runtime_error("replay: " + err);
+    }
+    long long ticks = static_cast<long long>(rec["ticks"].num());
+    ReplayFeed feed; feed.begin(s.slots());
+    while (s.world.tickCount() < ticks && !s.finished()) feed.step(s, rec);
+    if (hashOut) *hashOut = s.stateHash();
+    int slot = static_cast<int>(rec.get("slot", 0.0));
+    Json out = s.assessorOf(std::max(0, std::min(slot, s.slots() - 1))).report();
+    char h[32]; std::snprintf(h, sizeof h, "%016llx", static_cast<unsigned long long>(s.stateHash()));
+    out["final_state_hash"] = std::string(h);
+    return out;
+}
+
+}  // namespace ids

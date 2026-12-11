@@ -1,0 +1,27 @@
+{
+  "name": "Example mixed-brand station: wheelbase + independent USB pedals + independent H-shifter",
+  "comment": "Device GUIDs are the stable identities printed by 'ids_viewer --list-devices'. Replace the placeholder GUIDs below with the ones for the delivered hardware, then save a copy per station and record it in the compatibility register.",
+  "wheel_rotation_deg": 900,
+  "steering_invert": false,
+  "axes": {
+    "steering":  { "device": "wheel-guid",  "axis": 0, "raw_min": -32768, "raw_max": 32767, "deadzone_low": 0.0, "deadzone_high": 0.0 },
+    "throttle":  { "device": "pedal-guid",  "axis": 0, "raw_min": 0, "raw_max": 65535, "deadzone_low": 0.03, "deadzone_high": 0.02 },
+    "brake":     { "device": "pedal-guid",  "axis": 1, "raw_min": 0, "raw_max": 65535, "deadzone_low": 0.03, "deadzone_high": 0.02, "gamma": 1.4 },
+    "clutch":    { "device": "pedal-guid",  "axis": 2, "raw_min": 0, "raw_max": 65535, "deadzone_low": 0.05, "deadzone_high": 0.05 },
+    "handbrake": { "device": "shifter-guid", "axis": -1 }
+  },
+  "buttons": {
+    "gear1": { "device": "shifter-guid", "button": 0 },
+    "gear2": { "device": "shifter-guid", "button": 1 },
+    "gear3": { "device": "shifter-guid", "button": 2 },
+    "gear4": { "device": "shifter-guid", "button": 3 },
+    "gear5": { "device": "shifter-guid", "button": 4 },
+    "gear6": { "device": "shifter-guid", "button": 5 },
+    "gearR": { "device": "shifter-guid", "button": 6 },
+    "starter": { "device": "wheel-guid", "button": 0 },
+    "indicator_left": { "device": "wheel-guid", "button": 4 },
+    "indicator_right": { "device": "wheel-guid", "button": 5 },
+    "horn": { "device": "wheel-guid", "button": 1 }
+  },
+  "force_feedback": { "max_torque_nm": 8.0, "gain": 0.8, "invert": false }
+}

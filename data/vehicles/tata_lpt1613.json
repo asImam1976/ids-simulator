@@ -1,0 +1,182 @@
+{
+  "id": "tata_lpt1613_king_4x2",
+  "name": "TATA LPT 1613 King 4x2 (alternate reference)",
+  "category": "intermediate",
+  "validation_status": "ALTERNATE per IDS Reference Vehicle Data annex (Dec 2026) (engine, gearbox type, final drive, brakes with ABS, tyres from catalogue). Use only if fleet inspection confirms a 1613 variant. Dimensions and masses are estimates.",
+  "notes": "Tata 697 TCIC 5,675 cc diesel, GBS-600 6F+1R, 5.86:1 rear axle, full-air S-cam brakes with ABS, 10R20 16PR (rear duals).",
+  "dimensions": {
+    "length": 8.2,
+    "width": 2.43,
+    "height": 2.85,
+    "frame_height": 0.95
+  },
+  "body_sections": [
+    {
+      "x_from": -4.1,
+      "x_to": 2.35,
+      "top": 2.45
+    },
+    {
+      "x_from": 2.35,
+      "x_to": 4.1,
+      "top": 2.85
+    }
+  ],
+  "mass": {
+    "curb": 5900,
+    "cg_height": 1.05,
+    "cg_x": 1.2,
+    "payload_max": 9500,
+    "payload_region": [
+      -4.0,
+      2.2
+    ]
+  },
+  "aero": {
+    "cd": 0.7,
+    "frontal_area": 6.8
+  },
+  "tyre_default": {
+    "radius": 0.49,
+    "width": 0.26,
+    "vertical_stiffness": 850000,
+    "vertical_damping": 3000,
+    "mu": 0.85,
+    "nominal_load": 22000,
+    "peak_slip_ratio": 0.1,
+    "peak_slip_angle_deg": 6.0,
+    "relax_long": 0.3,
+    "relax_lat": 0.8,
+    "pneumatic_trail": 0.06
+  },
+  "axles": [
+    {
+      "x": 2.95,
+      "track": 1.95,
+      "steer": true,
+      "driven": false,
+      "ride_frequency_hz": 1.7,
+      "damping_ratio": 0.3,
+      "unsprung_mass": 280,
+      "brake_torque": 11000,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 12
+    },
+    {
+      "x": -1.25,
+      "track": 1.8,
+      "steer": false,
+      "driven": true,
+      "ride_frequency_hz": 1.8,
+      "damping_ratio": 0.3,
+      "unsprung_mass": 450,
+      "brake_torque": 15000,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 14,
+      "bump_travel": 0.12,
+      "tyre": {
+        "dual": true
+      }
+    }
+  ],
+  "steering": {
+    "lock_to_lock_deg": 1980,
+    "max_road_wheel_deg": 36,
+    "ackermann": 0.85,
+    "assist": 0.8,
+    "caster_trail": 0.04,
+    "rate_deg_per_sec": 600
+  },
+  "engine": {
+    "diesel": true,
+    "idle_rpm": 650,
+    "stall_rpm": 350,
+    "redline_rpm": 2400,
+    "limiter_rpm": 2600,
+    "inertia": 1.3,
+    "friction_torque": 38,
+    "engine_brake_torque": 130,
+    "torque_curve": [
+      [
+        0,
+        0
+      ],
+      [
+        500,
+        230
+      ],
+      [
+        900,
+        400
+      ],
+      [
+        1400,
+        490
+      ],
+      [
+        1800,
+        490
+      ],
+      [
+        2100,
+        450
+      ],
+      [
+        2400,
+        403.4
+      ],
+      [
+        2700,
+        150
+      ]
+    ]
+  },
+  "gearbox": {
+    "type": "manual",
+    "ratios": [
+      6.9,
+      4.2,
+      2.5,
+      1.5,
+      1.0,
+      0.78
+    ],
+    "reverse": -6.3,
+    "final_drive": 5.86,
+    "clutch_max_torque": 1100,
+    "ratios_status": "PROVISIONAL - verify gearbox ratios, final-drive ratio and tyre rolling circumference for the exact fleet variant before using speed-per-gear or top speed for assessment."
+  },
+  "brakes": {
+    "abs": true,
+    "air_brakes": true,
+    "lag_time": 0.35,
+    "handbrake_torque": 9000
+  },
+  "driver": {
+    "eye": [
+      3.35,
+      0.55,
+      2.35
+    ],
+    "mirrors": [
+      [
+        3.75,
+        1.4,
+        2.2
+      ],
+      [
+        3.75,
+        -1.4,
+        2.2
+      ]
+    ]
+  },
+  "reference": {
+    "kerb_to_kerb_m": 16.5,
+    "wall_to_wall_m": 0,
+    "turning_note": "Estimate only (no published figure). IDS convention: kerb_to_kerb_m = outer tyre path diameter; wall_to_wall_m = outer body clearance diameter.",
+    "turning_convention_status": "ESTIMATE only: no published figure."
+  }
+}

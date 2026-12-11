@@ -1,0 +1,187 @@
+{
+  "id": "tata_lpt1618_4x2",
+  "name": "TATA LPT 1618 4x2 cargo truck (provisional, 5,195 mm WB)",
+  "category": "intermediate",
+  "validation_status": "PROVISIONAL per IDS Reference Vehicle Data annex (Dec 2026): engine, gearbox type, brakes, tyres, width, length/wheelbase options and published turning diameter. Kerb mass, axle masses, ratios and body are ESTIMATES: confirm from identification plate, weigh the completed truck (front and rear axle), and confirm the turning-circle convention.",
+  "notes": "Cummins B180 5.9 L turbo diesel, GBS-600 6F+1R, full-air S-cam brakes, 11R22.5 16PR (rear duals). Profile is the 5,195 mm WB / 9,047 mm length variant: the only one with published turning data (20.86 m kerb-to-kerb, 22.55 m wall-to-wall).",
+  "dimensions": {
+    "length": 9.047,
+    "width": 2.44,
+    "height": 2.85,
+    "frame_height": 0.95
+  },
+  "body_sections": [
+    {
+      "x_from": -4.5235,
+      "x_to": 2.75,
+      "top": 2.45
+    },
+    {
+      "x_from": 2.75,
+      "x_to": 4.5235,
+      "top": 2.85
+    }
+  ],
+  "mass": {
+    "curb": 6300,
+    "cg_height": 1.05,
+    "cg_x": 0.95,
+    "payload_max": 9900,
+    "payload_region": [
+      -4.4,
+      2.6
+    ]
+  },
+  "aero": {
+    "cd": 0.7,
+    "frontal_area": 6.8
+  },
+  "tyre_default": {
+    "radius": 0.5,
+    "width": 0.28,
+    "vertical_stiffness": 850000,
+    "vertical_damping": 3000,
+    "mu": 0.85,
+    "nominal_load": 22000,
+    "peak_slip_ratio": 0.1,
+    "peak_slip_angle_deg": 6.0,
+    "relax_long": 0.3,
+    "relax_lat": 0.8,
+    "pneumatic_trail": 0.06
+  },
+  "axles": [
+    {
+      "x": 3.22,
+      "track": 1.95,
+      "steer": true,
+      "driven": false,
+      "ride_frequency_hz": 1.7,
+      "damping_ratio": 0.3,
+      "unsprung_mass": 280,
+      "brake_torque": 11000,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 12
+    },
+    {
+      "x": -1.975,
+      "track": 1.8,
+      "steer": false,
+      "driven": true,
+      "ride_frequency_hz": 1.8,
+      "damping_ratio": 0.3,
+      "unsprung_mass": 450,
+      "brake_torque": 15000,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 14,
+      "bump_travel": 0.12,
+      "tyre": {
+        "dual": true
+      }
+    }
+  ],
+  "steering": {
+    "lock_to_lock_deg": 1980,
+    "max_road_wheel_deg": 33.5,
+    "ackermann": 0.85,
+    "assist": 0.8,
+    "caster_trail": 0.04,
+    "rate_deg_per_sec": 600
+  },
+  "engine": {
+    "diesel": true,
+    "idle_rpm": 650,
+    "stall_rpm": 350,
+    "redline_rpm": 2500,
+    "limiter_rpm": 2700,
+    "inertia": 1.4,
+    "friction_torque": 40,
+    "engine_brake_torque": 150,
+    "torque_curve": [
+      [
+        0,
+        0
+      ],
+      [
+        500,
+        280
+      ],
+      [
+        800,
+        470
+      ],
+      [
+        1100,
+        600
+      ],
+      [
+        1500,
+        650
+      ],
+      [
+        1800,
+        640
+      ],
+      [
+        2200,
+        580
+      ],
+      [
+        2500,
+        504.2
+      ],
+      [
+        2800,
+        180
+      ]
+    ]
+  },
+  "gearbox": {
+    "type": "manual",
+    "ratios": [
+      6.9,
+      4.2,
+      2.5,
+      1.5,
+      1.0,
+      0.78
+    ],
+    "reverse": -6.3,
+    "final_drive": 5.57,
+    "clutch_max_torque": 1250,
+    "ratios_status": "PROVISIONAL - verify gearbox ratios, final-drive ratio and tyre rolling circumference for the exact fleet variant before using speed-per-gear or top speed for assessment."
+  },
+  "brakes": {
+    "abs": false,
+    "air_brakes": true,
+    "lag_time": 0.35,
+    "handbrake_torque": 9000
+  },
+  "driver": {
+    "eye": [
+      3.65,
+      0.55,
+      2.35
+    ],
+    "mirrors": [
+      [
+        4.05,
+        1.4,
+        2.2
+      ],
+      [
+        4.05,
+        -1.4,
+        2.2
+      ]
+    ]
+  },
+  "reference": {
+    "kerb_to_kerb_m": 20.86,
+    "wall_to_wall_m": 22.55,
+    "gross_mass_kg": 16200,
+    "turning_note": "Tata Motors Nigeria figures, confirmed by the project for the 5,195 mm wheelbase only. IDS convention: kerb_to_kerb_m = outer tyre path diameter; wall_to_wall_m = outer body clearance diameter.",
+    "turning_convention_status": "CONFIRMED by the project for the 5,195 mm wheelbase: 20.86 m kerb-to-kerb, 22.55 m wall-to-wall."
+  }
+}

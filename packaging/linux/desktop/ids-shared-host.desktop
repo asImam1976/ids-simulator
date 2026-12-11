@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=IDS Shared Drive - host on this PC
+Comment=Run the shared world with AI traffic for several driver stations
+Exec=ids-shared host
+Icon=ids-simulator
+Terminal=true
+Categories=Education;Simulation;

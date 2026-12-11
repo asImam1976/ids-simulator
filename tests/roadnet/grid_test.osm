@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic OpenStreetMap test fixture for ids_roadnet_tests (not real-world data). -->
+<osm version="0.6" generator="ids-test">
+  <bounds minlat="-0.0009" minlon="0" maxlat="0.0009" maxlon="0.0018"/>
+  <node id="1" lat="0" lon="0"/>
+  <node id="2" lat="0" lon="0.0009"/>
+  <node id="3" lat="0" lon="0.0018"/>
+  <node id="4" lat="-0.0009" lon="0.0009"/>
+  <node id="5" lat="0.0009" lon="0.0009"/>
+  <node id="6" lat="0.0009" lon="0.0018"/>
+  <node id="7" lat="-0.0009" lon="0"/>
+  <node id="8" lat="0.0003" lon="0.0001"/>
+  <way id="100">
+    <nd ref="1"/>
+    <nd ref="2"/>
+    <nd ref="3"/>
+    <tag k="highway" v="primary"/>
+    <tag k="name" v="Test Avenue"/>
+    <tag k="maxspeed" v="60"/>
+  </way>
+  <way id="101">
+    <nd ref="4"/>
+    <nd ref="2"/>
+    <nd ref="5"/>
+    <nd ref="6"/>
+    <tag k="highway" v="residential"/>
+    <tag k="oneway" v="yes"/>
+  </way>
+  <way id="102">
+    <nd ref="7"/>
+    <nd ref="1"/>
+    <tag k="highway" v="track"/>
+    <tag k="surface" v="laterite"/>
+  </way>
+  <way id="103">
+    <nd ref="1"/>
+    <nd ref="8"/>
+    <tag k="highway" v="footway"/>
+  </way>
+</osm>

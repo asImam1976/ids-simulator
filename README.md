@@ -1,0 +1,92 @@
+# IDS Engine: Indigenous Driving Simulator core
+
+This is an original soft-body driving simulation engine for the NDA/NASST Indigenous Driving Simulator. It provides physics-based vehicle dynamics (a deformable node-beam chassis, Magic-Formula tyres with transient slip, suspension, steering with force feedback, and an engine, clutch, gearbox and brakes including air brakes). It also provides data-driven vehicle profiles and lessons, deterministic assessment and replay, instructor control, motion telemetry and a 3D driver station.
+
+![Driver station, reverse parking lesson](docs/images/reverse_park_orbit.png)
+
+* Design and spec coverage: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+* Interfaces (instructor commands, telemetry, schemas, calibration): [docs/INTERFACES.md](docs/INTERFACES.md)
+* Instructor station and trainee records: [docs/INSTRUCTOR.md](docs/INSTRUCTOR.md)
+* Windows installer, rig PC setup and building the installer: [docs/WINDOWS_INSTALL.md](docs/WINDOWS_INSTALL.md)
+* Ubuntu packages (.deb) and rig PC setup on Linux: [docs/UBUNTU_INSTALL.md](docs/UBUNTU_INSTALL.md)
+* Real roads and the Road Studio (OpenStreetMap / OpenDRIVE / SRTM import, drawing roads, route lessons): [docs/ROADS.md](docs/ROADS.md)
+* Shared driving: several driver stations in one world, AI traffic and pedestrians, interaction scoring: [docs/MULTIDRIVER.md](docs/MULTIDRIVER.md)
+
+## Build
+
+You need CMake 3.16 or later and a C++17 compiler (Visual Studio 2022 on Windows, or GCC/Clang). SDL2 is optional but strongly recommended for wheels, pedals, shifters and force feedback. raylib is downloaded automatically at configure time.
+
+**Windows installer:** `packaging\windows\build_installer.ps1` builds with Visual Studio 2022, runs the tests and writes `dist\IDS-Simulator-<version>-win64-setup.exe` (station or instructor install). See [docs/WINDOWS_INSTALL.md](docs/WINDOWS_INSTALL.md).
+
+**Windows (Visual Studio 2022):** SDL2 is downloaded and built automatically when CMake cannot find it, so the vcpkg step below is optional.
+```bat
+vcpkg install sdl2:x64-windows
+cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=%VCPKG_ROOT%/scripts/buildsystems/vcpkg.cmake
+cmake --build build --config Release
+build\Release\ids_tests.exe
+```
+
+**Ubuntu packages:** `bash packaging/linux/build_debs.sh` builds, runs the tests and writes station/instructor `.deb` packages plus a one-file bundle to `dist/`. See [docs/UBUNTU_INSTALL.md](docs/UBUNTU_INSTALL.md).
+
+**Linux:**
+```bash
+sudo apt install build-essential cmake libsdl2-dev libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+./build/ids_tests
+```
+To build without graphics (CI or servers), add `-DIDS_BUILD_VIEWER=OFF`.
+
+## Run
+
+Run all commands from the repository root, where the `data/` folder is.
+
+```bash
+# 3D driver station (keyboard, or a wheel through a calibration profile)
+ids_viewer --lesson data/lessons/basic_hill_start.json
+ids_viewer --lesson data/lessons/basic_moveoff_stop.json --devices data/devices/example_mixed_brand.json
+ids_viewer --list-devices                # device GUIDs plus live raw axes, for calibration
+ids_viewer --lesson data/lessons/basic_reverse_park.json --auto   # watch the reference driver
+ids_viewer --lesson data/lessons/basic_moveoff_stop.json --quality low   # weaker PCs (see docs/GRAPHICS.md)
+
+# headless: acceptance run, report, recording, CSV telemetry
+ids_headless --lesson data/lessons/intermediate_fault_response.json --auto --log --report out.json --record rec.json --csv telem.csv
+ids_headless --replay rec.json           # re-simulates and verifies the score and state hash
+ids_headless --validate-vehicle data/vehicles/toyota_hilux.json   # turning circle, braking, accel, grade hold
+
+# networked station plus instructor console and telemetry monitor
+ids_headless --lesson data/lessons/basic_moveoff_stop.json --auto --realtime --instructor-port 9100 --telemetry 127.0.0.1:9200
+python3 tools/instructor.py fault brake_fade 0.4
+python3 tools/telemetry_monitor.py --port 9200
+
+# graphical instructor station (lessons, trainee, pause/e-stop, faults, penalties, live map and telemetry,
+# replay with integrity check, trainee records with PDF/HTML/CSV export)
+ids_viewer --lesson data/lessons/basic_moveoff_stop.json      # or: ids_headless --lesson ... --auto --serve
+ids_instructor --instructor "Sgt Okafor"                      # add --station HOST for a station on another PC
+ids_records history NA/12345                                  # the same records from the command line
+# shared driving in traffic (see docs/MULTIDRIVER.md): one PC, or a host plus one driver station per slot
+ids_viewer --lesson data/lessons/shared_kaduna_traffic.json            # you drive Station 1, reference drivers in the others
+ids_headless --lesson data/lessons/shared_kaduna_traffic.json --serve  # host PC (UDP 9100 + slot)
+ids_viewer --join 192.168.1.10 --slot 1                                # driver station for Station 2
+ids_instructor --station 192.168.1.10:9100 --station 192.168.1.10:9101 # one tab per slot
+# Road Studio: drop .osm/.xodr/.hgt files, draw roads, click routes, save lessons (no rebuild needed)
+ids_roadstudio
+# the same from the command line: OpenStreetMap or OpenDRIVE -> IDS map -> route lesson (see docs/ROADS.md)
+python3 tools/fetch_osm.py --center LAT,LON --radius-km 2 --out data/maps/osm/area.osm
+ids_roadimport map data/maps/osm/area.osm data/maps/area.json --data data
+ids_roadimport route data/maps/area.json --from-geo LAT,LON --to-geo LAT,LON --lesson data/lessons/route_area.json --map-ref maps/area.json
+```
+
+Keyboard controls in the viewer: arrows or WASD to drive, Q/Shift for the clutch, 1–6/R/N for gears, F5–F8 for automatic P/R/N/D, Space for the handbrake, I for ignition, Enter for the starter, B for the seatbelt, `,` and `.` for the indicators, H for hazards, and J/K/L to look at the mirrors. C cycles the camera, F2 shows the beam view, F3 pauses, F4 resets and F10 toggles the auto-driver. Every session is saved to `sessions/` as a replay plus a report.
+
+## Contents
+
+| | |
+|---|---|
+| Vehicles | Toyota Hilux 2.4D 6MT, Land Cruiser Prado 2.8D 6AT (4WD), Hiace H200 2.5D 5MT, Coaster 4.0D 5MT (rear duals), TATA LPT 1613 (air brakes, rear duals). All are **approximate** and need fleet confirmation. |
+| Graphics | Full 3D models generated from each vehicle profile (body, glass, lamps, arches, steering and spinning wheels, cab interior with working steering wheel and gauges), physically based paint and glass, sun shadows, sky reflections and haze; no third-party assets ([docs/GRAPHICS.md](docs/GRAPHICS.md)) |
+| Real roads | Kaduna town map from OpenStreetMap with SRTM elevation (Ali Akilu, Alkali, Isa Kaita, Maska roads) and four route lessons; Road Studio and `ids_roadimport` for any other area ([docs/ROADS.md](docs/ROADS.md)) |
+| Shared driving | Up to 16 trainees in one world (`ids_headless --serve` host, `ids_viewer --join` stations), AI cars, minibuses, tricycles and trucks plus pedestrians on the imported roads, scoring of following distance, giving way and pedestrian clearance, exact replay. Lessons `shared_kaduna_traffic` (4 stations) and `traffic_kaduna_unguwar_sarki` ([docs/MULTIDRIVER.md](docs/MULTIDRIVER.md)) |
+| Lessons | Move-off and stop-line accuracy; 12 % hill start; reverse bay parking; loaded wet emergency stop; brake-fade fault response |
+| Instructor | `ids_instructor`: multi-station control, live map and telemetry, fault injection, penalties and notes, automatic saving, verified replay review, trainee profiles, lesson progress and PDF/HTML/CSV records. `ids_records`: the same records from the command line |
+| Tests | `ids_tests` covers static loads, payload sag, all lessons with the reference driver, determinism and replay, crash deformation, calibration mapping, input-loss controlled stop, faults and air brakes. `ids_tests_instructor` covers the instructor protocol, chunked recording download, step replay and tamper detection, trainee records and exports, and UDP loopback. `ids_roadnet_tests` covers road import and routing. `ids_traffic_tests` covers the traffic lane graph, traffic flow and determinism, interaction scoring, collisions with traffic and pedestrians, a four-driver shared drive with exact replay, and the driver-station protocol over UDP loopback |

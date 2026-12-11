@@ -1,0 +1,9 @@
+# Driver stations this instructor PC watches: one IP address (or HOST:PORT) per line.
+# Lines starting with # are ignored. With no stations listed, the local PC (127.0.0.1:9100) is used.
+# Example:
+# 192.168.1.21
+# 192.168.1.22
+# For a shared drive (several trainees in one world), list the host PC once per slot,
+# with port 9100 + slot, for example:
+# 192.168.1.10:9100
+# 192.168.1.10:9101

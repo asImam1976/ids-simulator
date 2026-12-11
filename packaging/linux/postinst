@@ -1,0 +1,22 @@
+#!/bin/sh
+# ids-simulator-common postinst: (re)seed the shared workspace /var/lib/ids-simulator.
+# Shipped data files are refreshed on every upgrade; files made on this PC (maps and lessons from
+# Road Studio, data/devices/station.json, stations.txt, records/, sessions/) are never touched.
+set -e
+if [ "$1" = configure ]; then
+  W=/var/lib/ids-simulator
+  mkdir -p "$W/data" "$W/records" "$W/sessions"
+  cp -a --no-preserve=ownership /opt/ids-simulator/data/. "$W/data/"
+  [ -e "$W/data/devices/station.json" ] || cp /opt/ids-simulator/data/devices/single_wheel_default.json "$W/data/devices/station.json"
+  [ -e "$W/stations.txt" ] || cp /opt/ids-simulator/stations.txt.default "$W/stations.txt"
+  [ -e "$W/shared_drive.txt" ] || cp /opt/ids-simulator/shared_drive.txt.default "$W/shared_drive.txt"
+  # trainee and instructor accounts all write here (records, sessions, new maps and lessons)
+  chmod -R a+rwX "$W"
+  if command -v udevadm >/dev/null 2>&1; then
+    udevadm control --reload-rules >/dev/null 2>&1 || true
+    udevadm trigger --subsystem-match=hidraw --subsystem-match=input >/dev/null 2>&1 || true
+  fi
+  command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q /usr/share/applications || true
+  command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true
+fi
+exit 0

@@ -1,0 +1,47 @@
+// IDS viewer - procedural vehicle models.
+//
+// Every model is generated at start-up from the vehicle profile (length, width, height, body
+// sections, axle positions, tyre sizes, driver eye and mirror points), so the drawn body always
+// matches the simulated dimensions. Body shells are lofted from cross-sections with wheel-arch
+// cut-outs, window glass, panel seams, lamps and dust baked into a material texture; wheels are
+// separate meshes that steer, spin and follow the suspension; the cab interior (dashboard,
+// pillars, door cards, headliner, seats, steering wheel and gauges) is drawn in the driver view.
+// The shell follows the soft-body lattice on the GPU, so crash deformation stays visible.
+//
+// Shapes are original and generic (no manufacturer logos, badges or copied assets). A vehicle
+// JSON may add "render": {"style": "pickup|suv|van|bus|truck|sedan", "colour": [r,g,b],
+// "metallic": 0..1} to choose the body style and paint; otherwise both come from the id.
+#pragma once
+#include <map>
+#include <memory>
+#include <string>
+#include "ids/session.h"
+#include "render_fx.h"
+
+namespace ids_render {
+
+struct VehicleVisual;
+
+class VehicleArt {
+public:
+    VehicleArt();
+    ~VehicleArt();
+    void init(int quality) { quality_ = quality; }
+    // A trainee vehicle. interior = driver's seat view (cab interior drawn, own shell seen from inside).
+    void drawVehicle(Renderer& r, const ids::Vehicle& v, bool interior, double time);
+    // AI traffic and pedestrians of the session within 'range' metres of 'eye' (world coordinates);
+    // with a non-zero 'fwd' (horizontal view direction) objects behind the camera are skipped.
+    void drawTraffic(Renderer& r, const ids::Session& s, double time, const ids::Vec3& eye, const ids::Vec3& fwd, double range);
+    void clear();
+
+private:
+    VehicleVisual& visualFor(const ids::Vehicle& v);
+    VehicleVisual& trafficVisual(int kind);
+    std::map<std::string, std::unique_ptr<VehicleVisual>> cache_;
+    std::map<int, std::unique_ptr<VehicleVisual>> traffic_;
+    struct PedMesh;
+    std::unique_ptr<PedMesh> ped_;
+    int quality_ = 2;
+};
+
+}  // namespace ids_render

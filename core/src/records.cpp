@@ -1,0 +1,611 @@
+#include "ids/records.h"
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <sstream>
+
+namespace fs = std::filesystem;
+
+namespace ids {
+
+// ------------------------------------------------------------------ helpers
+
+std::string RecordsDb::nowLocal() {
+    char b[32]; std::time_t now = std::time(nullptr);
+    std::strftime(b, sizeof b, "%Y-%m-%d %H:%M:%S", std::localtime(&now));
+    return b;
+}
+
+static std::string fmt(const char* f, double v) { char b[64]; std::snprintf(b, sizeof b, f, v); return b; }
+
+static bool atomicWrite(const std::string& path, const std::string& content, std::string* error) {
+    std::string tmp = path + ".tmp";
+    {
+        std::ofstream o(tmp, std::ios::binary);
+        if (!o) { if (error) *error = "cannot write " + tmp; return false; }
+        o << content;
+        if (!o) { if (error) *error = "write failed: " + tmp; return false; }
+    }
+    std::error_code ec;
+    fs::rename(tmp, path, ec);
+    if (ec) {  // Windows cannot rename over an existing file on some filesystems
+        fs::remove(path, ec); ec.clear();
+        fs::rename(tmp, path, ec);
+        if (ec) { if (error) *error = "cannot replace " + path + ": " + ec.message(); return false; }
+    }
+    return true;
+}
+
+static std::string safeToken(const std::string& s) {
+    std::string o;
+    for (char c : s) o += (std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-') ? c : '-';
+    return o.empty() ? "x" : o;
+}
+
+static std::string csvField(const std::string& s) {
+    bool q = s.find_first_of(",\"\n\r") != std::string::npos;
+    if (!q) return s;
+    std::string o = "\"";
+    for (char c : s) { if (c == '"') o += '"'; o += c; }
+    return o + "\"";
+}
+
+static std::string html(const std::string& s) {
+    std::string o;
+    for (char c : s) {
+        switch (c) {
+            case '&': o += "&amp;"; break;
+            case '<': o += "&lt;"; break;
+            case '>': o += "&gt;"; break;
+            case '"': o += "&quot;"; break;
+            default: o += c;
+        }
+    }
+    return o;
+}
+
+// ------------------------------------------------------------------ Trainee
+
+Json Trainee::toJson() const {
+    Json j = Json::object();
+    j["id"] = id; j["rank"] = rank; j["name"] = name; j["unit"] = unit; j["course"] = course;
+    j["level"] = level; j["notes"] = notes; j["created_at"] = createdAt; j["active"] = active;
+    return j;
+}
+
+Trainee Trainee::fromJson(const Json& j) {
+    Trainee t;
+    t.id = j.get("id", ""); t.rank = j.get("rank", ""); t.name = j.get("name", ""); t.unit = j.get("unit", "");
+    t.course = j.get("course", ""); t.level = j.get("level", "basic"); t.notes = j.get("notes", "");
+    t.createdAt = j.get("created_at", ""); t.active = j.getBool("active", true);
+    return t;
+}
+
+std::string Trainee::displayName() const {
+    std::string s = rank.empty() ? name : rank + " " + name;
+    if (s.empty()) return id;
+    return s + " (" + id + ")";
+}
+
+// ------------------------------------------------------------------ SessionRecord
+
+Json SessionRecord::toJson() const {
+    Json j = Json::object();
+    j["format"] = "ids-session-record-1";
+    j["id"] = id; j["trainee_id"] = traineeId; j["instructor"] = instructor; j["station"] = station;
+    j["started_at"] = startedAt; j["saved_at"] = savedAt;
+    j["lesson"] = lesson; j["lesson_title"] = lessonTitle; j["level"] = level;
+    j["vehicle"] = vehicle; j["vehicle_name"] = vehicleName;
+    j["score"] = score; j["pass_mark"] = passMark; j["passed"] = passed; j["finished"] = finished;
+    j["critical_errors"] = criticalErrors; j["penalty_events"] = penaltyEvents; j["finish_reason"] = finishReason;
+    j["events"] = events; j["metrics"] = metrics; j["notes"] = notes; j["remarks"] = remarks;
+    j["replay_file"] = replayFile; j["state_hash"] = stateHash; j["verified"] = verified;
+    return j;
+}
+
+SessionRecord SessionRecord::fromJson(const Json& j) {
+    SessionRecord r;
+    r.id = j.get("id", ""); r.traineeId = j.get("trainee_id", ""); r.instructor = j.get("instructor", ""); r.station = j.get("station", "");
+    r.startedAt = j.get("started_at", ""); r.savedAt = j.get("saved_at", "");
+    r.lesson = j.get("lesson", ""); r.lessonTitle = j.get("lesson_title", ""); r.level = j.get("level", "");
+    r.vehicle = j.get("vehicle", ""); r.vehicleName = j.get("vehicle_name", "");
+    r.score = j.get("score", 0.0); r.passMark = j.get("pass_mark", 70.0); r.passed = j.getBool("passed", false);
+    r.finished = j.getBool("finished", false);
+    r.criticalErrors = static_cast<int>(j.get("critical_errors", 0.0)); r.penaltyEvents = static_cast<int>(j.get("penalty_events", 0.0));
+    r.finishReason = j.get("finish_reason", "");
+    if (j["events"].isArray()) r.events = j["events"];
+    if (j["metrics"].isObject()) r.metrics = j["metrics"];
+    if (j["notes"].isArray()) r.notes = j["notes"];
+    r.remarks = j.get("remarks", ""); r.replayFile = j.get("replay_file", ""); r.stateHash = j.get("state_hash", "");
+    r.verified = static_cast<int>(j.get("verified", -1.0));
+    return r;
+}
+
+SessionRecord SessionRecord::fromReport(const Json& report, const Json& recording, const Json& info) {
+    SessionRecord r;
+    r.lesson = report.get("lesson", "");
+    r.score = report.get("score", 0.0); r.passMark = report.get("pass_mark", 70.0);
+    r.passed = report.getBool("passed", false); r.finished = report.getBool("finished", false);
+    r.finishReason = report.get("finish_reason", "");
+    if (report["events"].isArray()) r.events = report["events"];
+    if (report["metrics"].isObject()) r.metrics = report["metrics"];
+    for (auto& e : r.events.items()) {
+        if (e.getBool("critical", false)) ++r.criticalErrors;
+        if (e.get("penalty", 0.0) > 0) ++r.penaltyEvents;
+    }
+    r.traineeId = report.get("trainee_id", "");
+    if (info.isObject()) {
+        r.lessonTitle = info.get("title", ""); r.level = info.get("level", "");
+        r.vehicle = info.get("vehicle", ""); r.vehicleName = info.get("vehicle_name", "");
+        if (r.lesson.empty()) r.lesson = info.get("lesson", info.get("id", "").c_str());
+        if (r.traineeId.empty()) r.traineeId = info.get("trainee_id", "");
+    }
+    if (recording.isObject()) {
+        r.stateHash = recording.get("final_state_hash", "");
+        if (r.traineeId.empty()) r.traineeId = recording.get("trainee_id", "");
+        if (r.lesson.empty()) r.lesson = recording.get("lesson", "");
+        for (auto& c : recording["commands"].items()) {
+            const std::string& cmd = c[1].str();
+            if (cmd.rfind("note ", 0) == 0) {
+                Json n = Json::object();
+                n["t"] = std::round(c[0].num() * 1.0) / 100.0;   // ticks are 10 ms
+                n["text"] = cmd.substr(5);
+                r.notes.push(n);
+            }
+        }
+    }
+    return r;
+}
+
+// ------------------------------------------------------------------ RecordsDb
+
+bool RecordsDb::validTraineeId(const std::string& id) {
+    if (id.empty() || id.size() > 40) return false;
+    return std::all_of(id.begin(), id.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '/' || c == '-' || c == '_'; });
+}
+
+bool RecordsDb::open(const std::string& dir, std::string* error) {
+    dir_ = dir; trainees_.clear(); sessions_.clear();
+    std::error_code ec;
+    fs::create_directories(fs::path(dir) / "sessions", ec);
+    fs::create_directories(fs::path(dir) / "replays", ec);
+    if (!fs::is_directory(fs::path(dir) / "sessions")) { if (error) *error = "cannot create records folder " + dir; return false; }
+    try {
+        fs::path tp = fs::path(dir) / "trainees.json";
+        if (fs::exists(tp)) {
+            Json j = Json::loadFile(tp.string());
+            for (auto& t : j["trainees"].items()) trainees_.push_back(Trainee::fromJson(t));
+        }
+        std::vector<fs::path> files;
+        for (auto& e : fs::directory_iterator(fs::path(dir) / "sessions", ec))
+            if (e.path().extension() == ".json") files.push_back(e.path());
+        std::sort(files.begin(), files.end());
+        for (auto& f : files) {
+            try { sessions_.push_back(SessionRecord::fromJson(Json::loadFile(f.string()))); }
+            catch (const std::exception& ex) { std::fprintf(stderr, "records: skipping %s: %s\n", f.string().c_str(), ex.what()); }
+        }
+    } catch (const std::exception& ex) {
+        if (error) *error = ex.what();
+        return false;
+    }
+    return true;
+}
+
+const Trainee* RecordsDb::findTrainee(const std::string& id) const {
+    for (auto& t : trainees_) if (t.id == id) return &t;
+    return nullptr;
+}
+
+bool RecordsDb::writeTrainees(std::string* error) const {
+    Json j = Json::object();
+    j["format"] = "ids-trainees-1";
+    Json arr = Json::array();
+    for (auto& t : trainees_) arr.push(t.toJson());
+    j["trainees"] = arr;
+    return atomicWrite((fs::path(dir_) / "trainees.json").string(), j.dump(2), error);
+}
+
+bool RecordsDb::saveTrainee(const Trainee& t, std::string* error) {
+    if (!validTraineeId(t.id)) { if (error) *error = "service number must be 1-40 letters, digits, '/', '-' or '_'"; return false; }
+    for (auto& e : trainees_) {
+        if (e.id == t.id) {
+            std::string created = e.createdAt;
+            e = t;
+            if (e.createdAt.empty()) e.createdAt = created;
+            return writeTrainees(error);
+        }
+    }
+    Trainee n = t;
+    if (n.createdAt.empty()) n.createdAt = nowLocal();
+    trainees_.push_back(n);
+    std::sort(trainees_.begin(), trainees_.end(), [](const Trainee& a, const Trainee& b) { return a.id < b.id; });
+    return writeTrainees(error);
+}
+
+std::vector<const SessionRecord*> RecordsDb::sessionsFor(const std::string& traineeId) const {
+    std::vector<const SessionRecord*> out;
+    for (auto it = sessions_.rbegin(); it != sessions_.rend(); ++it)
+        if (traineeId.empty() || it->traineeId == traineeId) out.push_back(&*it);
+    return out;
+}
+
+const SessionRecord* RecordsDb::findSession(const std::string& id) const {
+    for (auto& s : sessions_) if (s.id == id) return &s;
+    return nullptr;
+}
+
+std::string RecordsDb::addSession(SessionRecord rec, const Json& recording, std::string* error) {
+    if (rec.savedAt.empty()) rec.savedAt = nowLocal();
+    if (rec.startedAt.empty()) rec.startedAt = rec.savedAt;
+    if (rec.id.empty()) {
+        std::string stamp;
+        for (char c : rec.savedAt) if (std::isdigit(static_cast<unsigned char>(c))) stamp += c;
+        if (stamp.size() >= 14) stamp = stamp.substr(0, 8) + "_" + stamp.substr(8, 6);
+        std::string base = stamp + "_" + safeToken(rec.traineeId.empty() ? "unassigned" : rec.traineeId) + "_" + safeToken(rec.lesson);
+        rec.id = base;
+        for (int n = 2; findSession(rec.id); ++n) rec.id = base + "_" + std::to_string(n);
+    }
+    if (recording.isObject()) {
+        rec.replayFile = "replays/" + rec.id + ".json";
+        if (rec.stateHash.empty()) rec.stateHash = recording.get("final_state_hash", "");
+        if (!atomicWrite((fs::path(dir_) / rec.replayFile).string(), recording.dump(), error)) return "";
+    }
+    if (!atomicWrite((fs::path(dir_) / "sessions" / (rec.id + ".json")).string(), rec.toJson().dump(2), error)) return "";
+    sessions_.push_back(rec);
+    std::stable_sort(sessions_.begin(), sessions_.end(), [](const SessionRecord& a, const SessionRecord& b) { return a.id < b.id; });
+    return rec.id;
+}
+
+bool RecordsDb::updateSession(const SessionRecord& rec, std::string* error) {
+    for (auto& s : sessions_) {
+        if (s.id == rec.id) {
+            if (!atomicWrite((fs::path(dir_) / "sessions" / (rec.id + ".json")).string(), rec.toJson().dump(2), error)) return false;
+            s = rec;
+            return true;
+        }
+    }
+    if (error) *error = "no such session " + rec.id;
+    return false;
+}
+
+Json RecordsDb::loadRecording(const SessionRecord& rec) const {
+    if (rec.replayFile.empty()) return Json();
+    fs::path p = fs::path(dir_) / rec.replayFile;
+    if (!fs::exists(p)) return Json();
+    try { return Json::loadFile(p.string()); } catch (const std::exception&) { return Json(); }
+}
+
+std::vector<LessonProgress> RecordsDb::progress(const std::string& traineeId) const {
+    std::vector<LessonProgress> out;
+    std::map<std::string, std::size_t> idx;
+    for (auto& s : sessions_) {   // oldest first, so "last" ends up as the latest
+        if (s.traineeId != traineeId) continue;
+        auto it = idx.find(s.lesson);
+        if (it == idx.end()) { it = idx.emplace(s.lesson, out.size()).first; out.push_back({}); out.back().lesson = s.lesson; }
+        LessonProgress& p = out[it->second];
+        if (!s.lessonTitle.empty()) p.title = s.lessonTitle;
+        if (!s.level.empty()) p.level = s.level;
+        ++p.attempts;
+        if (s.passed) ++p.passes;
+        p.bestScore = std::max(p.bestScore, s.score);
+        p.lastScore = s.score; p.lastPassed = s.passed; p.lastDate = s.startedAt;
+    }
+    return out;
+}
+
+// ------------------------------------------------------------------ export: CSV
+
+bool RecordsDb::exportCsv(const std::string& path, const std::string& traineeId) const {
+    std::ofstream o(path, std::ios::binary);
+    if (!o) return false;
+    o << "session_id,started_at,trainee_id,rank,name,unit,course,lesson,lesson_title,level,vehicle,score,pass_mark,result,"
+         "critical_errors,penalty_events,duration_s,distance_m,max_speed_kph,finish_reason,instructor,station,replay_verified,state_hash,remarks\n";
+    for (auto& s : sessions_) {
+        if (!traineeId.empty() && s.traineeId != traineeId) continue;
+        const Trainee* t = findTrainee(s.traineeId);
+        o << csvField(s.id) << ',' << csvField(s.startedAt) << ',' << csvField(s.traineeId) << ','
+          << csvField(t ? t->rank : "") << ',' << csvField(t ? t->name : "") << ',' << csvField(t ? t->unit : "") << ',' << csvField(t ? t->course : "") << ','
+          << csvField(s.lesson) << ',' << csvField(s.lessonTitle) << ',' << csvField(s.level) << ',' << csvField(s.vehicle) << ','
+          << fmt("%.1f", s.score) << ',' << fmt("%.0f", s.passMark) << ',' << (s.passed ? "PASS" : (s.finished ? "FAIL" : "INCOMPLETE")) << ','
+          << s.criticalErrors << ',' << s.penaltyEvents << ',' << fmt("%.1f", s.metrics.get("duration_s", 0.0)) << ','
+          << fmt("%.1f", s.metrics.get("distance_m", 0.0)) << ',' << fmt("%.1f", s.metrics.get("max_speed_kph", 0.0)) << ','
+          << csvField(s.finishReason) << ',' << csvField(s.instructor) << ',' << csvField(s.station) << ','
+          << (s.verified < 0 ? "not checked" : s.verified ? "match" : "MISMATCH") << ',' << csvField(s.stateHash) << ',' << csvField(s.remarks) << '\n';
+    }
+    return static_cast<bool>(o);
+}
+
+bool RecordsDb::exportEventsCsv(const std::string& path, const std::string& traineeId) const {
+    std::ofstream o(path, std::ios::binary);
+    if (!o) return false;
+    o << "session_id,trainee_id,lesson,time_s,kind,rule,message,penalty,critical\n";
+    for (auto& s : sessions_) {
+        if (!traineeId.empty() && s.traineeId != traineeId) continue;
+        for (auto& e : s.events.items())
+            o << csvField(s.id) << ',' << csvField(s.traineeId) << ',' << csvField(s.lesson) << ',' << fmt("%.2f", e.get("t", 0.0)) << ",score,"
+              << csvField(e.get("rule", "")) << ',' << csvField(e.get("message", "")) << ',' << fmt("%.1f", e.get("penalty", 0.0)) << ','
+              << (e.getBool("critical", false) ? "yes" : "no") << '\n';
+        for (auto& n : s.notes.items())
+            o << csvField(s.id) << ',' << csvField(s.traineeId) << ',' << csvField(s.lesson) << ',' << fmt("%.2f", n.get("t", 0.0)) << ",note,,"
+              << csvField(n.get("text", "")) << ",0,no\n";
+    }
+    return static_cast<bool>(o);
+}
+
+// ------------------------------------------------------------------ export: HTML
+
+static const char* kDisclaimer =
+    "Simulator assessment record. Final qualification requires actual-vehicle assessment under applicable Nigerian Army rules.";
+
+bool RecordsDb::exportHtml(const std::string& traineeId, const std::string& path) const {
+    const Trainee* t = findTrainee(traineeId);
+    if (!t) return false;
+    std::ofstream o(path, std::ios::binary);
+    if (!o) return false;
+    auto sess = sessionsFor(traineeId);
+    int passes = 0; double sum = 0;
+    for (auto* s : sess) { passes += s->passed; sum += s->score; }
+    o << "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Trainee record " << html(t->id) << "</title><style>"
+         "body{font-family:Segoe UI,Arial,sans-serif;margin:28px;color:#111}h1{font-size:20px;margin:0}h2{font-size:15px;margin:22px 0 6px;border-bottom:2px solid #335}"
+         "table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #bbb;padding:4px 6px;text-align:left}th{background:#e4e8f0}"
+         ".pass{color:#0a6b2d;font-weight:bold}.fail{color:#a00;font-weight:bold}.muted{color:#666;font-size:11px}.sig{margin-top:40px;display:flex;gap:60px}"
+         ".sig div{border-top:1px solid #000;width:220px;padding-top:4px;font-size:12px}@media print{h2{page-break-after:avoid}.session{page-break-inside:avoid}}"
+         "</style></head><body>";
+    o << "<h1>Indigenous Driving Simulator: trainee performance record</h1><p class=\"muted\">Generated " << html(nowLocal()) << "</p>";
+    o << "<h2>Trainee</h2><table><tr><th>Service number</th><td>" << html(t->id) << "</td><th>Rank</th><td>" << html(t->rank)
+      << "</td></tr><tr><th>Name</th><td>" << html(t->name) << "</td><th>Unit</th><td>" << html(t->unit)
+      << "</td></tr><tr><th>Course</th><td>" << html(t->course) << "</td><th>Training level</th><td>" << html(t->level) << "</td></tr>";
+    if (!t->notes.empty()) o << "<tr><th>Notes</th><td colspan=3>" << html(t->notes) << "</td></tr>";
+    o << "</table>";
+    o << "<h2>Summary</h2><p>" << sess.size() << " assessed sessions, " << passes << " passed"
+      << (sess.empty() ? "" : ", average score " + fmt("%.1f", sum / sess.size())) << ".</p>";
+    o << "<h2>Lesson progress</h2><table><tr><th>Lesson</th><th>Level</th><th>Attempts</th><th>Passes</th><th>Best</th><th>Latest</th><th>Status</th></tr>";
+    for (auto& p : progress(traineeId))
+        o << "<tr><td>" << html(p.title.empty() ? p.lesson : p.title) << "</td><td>" << html(p.level) << "</td><td>" << p.attempts << "</td><td>" << p.passes
+          << "</td><td>" << fmt("%.1f", p.bestScore) << "</td><td>" << fmt("%.1f", p.lastScore) << " (" << html(p.lastDate) << ")</td><td class=\""
+          << (p.passes ? "pass\">PASSED" : "fail\">NOT YET PASSED") << "</td></tr>";
+    o << "</table>";
+    o << "<h2>Session history</h2><table><tr><th>Date</th><th>Lesson</th><th>Vehicle</th><th>Score</th><th>Result</th><th>Critical</th><th>Instructor</th><th>Replay</th></tr>";
+    for (auto* s : sess)
+        o << "<tr><td>" << html(s->startedAt) << "</td><td>" << html(s->lessonTitle.empty() ? s->lesson : s->lessonTitle) << "</td><td>" << html(s->vehicleName.empty() ? s->vehicle : s->vehicleName)
+          << "</td><td>" << fmt("%.1f", s->score) << " / " << fmt("%.0f", s->passMark) << "</td><td class=\"" << (s->passed ? "pass\">PASS" : "fail\">FAIL")
+          << "</td><td>" << s->criticalErrors << "</td><td>" << html(s->instructor) << "</td><td>"
+          << (s->verified < 0 ? "not checked" : s->verified ? "verified" : "MISMATCH") << "</td></tr>";
+    o << "</table>";
+    for (auto* s : sess) {
+        o << "<div class=\"session\"><h2>" << html(s->startedAt) << ": " << html(s->lessonTitle.empty() ? s->lesson : s->lessonTitle) << "</h2>";
+        o << "<p>Score <b>" << fmt("%.1f", s->score) << "</b> (pass mark " << fmt("%.0f", s->passMark) << "), <span class=\"" << (s->passed ? "pass\">PASS" : "fail\">FAIL")
+          << "</span>. Finish: " << html(s->finishReason) << ". Duration " << fmt("%.0f", s->metrics.get("duration_s", 0.0)) << " s, distance "
+          << fmt("%.0f", s->metrics.get("distance_m", 0.0)) << " m, max speed " << fmt("%.0f", s->metrics.get("max_speed_kph", 0.0)) << " km/h.</p>";
+        if (s->events.size()) {
+            o << "<table><tr><th>Time (s)</th><th>Rule</th><th>Event</th><th>Penalty</th></tr>";
+            for (auto& e : s->events.items())
+                o << "<tr><td>" << fmt("%.1f", e.get("t", 0.0)) << "</td><td>" << html(e.get("rule", "")) << "</td><td>" << html(e.get("message", ""))
+                  << "</td><td>" << (e.getBool("critical", false) ? "<span class=fail>CRITICAL</span>" : fmt("%.1f", e.get("penalty", 0.0))) << "</td></tr>";
+            o << "</table>";
+        } else o << "<p>No penalties.</p>";
+        for (auto& n : s->notes.items()) o << "<p class=muted>Note at " << fmt("%.1f", n.get("t", 0.0)) << " s: " << html(n.get("text", "")) << "</p>";
+        if (!s->remarks.empty()) o << "<p><b>Instructor remarks:</b> " << html(s->remarks) << "</p>";
+        o << "</div>";
+    }
+    o << "<div class=sig><div>Instructor signature / date</div><div>Trainee signature / date</div><div>Chief instructor</div></div>";
+    o << "<p class=muted>" << kDisclaimer << "</p></body></html>\n";
+    return static_cast<bool>(o);
+}
+
+// ------------------------------------------------------------------ export: PDF
+
+static std::string pdfEscape(const std::string& s) {
+    std::string o;
+    for (unsigned char c : s) {
+        if (c == '(' || c == ')' || c == '\\') { o += '\\'; o += static_cast<char>(c); }
+        else if (c >= 32 && c < 127) o += static_cast<char>(c);
+        else if (c >= 0x80 && c < 0xC0) {}   // UTF-8 continuation byte: dropped
+        else o += '?';
+    }
+    return o;
+}
+
+PdfWriter::PdfWriter() {}
+void PdfWriter::newPage() { pages_.emplace_back(); }
+
+void PdfWriter::text(double x, double y, double size, const std::string& s, bool bold, double r, double g, double b) {
+    if (pages_.empty()) newPage();
+    char buf[160];
+    std::snprintf(buf, sizeof buf, "BT %.3f %.3f %.3f rg /%s %.1f Tf %.2f %.2f Td (", r, g, b, bold ? "F2" : "F1", size, x, kHeight - y);
+    pages_.back() += buf + pdfEscape(s) + ") Tj ET\n";
+}
+
+void PdfWriter::line(double x1, double y1, double x2, double y2, double width, double gray) {
+    if (pages_.empty()) newPage();
+    char buf[160];
+    std::snprintf(buf, sizeof buf, "%.3f G %.2f w %.2f %.2f m %.2f %.2f l S\n", gray, width, x1, kHeight - y1, x2, kHeight - y2);
+    pages_.back() += buf;
+}
+
+void PdfWriter::box(double x, double y, double w, double h, double r, double g, double b) {
+    if (pages_.empty()) newPage();
+    char buf[160];
+    std::snprintf(buf, sizeof buf, "%.3f %.3f %.3f rg %.2f %.2f %.2f %.2f re f\n", r, g, b, x, kHeight - y - h, w, h);
+    pages_.back() += buf;
+}
+
+double PdfWriter::textWidth(const std::string& s, double size, bool bold) {
+    double w = 0;
+    for (unsigned char c : s) {
+        double cw = 0.55;
+        if (c == ' ' || c == 'i' || c == 'l' || c == 'j' || c == '.' || c == ',' || c == ':' || c == 'I' || c == '\'' || c == '|') cw = 0.28;
+        else if (c == 'm' || c == 'w' || c == 'M' || c == 'W') cw = 0.85;
+        else if (std::isupper(c)) cw = 0.68;
+        else if (std::isdigit(c)) cw = 0.556;
+        w += cw;
+    }
+    return w * size * (bold ? 1.05 : 1.0);
+}
+
+bool PdfWriter::save(const std::string& path) const {
+    std::vector<std::string> objs;   // object bodies, numbered from 1
+    std::size_t nPages = pages_.empty() ? 1 : pages_.size();
+    // 1 catalog, 2 pages, 3 F1, 4 F2, then (page, content) pairs
+    objs.push_back("<< /Type /Catalog /Pages 2 0 R >>");
+    std::string kids;
+    for (std::size_t i = 0; i < nPages; ++i) kids += std::to_string(5 + 2 * i) + " 0 R ";
+    objs.push_back("<< /Type /Pages /Kids [" + kids + "] /Count " + std::to_string(nPages) + " >>");
+    objs.push_back("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+    objs.push_back("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+    for (std::size_t i = 0; i < nPages; ++i) {
+        std::string content = pages_.empty() ? std::string() : pages_[i];
+        char mb[64]; std::snprintf(mb, sizeof mb, "%.2f %.2f", kWidth, kHeight);
+        objs.push_back("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + std::string(mb) + "] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents " +
+                       std::to_string(6 + 2 * i) + " 0 R >>");
+        objs.push_back("<< /Length " + std::to_string(content.size()) + " >>\nstream\n" + content + "endstream");
+    }
+    std::string out = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
+    std::vector<std::size_t> offsets;
+    for (std::size_t i = 0; i < objs.size(); ++i) {
+        offsets.push_back(out.size());
+        out += std::to_string(i + 1) + " 0 obj\n" + objs[i] + "\nendobj\n";
+    }
+    std::size_t xref = out.size();
+    out += "xref\n0 " + std::to_string(objs.size() + 1) + "\n0000000000 65535 f \n";
+    for (auto off : offsets) { char b[32]; std::snprintf(b, sizeof b, "%010zu 00000 n \n", off); out += b; }
+    out += "trailer\n<< /Size " + std::to_string(objs.size() + 1) + " /Root 1 0 R >>\nstartxref\n" + std::to_string(xref) + "\n%%EOF\n";
+    std::ofstream o(path, std::ios::binary);
+    if (!o) return false;
+    o << out;
+    return static_cast<bool>(o);
+}
+
+namespace {
+// Flowing layout on top of PdfWriter: tracks the cursor and breaks pages.
+struct PdfDoc {
+    PdfWriter w;
+    double y = 0, margin = 40;
+    int page = 0;
+    std::string footer;
+    void start() { w.newPage(); ++page; y = margin; foot(); }
+    void foot() {
+        w.line(margin, PdfWriter::kHeight - 34, PdfWriter::kWidth - margin, PdfWriter::kHeight - 34, 0.4, 0.6);
+        w.text(margin, PdfWriter::kHeight - 22, 7.5, footer, false, 0.4, 0.4, 0.4);
+        w.text(PdfWriter::kWidth - margin - 40, PdfWriter::kHeight - 22, 7.5, "Page " + std::to_string(page), false, 0.4, 0.4, 0.4);
+    }
+    void need(double h) { if (y + h > PdfWriter::kHeight - 50) start(); }
+    void heading(const std::string& s) {
+        need(34); y += 10;
+        w.text(margin, y + 11, 12, s, true, 0.12, 0.16, 0.35);
+        y += 15; w.line(margin, y, PdfWriter::kWidth - margin, y, 1.2, 0.25); y += 8;
+    }
+    void para(const std::string& s, double size = 9.5, bool bold = false, double r = 0, double g = 0, double b = 0) {
+        // simple word wrap
+        double maxW = PdfWriter::kWidth - 2 * margin;
+        std::istringstream is(s); std::string word, lineS;
+        auto flush = [&]() { need(size + 4); w.text(margin, y + size, size, lineS, bold, r, g, b); y += size + 4; lineS.clear(); };
+        while (is >> word) {
+            std::string cand = lineS.empty() ? word : lineS + " " + word;
+            if (PdfWriter::textWidth(cand, size, bold) > maxW && !lineS.empty()) { flush(); lineS = word; }
+            else lineS = cand;
+        }
+        if (!lineS.empty()) flush();
+    }
+    // Table: columns as fractions of the width; cells are clipped to fit.
+    void table(const std::vector<double>& cols, const std::vector<std::string>& head, const std::vector<std::vector<std::string>>& rows,
+               int colourCol = -1) {
+        double W = PdfWriter::kWidth - 2 * margin, rh = 14, size = 8;
+        auto drawRow = [&](const std::vector<std::string>& cells, bool isHead) {
+            need(rh);
+            if (isHead) w.box(margin, y, W, rh, 0.89, 0.91, 0.95);
+            double x = margin;
+            for (std::size_t i = 0; i < cols.size() && i < cells.size(); ++i) {
+                double cw = cols[i] * W;
+                std::string c = cells[i];
+                while (!c.empty() && PdfWriter::textWidth(c, size, isHead) > cw - 6) c.pop_back();
+                if (c.size() < cells[i].size() && c.size() > 2) c = c.substr(0, c.size() - 2) + "..";
+                double r = 0, g = 0, b = 0;
+                if (!isHead && static_cast<int>(i) == colourCol) {
+                    bool good = cells[i].rfind("PASS", 0) == 0 || cells[i] == "verified";
+                    if (good) { g = 0.42; b = 0.18; } else { r = 0.65; }
+                }
+                w.text(x + 3, y + rh - 4, size, c, isHead || static_cast<int>(i) == colourCol, r, g, b);
+                x += cw;
+            }
+            w.line(margin, y + rh, margin + W, y + rh, 0.3, 0.7);
+            y += rh;
+        };
+        drawRow(head, true);
+        for (auto& r : rows) drawRow(r, false);
+        y += 4;
+    }
+};
+}  // namespace
+
+bool RecordsDb::exportPdf(const std::string& traineeId, const std::string& path) const {
+    const Trainee* t = findTrainee(traineeId);
+    if (!t) return false;
+    auto sess = sessionsFor(traineeId);
+    PdfDoc d;
+    d.footer = "IDS trainee record " + t->id + "  |  generated " + nowLocal();
+    d.start();
+    d.w.text(d.margin, d.y + 16, 16, "Indigenous Driving Simulator", true, 0.12, 0.16, 0.35);
+    d.y += 22;
+    d.w.text(d.margin, d.y + 12, 12, "Trainee performance record", false, 0.2, 0.2, 0.2);
+    d.y += 18;
+
+    d.heading("Trainee");
+    d.table({0.2, 0.3, 0.2, 0.3}, {"Service number", t->id, "Rank", t->rank},
+            {{"Name", t->name, "Unit", t->unit}, {"Course", t->course, "Training level", t->level}});
+    if (!t->notes.empty()) d.para("Notes: " + t->notes);
+
+    int passes = 0; double sum = 0;
+    for (auto* s : sess) { passes += s->passed; sum += s->score; }
+    d.heading("Summary");
+    d.para(std::to_string(sess.size()) + " assessed sessions, " + std::to_string(passes) + " passed" +
+           (sess.empty() ? std::string(".") : ", average score " + fmt("%.1f", sum / sess.size()) + "."));
+
+    d.heading("Lesson progress");
+    std::vector<std::vector<std::string>> rows;
+    for (auto& p : progress(traineeId))
+        rows.push_back({p.title.empty() ? p.lesson : p.title, p.level, std::to_string(p.attempts), std::to_string(p.passes),
+                        fmt("%.1f", p.bestScore), fmt("%.1f", p.lastScore), p.passes ? "PASSED" : "NOT YET PASSED"});
+    d.table({0.38, 0.11, 0.08, 0.07, 0.08, 0.1, 0.18}, {"Lesson", "Level", "Tries", "Passes", "Best", "Latest", "Status"}, rows, 6);
+
+    d.heading("Session history");
+    rows.clear();
+    for (auto* s : sess)
+        rows.push_back({s->startedAt.substr(0, 16), s->lessonTitle.empty() ? s->lesson : s->lessonTitle, s->vehicle,
+                        fmt("%.1f", s->score) + "/" + fmt("%.0f", s->passMark), s->passed ? "PASS" : "FAIL", std::to_string(s->criticalErrors),
+                        s->instructor, s->verified < 0 ? "not checked" : s->verified ? "verified" : "MISMATCH"});
+    d.table({0.15, 0.27, 0.12, 0.09, 0.07, 0.06, 0.12, 0.12}, {"Date", "Lesson", "Vehicle", "Score", "Result", "Crit.", "Instructor", "Replay"}, rows, 4);
+
+    for (auto* s : sess) {
+        d.heading(s->startedAt.substr(0, 16) + "  " + (s->lessonTitle.empty() ? s->lesson : s->lessonTitle));
+        d.para("Score " + fmt("%.1f", s->score) + " (pass mark " + fmt("%.0f", s->passMark) + "): " + (s->passed ? "PASS" : "FAIL") + ".  Finish: " + s->finishReason +
+               ".  Duration " + fmt("%.0f", s->metrics.get("duration_s", 0.0)) + " s, distance " + fmt("%.0f", s->metrics.get("distance_m", 0.0)) +
+               " m, max speed " + fmt("%.0f", s->metrics.get("max_speed_kph", 0.0)) + " km/h.  Vehicle: " + (s->vehicleName.empty() ? s->vehicle : s->vehicleName) + ".",
+               9, false, s->passed ? 0.0 : 0.5, s->passed ? 0.3 : 0.0, 0.0);
+        rows.clear();
+        for (auto& e : s->events.items())
+            rows.push_back({fmt("%.1f", e.get("t", 0.0)), e.get("rule", ""), e.get("message", ""), e.getBool("critical", false) ? "CRITICAL" : (e.get("penalty", 0.0) > 0 ? fmt("-%.1f", e.get("penalty", 0.0)) : std::string("0"))});
+        if (!rows.empty()) d.table({0.1, 0.2, 0.55, 0.15}, {"Time (s)", "Rule", "Event", "Penalty"}, rows, 3);
+        else d.para("No penalties recorded.", 9);
+        for (auto& n : s->notes.items()) d.para("Instructor note at " + fmt("%.1f", n.get("t", 0.0)) + " s: " + n.get("text", ""), 8.5);
+        if (!s->remarks.empty()) d.para("Instructor remarks: " + s->remarks, 9, true);
+    }
+
+    d.need(90); d.y += 50;
+    double cw = (PdfWriter::kWidth - 2 * d.margin) / 3;
+    const char* sig[] = {"Instructor signature / date", "Trainee signature / date", "Chief instructor"};
+    for (int i = 0; i < 3; ++i) {
+        d.w.line(d.margin + i * cw, d.y, d.margin + i * cw + cw - 20, d.y, 0.6);
+        d.w.text(d.margin + i * cw, d.y + 11, 8, sig[i]);
+    }
+    d.y += 24;
+    d.para(kDisclaimer, 7.5, false, 0.4, 0.4, 0.4);
+    return d.w.save(path);
+}
+
+}  // namespace ids

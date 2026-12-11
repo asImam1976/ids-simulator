@@ -1,0 +1,9 @@
+#!/bin/sh
+# ids-simulator-common postrm. Trainee records and session recordings are always kept.
+# "apt purge" also removes the workspace's data folder (maps, lessons and calibration made here).
+set -e
+if [ "$1" = purge ]; then
+  rm -rf /var/lib/ids-simulator/data /var/lib/ids-simulator/stations.txt /var/lib/ids-simulator/shared_drive.txt
+  rmdir /var/lib/ids-simulator/records /var/lib/ids-simulator/sessions /var/lib/ids-simulator 2>/dev/null || true
+fi
+exit 0

@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic OpenDRIVE test fixture for ids_roadnet_tests (not real-world data). -->
+<OpenDRIVE>
+  <header revMajor="1" revMinor="6" name="geometry test" version="1">
+    <geoReference><![CDATA[+proj=tmerc +lat_0=0 +lon_0=0 +k=1 +x_0=0 +y_0=0 +ellps=WGS84 +units=m]]></geoReference>
+  </header>
+  <road name="Test &amp; curve" length="208.5398163" id="1" junction="-1">
+    <type s="0" type="town"><speed max="50" unit="km/h"/></type>
+    <planView>
+      <geometry s="0" x="0" y="0" hdg="0" length="100"><line/></geometry>
+      <geometry s="100" x="100" y="0" hdg="0" length="78.5398163"><arc curvature="0.02"/></geometry>
+      <geometry s="178.5398163" x="150" y="50" hdg="1.5707963268" length="30"><spiral curvStart="0.02" curvEnd="0"/></geometry>
+    </planView>
+    <elevationProfile><elevation s="0" a="10" b="0.05" c="0" d="0"/></elevationProfile>
+    <lanes>
+      <laneSection s="0">
+        <left>
+          <lane id="2" type="shoulder" level="false"><width sOffset="0" a="1.0" b="0" c="0" d="0"/></lane>
+          <lane id="1" type="driving" level="false"><width sOffset="0" a="3.5" b="0" c="0" d="0"/></lane>
+        </left>
+        <center><lane id="0" type="none" level="false"/></center>
+        <right>
+          <lane id="-1" type="driving" level="false"><width sOffset="0" a="3.5" b="0" c="0" d="0"/><speed sOffset="0" max="60" unit="km/h"/></lane>
+          <lane id="-2" type="shoulder" level="false"><width sOffset="0" a="1.0" b="0" c="0" d="0"/><material sOffset="0" surface="gravel"/></lane>
+        </right>
+      </laneSection>
+    </lanes>
+  </road>
+  <road name="param" length="50" id="2" junction="-1">
+    <planView>
+      <geometry s="0" x="-400" y="0" hdg="1.5707963268" length="50">
+        <paramPoly3 aU="0" bU="50" cU="0" dU="0" aV="0" bV="0" cV="0" dV="0" pRange="normalized"/>
+      </geometry>
+    </planView>
+    <lanes>
+      <laneOffset s="0" a="1.75" b="0" c="0" d="0"/>
+      <laneSection s="0">
+        <right><lane id="-1" type="driving"><width sOffset="0" a="3.5" b="0" c="0" d="0"/></lane></right>
+      </laneSection>
+    </lanes>
+  </road>
+  <road name="poly" length="40" id="3" junction="-1">
+    <planView>
+      <geometry s="0" x="-400" y="-200" hdg="0" length="40"><poly3 a="0" b="0" c="0.001" d="0"/></geometry>
+    </planView>
+    <lanes>
+      <laneSection s="0">
+        <right><lane id="-1" type="driving"><width sOffset="0" a="3.0" b="0" c="0" d="0"/><material surface="laterite"/></lane></right>
+      </laneSection>
+    </lanes>
+  </road>
+</OpenDRIVE>

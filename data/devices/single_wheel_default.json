@@ -1,0 +1,17 @@
+{
+  "name": "Single USB wheel with built-in pedals (first connected device)",
+  "comment": "Empty device GUID means 'first connected joystick'. Axis numbers vary by product and driver: confirm with --list-devices.",
+  "wheel_rotation_deg": 900,
+  "axes": {
+    "steering": { "device": "", "axis": 0, "raw_min": -32768, "raw_max": 32767, "deadzone_low": 0.0, "deadzone_high": 0.0 },
+    "throttle": { "device": "", "axis": 1, "raw_min": 32767, "raw_max": -32768, "deadzone_low": 0.03, "deadzone_high": 0.02 },
+    "brake":    { "device": "", "axis": 2, "raw_min": 32767, "raw_max": -32768, "deadzone_low": 0.03, "deadzone_high": 0.02 },
+    "clutch":   { "device": "", "axis": 3, "raw_min": 32767, "raw_max": -32768, "deadzone_low": 0.05, "deadzone_high": 0.05 }
+  },
+  "buttons": {
+    "shift_up": { "device": "", "button": 4 },
+    "shift_down": { "device": "", "button": 5 },
+    "starter": { "device": "", "button": 0 }
+  },
+  "force_feedback": { "max_torque_nm": 2.5, "gain": 1.0 }
+}

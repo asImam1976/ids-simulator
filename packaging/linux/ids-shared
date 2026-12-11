@@ -1,0 +1,22 @@
+#!/bin/sh
+# IDS shared driving launcher. Reads /var/lib/ids-simulator/shared_drive.txt (host, slot, lesson, host_auto).
+#   ids-shared join   this driver station joins the host in its slot
+#   ids-shared host   this PC hosts the shared world (no screen needed)
+IDS_HOME="${IDS_HOME:-/var/lib/ids-simulator}"
+host=127.0.0.1; slot=0; lesson=shared_kaduna_traffic; host_auto=no
+cfg="$IDS_HOME/shared_drive.txt"
+if [ -f "$cfg" ]; then
+  while IFS='=' read -r k v; do
+    v="$(echo "$v" | tr -d '\r' | sed 's/[[:space:]]*$//')"
+    case "$k" in host) host="$v";; slot) slot="$v";; lesson) lesson="$v";; host_auto) host_auto="$v";; esac
+  done < "$cfg"
+fi
+mode="${1:-join}"; [ $# -gt 0 ] && shift
+if [ "$mode" = host ]; then
+  auto=""; [ "$host_auto" = yes ] && auto="--auto"
+  echo "Hosting data/lessons/$lesson.json (stations join on UDP 9100 + slot). Close this window to stop."
+  # shellcheck disable=SC2086
+  exec /usr/bin/ids_headless --lesson "data/lessons/$lesson.json" --serve $auto "$@"
+fi
+echo "Joining shared drive on $host as slot $slot ..."
+exec /usr/bin/ids_viewer --join "$host" --slot "$slot" --devices data/devices/station.json "$@"

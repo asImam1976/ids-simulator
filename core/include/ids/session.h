@@ -1,0 +1,151 @@
+// IDS Engine - training session: lesson + world + assessment + recording/replay + instructor
+// control + telemetry. Both the 3D viewer and the headless runner drive a Session, so the
+// behaviour (and score) of a lesson is identical in either.
+#pragma once
+#include <cstdint>
+#include <sstream>
+#include <string>
+#include <vector>
+#include <memory>
+#include "ids/assessment.h"
+#include "ids/interaction.h"
+#include "ids/net.h"
+#include "ids/traffic.h"
+#include "ids/world.h"
+
+namespace ids {
+
+#pragma pack(push, 1)
+// UDP telemetry packet (little-endian), sent at 100 Hz. See docs/INTERFACES.md.
+struct TelemetryPacketV1 {
+    char magic[4];            // "IDS1"
+    std::uint32_t sequence;
+    std::uint32_t status;     // bit0 paused, bit1 emergency stop, bit2 lesson finished, bit3 input fault
+    float time;
+    float position[3];        // world m
+    float velocity[3];        // world m/s
+    float yaw, pitch, roll;   // rad
+    float accelBody[3];       // specific force, body frame (x fwd, y left, z up), m/s^2
+    float angVelBody[3];      // rad/s
+    float speed;              // m/s
+    float engineRpm;
+    std::int32_t gear;
+    float steeringWheelDeg, throttle, brake, clutch;
+    float ffbTorqueNm;
+    float wheelSlipRatio[4], wheelSlipAngle[4], suspensionCompression[4];
+    float score;
+};
+#pragma pack(pop)
+
+// Shared sessions (docs/MULTIDRIVER.md): a lesson file with a "drivers" array puts several trainee
+// vehicles in one world, each running its own lesson (and assessor) on the same map, with AI
+// traffic and pedestrians from its "traffic" block. Slot 0 uses the members `lesson`, `assessor`,
+// `traineeId`, `traineeName` and `inputFault`, so single-driver code keeps working unchanged; the
+// *Of(slot) accessors cover every slot. A plain lesson may also carry a "traffic" block.
+class Session {
+public:
+    static constexpr const char* kVersion = "ids-engine 0.1.0";
+
+    bool load(const std::string& lessonPath, const std::string& dataDir, std::string* error = nullptr);
+    void reset();
+    void tick(const DriverInputs& in);         // one 10 ms control tick (no-op while paused); other slots keep their last inputs
+    void tickAll(const std::vector<DriverInputs>& in);   // one tick with inputs for every slot
+    Json command(const std::string& cmd);       // instructor/automation command, recorded for replay ("@N cmd" targets slot N)
+    void setInputFault(bool lost) { setInputFault(0, lost); }   // device dropout -> controlled stop
+    void setInputFault(int slot, bool lost);
+    bool finished() const;                      // every slot finished
+
+    // networking
+    bool enableTelemetry(const std::string& host, int port);
+    bool enableInstructorPort(int port);        // shared sessions also listen on port+1 .. port+N-1 (one per slot)
+    void pollNetwork();                         // apply queued instructor commands, send telemetry, serve driver stations
+
+    // recording / replay
+    Json recording(int slot = 0) const;
+    static Json replay(const Json& recording, const std::string& dataDir, std::uint64_t* hashOut = nullptr);
+    std::uint64_t stateHash() const;
+    TelemetryPacketV1 telemetryPacket(int slot) const { return buildPacket(slot); }
+
+    // Instructor-station support (see docs/INTERFACES.md). None of these change the simulation.
+    std::uint64_t generation() const { return generation_; }  // increments on every reset/load
+    std::string traineeId, traineeName;         // set by the instructor; stored in the recording
+
+    World world;
+    Lesson lesson;                              // slot 0 (the only slot of a single-driver lesson)
+    Assessor assessor;                          // slot 0
+    bool paused = false, emergencyStop = false, inputFault = false;
+    std::vector<std::string> log;               // human-readable event log (time-stamped)
+    std::string lessonPath, dataDir;
+
+    // shared sessions and traffic
+    TrafficSystem traffic;
+    bool shared = false;                        // loaded from a lesson with "drivers"
+    std::string sharedId, sharedTitle;          // the shared lesson (lesson/assessor hold slot 0's own lesson)
+    int slots() const { return 1 + static_cast<int>(extra_.size()); }
+    Lesson& lessonOf(int slot) { return slot <= 0 ? lesson : extra_[static_cast<std::size_t>(slot - 1)]->lesson; }
+    const Lesson& lessonOf(int slot) const { return slot <= 0 ? lesson : extra_[static_cast<std::size_t>(slot - 1)]->lesson; }
+    Assessor& assessorOf(int slot) { return slot <= 0 ? assessor : extra_[static_cast<std::size_t>(slot - 1)]->assessor; }
+    const Assessor& assessorOf(int slot) const { return slot <= 0 ? assessor : extra_[static_cast<std::size_t>(slot - 1)]->assessor; }
+    std::string traineeIdOf(int slot) const { return slot <= 0 ? traineeId : extra_[static_cast<std::size_t>(slot - 1)]->traineeId; }
+    std::string traineeNameOf(int slot) const { return slot <= 0 ? traineeName : extra_[static_cast<std::size_t>(slot - 1)]->traineeName; }
+    std::string slotLabel(int slot) const;
+    bool inputFaultOf(int slot) const { return slot <= 0 ? inputFault : extra_[static_cast<std::size_t>(slot - 1)]->inputFault; }
+    const DriverInputs& lastInputsOf(int slot) const { return lastIn_[static_cast<std::size_t>(slot)]; }
+    // Inputs from a driver station joined over the network (ids_viewer --join). True while the
+    // station is connected; the host app then uses these inputs for that slot.
+    bool stationInput(int slot, DriverInputs& out) const;
+    int stationCount() const;
+
+    // Feeds a recording into a session tick by tick (Session::replay and ReplayPlayer).
+    class ReplayFeed {
+    public:
+        void begin(int slots);
+        void step(Session& s, const Json& rec); // commands for this tick, inputs in force, then one tick
+    private:
+        std::size_t ci_ = 0;
+        std::vector<std::size_t> ii_;
+        std::vector<DriverInputs> cur_;
+    };
+
+private:
+    struct DriverSlot {
+        Lesson lesson;
+        Assessor assessor;
+        std::string traineeId, traineeName, label;
+        bool inputFault = false;
+    };
+    struct StationClient { std::string host; int port = 0; double lastSeen = 0; DriverInputs in; std::uint32_t seq = 0; bool hasInput = false; };
+    void applyScripted();
+    void logLine(double t, const std::string& s);
+    TelemetryPacketV1 buildPacket(int slot = 0) const;
+    Json stationCommand(const std::string& cmd, const std::string& head, std::istringstream& is, int slot);
+    Json commandForSlot(const std::string& cmd, int slot);
+    void handleDatagram(int slot, const char* buf, int n, const std::string& host, int port);
+    void sendStationSnapshots();
+    UdpSocket& slotSocket(int slot);
+
+    std::vector<std::unique_ptr<DriverSlot>> extra_;      // slots 1..N-1
+    std::vector<std::string> slotLabels_;
+    std::vector<InteractionAssessor> interact_;            // every slot
+    InteractionRules interactionRules_;
+    TrafficConfig trafficCfg_;
+    std::vector<std::vector<std::pair<long long, Json>>> recInputs_;   // per slot
+    std::vector<std::string> lastRecorded_;
+    std::vector<DriverInputs> lastIn_;
+    std::vector<std::pair<long long, std::string>> recCommands_;
+    std::vector<std::string> pending_;
+    UdpSocket telemetrySock_, instructorSock_;
+    std::vector<std::unique_ptr<UdpSocket>> slotSocks_;   // instructor port + slot (slots 1..N-1)
+    int instructorPort_ = 0;
+    std::string telHost_; int telPort_ = 0;
+    std::uint32_t seq_ = 0;
+    // instructor station: extra telemetry subscribers (separate from the motion destination)
+    struct Subscriber { std::string host; int port; double expires; int slot; };
+    std::vector<Subscriber> subscribers_;
+    std::vector<StationClient> stations_;                 // joined driver stations, by slot (port 0 = none)
+    double netClock_ = 0;                       // wall-independent counter of pollNetwork calls (s)
+    std::vector<std::string> recordingCache_;
+    std::uint64_t generation_ = 0;
+};
+
+}  // namespace ids

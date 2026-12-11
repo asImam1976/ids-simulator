@@ -1,0 +1,129 @@
+// IDS Engine - terrain, surfaces, road network and static obstacles.
+#pragma once
+#include <string>
+#include <unordered_map>
+#include <vector>
+#include "ids/json.h"
+#include "ids/math.h"
+
+namespace ids {
+
+enum class Surface { Asphalt = 0, Concrete, Gravel, Dirt, Grass, Mud, Count };
+const char* surfaceName(Surface s);
+Surface surfaceFromName(const std::string& n);
+
+struct SurfaceProps {
+    double mu;          // peak friction scale (dry)
+    double muWetScale;  // multiplier when wet
+    double rolling;     // rolling resistance coefficient
+    double roughness;   // vertical noise amplitude [m] for unsealed surfaces
+};
+SurfaceProps surfaceProps(Surface s);
+
+// Oriented rectangle on the ground plane.
+struct OrientedRect {
+    Vec3 center;          // z ignored
+    double heading = 0;   // rad, direction of the local +x (length) axis
+    double length = 10, width = 10;
+    bool contains(double x, double y) const;
+    // Local coordinates (s along length from centre, t across).
+    void toLocal(double x, double y, double& s, double& t) const;
+};
+
+// A road ramp/hill: rises at `grade` over `rise` metres of length, flat top, then descends.
+struct Ramp {
+    OrientedRect area;      // footprint; length axis is the uphill direction
+    double grade = 0.1;     // rise/run
+    double upLength = 20;   // run of the uphill section
+    double topLength = 10;  // flat plateau
+    double downLength = 20; // run of the downhill section (same grade)
+    double heightAt(double x, double y) const;
+};
+
+struct SurfaceZone {
+    OrientedRect area;
+    Surface surface = Surface::Asphalt;
+    bool wet = false;
+};
+
+// Lane centreline polyline with a width. Used for rendering markings and lane-position scoring.
+struct Lane {
+    std::string id;
+    std::vector<Vec3> points;  // z ignored
+    double width = 3.5;
+    double speedLimitKph = 50;
+    // Signed lateral offset of (x,y) from the centreline (left positive) and distance along.
+    bool project(double x, double y, double& lateral, double& along, double& headingOut) const;
+};
+
+// Paved or unpaved strip that follows a polyline (one per lane of an imported road network).
+// Points carry their elevation (z) and the full strip width at that point.
+struct RoadStrip {
+    std::string id;
+    Surface surface = Surface::Asphalt;
+    bool wet = false;
+    std::vector<Vec3> points;
+    std::vector<double> widths;
+};
+
+struct Obstacle {
+    enum class Kind { Cone, Box } kind = Kind::Cone;
+    std::string id;
+    OrientedRect area;     // footprint; for cones length=width=diameter
+    double height = 0.7;
+};
+
+class Terrain {
+public:
+    void load(const Json& map);
+    void clear();
+
+    double height(double x, double y) const;
+    Vec3 normal(double x, double y) const;
+    Surface surface(double x, double y) const;
+    bool isWet(double x, double y) const;
+    double friction(double x, double y) const;  // combined mu scale incl. wetness
+    double rolling(double x, double y) const;
+
+    void setGlobalWet(bool w) { globalWet_ = w; }
+    bool globalWet() const { return globalWet_; }
+
+    const std::vector<Lane>& lanes() const { return lanes_; }
+    const std::vector<Obstacle>& obstacles() const { return obstacles_; }
+    const std::vector<SurfaceZone>& zones() const { return zones_; }
+    const std::vector<Ramp>& ramps() const { return ramps_; }
+    const std::vector<RoadStrip>& roads() const { return roads_; }
+    // Map bounds (imported road networks); false if the map does not define them.
+    bool bounds(double& x0, double& y0, double& x1, double& y1) const {
+        x0 = bounds_[0]; y0 = bounds_[1]; x1 = bounds_[2]; y1 = bounds_[3]; return hasBounds_;
+    }
+    double extent() const { return extent_; }
+    Surface baseSurface() const { return base_; }
+    const std::string& name() const { return name_; }
+    const Json& raw() const { return raw_; }
+
+private:
+    Json raw_;
+    std::string name_ = "flat";
+    double extent_ = 500;  // half-size of the playable square
+    Surface base_ = Surface::Asphalt;
+    bool globalWet_ = false;
+    std::vector<Ramp> ramps_;
+    std::vector<SurfaceZone> zones_;
+    std::vector<Lane> lanes_;
+    std::vector<Obstacle> obstacles_;
+    // Imported road strips and their spatial index (uniform grid of segment references).
+    struct NearRoad { int strip; double dEdge; double z; };
+    void indexRoads();
+    int nearRoads(double x, double y, double radius, NearRoad* out, int maxOut) const;
+    double roadGroundHeight(double x, double y) const;   // exact blend (slow)
+    double cachedRoadHeight(double x, double y) const;   // bilinear over a lazily built 2 m grid
+    std::vector<RoadStrip> roads_;
+    std::unordered_map<long long, std::vector<std::pair<int, int>>> roadGrid_;
+    mutable std::unordered_map<long long, std::vector<double>> heightTiles_;
+    double groundHeight_ = 0;
+    bool hasBounds_ = false;
+    double bounds_[4] = {0, 0, 0, 0};
+};
+
+}  // namespace ids

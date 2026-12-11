@@ -1,0 +1,179 @@
+{
+  "id": "toyota_coaster_42d_deluxe30_mt",
+  "name": "Toyota Coaster 4.2 diesel Deluxe 30-seat, manual",
+  "category": "intermediate",
+  "validation_status": "FLEET REFERENCE (dimensions, masses, engine, tyres, turning radius from IDS Reference Vehicle Data annex (Dec 2026)). Gear/final-drive ratios, axle masses, CG and suspension are NOT in the annex and remain estimates: measure on the reference vehicle (annex section 4).",
+  "notes": "Rear duals. Ventilated front discs, rear drums, 215/70 R17.5. Passenger mass applied as payload along the saloon.",
+  "dimensions": {
+    "length": 6.99,
+    "width": 2.275,
+    "height": 2.635,
+    "frame_height": 0.65
+  },
+  "body_sections": [
+    {
+      "x_from": -3.5,
+      "x_to": 3.5,
+      "top": 2.635
+    }
+  ],
+  "mass": {
+    "curb": 3630,
+    "cg_height": 1.1,
+    "cg_x": 0.05,
+    "payload_max": 2040,
+    "payload_region": [
+      -3.2,
+      2.2
+    ]
+  },
+  "aero": {
+    "cd": 0.55,
+    "frontal_area": 4.9
+  },
+  "tyre_default": {
+    "radius": 0.375,
+    "width": 0.215,
+    "vertical_stiffness": 450000,
+    "vertical_damping": 2000,
+    "mu": 0.9,
+    "nominal_load": 11000,
+    "peak_slip_ratio": 0.1,
+    "peak_slip_angle_deg": 6.0,
+    "relax_lat": 0.6
+  },
+  "axles": [
+    {
+      "x": 2.45,
+      "track": 1.8,
+      "steer": true,
+      "driven": false,
+      "ride_frequency_hz": 1.5,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 110,
+      "brake_torque": 5500,
+      "arm_length": 0.5,
+      "spring_length": 0.5
+    },
+    {
+      "x": -1.485,
+      "track": 1.6,
+      "steer": false,
+      "driven": true,
+      "ride_frequency_hz": 1.7,
+      "damping_ratio": 0.3,
+      "unsprung_mass": 170,
+      "brake_torque": 5000,
+      "arm_length": 0.45,
+      "spring_length": 0.5,
+      "tyre": {
+        "dual": true
+      }
+    }
+  ],
+  "steering": {
+    "lock_to_lock_deg": 1620,
+    "max_road_wheel_deg": 42,
+    "ackermann": 0.8,
+    "assist": 0.75,
+    "caster_trail": 0.03
+  },
+  "engine": {
+    "diesel": true,
+    "idle_rpm": 650,
+    "stall_rpm": 350,
+    "redline_rpm": 3800,
+    "limiter_rpm": 4000,
+    "inertia": 0.5,
+    "torque_curve": [
+      [
+        0,
+        0
+      ],
+      [
+        600,
+        170
+      ],
+      [
+        1000,
+        230
+      ],
+      [
+        1500,
+        265
+      ],
+      [
+        2000,
+        285
+      ],
+      [
+        2700,
+        285
+      ],
+      [
+        3200,
+        265
+      ],
+      [
+        3800,
+        241.3
+      ],
+      [
+        4100,
+        150
+      ]
+    ]
+  },
+  "gearbox": {
+    "type": "manual",
+    "ratios": [
+      5.045,
+      2.797,
+      1.61,
+      1.0,
+      0.722
+    ],
+    "reverse": -4.909,
+    "final_drive": 4.875,
+    "clutch_max_torque": 600,
+    "ratios_status": "PROVISIONAL - verify gearbox ratios, final-drive ratio and tyre rolling circumference for the exact fleet variant before using speed-per-gear or top speed for assessment."
+  },
+  "brakes": {
+    "abs": true,
+    "air_brakes": false,
+    "lag_time": 0.12,
+    "handbrake_torque": 4000
+  },
+  "driver": {
+    "eye": [
+      2.9,
+      0.55,
+      1.95
+    ],
+    "mirrors": [
+      [
+        3.45,
+        1.35,
+        1.9
+      ],
+      [
+        3.45,
+        -1.35,
+        1.9
+      ],
+      [
+        3.15,
+        0.0,
+        2.25
+      ]
+    ]
+  },
+  "reference": {
+    "kerb_mass_kg": 3630,
+    "gross_mass_kg": 5670,
+    "kerb_to_kerb_m": 13.0,
+    "wall_to_wall_m": 0,
+    "turning_note": "Annex: 6.5 m radius. No Toyota annex figure is confirmed as wall-to-wall. Published radii are doubled to diameters. IDS convention: kerb_to_kerb_m = outer tyre path diameter; wall_to_wall_m = outer body clearance diameter.",
+    "turning_convention_status": "PROVISIONAL kerb-to-kerb (annex 6.5 m radius, doubled)."
+  }
+}

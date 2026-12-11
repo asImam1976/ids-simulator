@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=IDS Driving in traffic (this PC)
+Comment=One trainee on Kaduna roads with AI traffic and pedestrians
+Exec=ids_viewer --lesson data/lessons/traffic_kaduna_unguwar_sarki.json --devices data/devices/station.json
+Icon=ids-simulator
+Terminal=false
+Categories=Education;Simulation;

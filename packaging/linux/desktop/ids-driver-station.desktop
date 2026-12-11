@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=IDS Driver Station
+Comment=Driver's 3D view with wheel, pedals and shifter
+Exec=ids_viewer --devices data/devices/station.json
+Icon=ids-simulator
+Terminal=false
+Categories=Education;Simulation;

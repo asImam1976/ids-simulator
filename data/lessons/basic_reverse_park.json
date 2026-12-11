@@ -1,0 +1,19 @@
+{
+  "id": "basic_reverse_park",
+  "title": "Basic 3: Reverse into a parking bay (Hiace)",
+  "level": "basic",
+  "description": "Drive past the bays, then reverse into bay A between the cones without touching them or the rear wall. Finish square in the bay with the handbrake applied.",
+  "map": "maps/training_ground.json",
+  "vehicle": "vehicles/toyota_hiace.json",
+  "start": { "position": [-15, -36], "heading_deg": 0, "engine_running": true },
+  "time_limit_s": 300,
+  "pass_mark": 70,
+  "rules": [
+    { "type": "collision", "name": "collision", "penalty_cone": 8, "penalty_collision": 30, "critical_collision": true },
+    { "type": "park_bay", "name": "bay_position", "center": [8, -46.5], "length": 7.4, "width": 3.6, "heading_deg": 90, "heading_tolerance_deg": 6, "penalty": 10 },
+    { "type": "speed_limit", "name": "speed", "kph": 10, "tolerance_kph": 2, "penalty": 5 },
+    { "type": "stall", "name": "stall", "penalty": 5 }
+  ],
+  "finish": { "center": [8, -46.5], "length": 7.4, "width": 3.6, "heading_deg": 90, "handbrake": true },
+  "autodriver": [{"path": [[-15, -36], [17.6, -36]], "cruise_kph": 10, "procedure": false}, {"path_before": [[13.5, -36]], "arc": {"center": [13.5, -41.5], "radius": 5.5, "from_deg": 90, "to_deg": 180, "step_deg": 5}, "path": [[8, -44], [8, -50.1]], "cruise_kph": 4, "reverse": true, "procedure": false, "brake_decel": 0.8}]
+}

@@ -1,0 +1,57 @@
+// IDS Engine - automatic reference driver.
+//
+// A closed-loop driver model that operates the vehicle through the same DriverInputs as a trainee
+// (steering wheel angle, pedals, clutch, gear lever, handbrake, indicators). It is used for
+// automated acceptance tests (identical inputs -> identical scores), for demonstrating lessons,
+// for vehicle-fidelity checks, and as a basis for AI traffic.
+#pragma once
+#include <vector>
+#include "ids/input.h"
+#include "ids/vehicle.h"
+
+namespace ids {
+
+struct AutoDriverPlan {
+    std::vector<Vec3> path;          // world XY points to follow (in order)
+    double cruiseKph = 30;
+    bool stopAtEnd = true;
+    bool hasStopPoint = false;       // intermediate stop (e.g. stop line) - front bumper target
+    Vec3 stopPoint;
+    double stopHoldSeconds = 2.0;
+    bool reverse = false;            // drive the path in reverse gear
+    bool doProcedure = true;         // seatbelt / mirror / signal before moving off
+    double brakeDecel = 1.8;         // planned deceleration for stops [m/s^2]
+    bool hazardWhenStopped = false;
+    double cornerLatAccel = 0;       // >0: slow for bends so lateral accel stays below this [m/s^2] (route lessons)
+
+    // Legs from a lesson's "autodriver" array (path points, cruise_kph, stop_point, reverse, ...).
+    static std::vector<AutoDriverPlan> fromLessonJson(const Json& legs);
+};
+
+class AutoDriver {
+public:
+    void setPlan(const AutoDriverPlan& p) { plan_ = p; phase_ = Phase::Start; timer_ = 0; stopDone_ = false; target_ = 0; pendingGear_ = 0; trafficHold_ = false; }
+    DriverInputs update(const Vehicle& v, double dt);
+    bool done() const { return phase_ == Phase::Done; }
+    // Traffic-aware speed cap [m/s] for the next update (AI traffic, pedestrians, give way).
+    // The driver stops and holds when the cap drops to zero and moves off again when it lifts.
+    void setSpeedCap(double mps, bool urgent = false) { capMps_ = mps; capUrgent_ = urgent; capUsed_ = true; }
+    const AutoDriverPlan& plan() const { return plan_; }
+    std::size_t targetIndex() const { return target_; }
+
+private:
+    enum class Phase { Start, Crank, Prepare, Launch, Drive, Stopping, Hold, Parking, Done };
+    double pursuitSteer(const Vehicle& v, double& distToEnd);
+    AutoDriverPlan plan_;
+    Phase phase_ = Phase::Start;
+    DriverInputs out_;
+    double timer_ = 0, shiftTimer_ = 0, integ_ = 0, sinceShift_ = 10;
+    std::size_t target_ = 0;
+    bool stopDone_ = false;
+    int pendingGear_ = 0;
+    double capMps_ = 1e9, capRamp_ = 1e9;
+    bool capUrgent_ = false, capUsed_ = false;
+    bool trafficHold_ = false;
+};
+
+}  // namespace ids

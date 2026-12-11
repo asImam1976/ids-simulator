@@ -1,0 +1,25 @@
+{
+  "id": "shared_kaduna_traffic",
+  "title": "Shared drive: central Kaduna with traffic (4 stations)",
+  "level": "intermediate",
+  "description": "Four trainees drive their own routes at the same time on the real central Kaduna road network (OpenStreetMap), among AI traffic and pedestrians. Each station is scored on its own route lesson plus following distance, giving way and pedestrian crossings. Station 2 and Station 4 share the Ali Akilu Road dual carriageway.",
+  "drivers": [
+    {"lesson": "route_kaduna_unguwar_sarki", "label": "Station 1"},
+    {"lesson": "route_kaduna_ali_akilu", "label": "Station 2"},
+    {"lesson": "route_kaduna_waziri_pategi", "label": "Station 3"},
+    {"lesson": "route_kaduna_ali_akilu_north", "label": "Station 4"}
+  ],
+  "traffic": {
+    "seed": 2026,
+    "vehicles": 28,
+    "pedestrians": 36,
+    "active_radius_m": 650,
+    "careless_pedestrian_share": 0.12,
+    "mix": {"car": 0.55, "minibus": 0.25, "tricycle": 0.12, "truck": 0.08}
+  },
+  "interaction": {
+    "following": {"min_headway_s": 2.0, "heavy_headway_s": 3.0, "min_speed_kph": 25, "min_duration_s": 3, "penalty": 3},
+    "give_way": {"penalty": 10, "critical": false},
+    "pedestrians": {"clearance_m": 1.5, "min_speed_kph": 8, "penalty": 10, "critical": false}
+  }
+}

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Starts the instructor station with every driver station listed in /var/lib/ids-simulator/stations.txt
+# (one HOST or HOST:PORT per line, # for comments). Extra arguments are passed on.
+IDS_HOME="${IDS_HOME:-/var/lib/ids-simulator}"
+args=""
+if [ -f "$IDS_HOME/stations.txt" ]; then
+  for s in $(sed -e 's/#.*//' "$IDS_HOME/stations.txt"); do args="$args --station $s"; done
+fi
+# shellcheck disable=SC2086
+exec /usr/bin/ids_instructor $args "$@"

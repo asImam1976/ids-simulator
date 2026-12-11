@@ -1,0 +1,24 @@
+{
+  "id": "basic_moveoff_stop",
+  "title": "Basic 1: Starting, moving off and stopping accurately",
+  "level": "basic",
+  "description": "Pre-drive: fasten seatbelt, start the engine, check mirrors, signal and move off. Keep lane position, keep below 30 km/h, stop with the front bumper at the stop line, then continue and stop in the finish box with the handbrake applied.",
+  "map": "maps/training_ground.json",
+  "vehicle": "vehicles/toyota_hilux.json",
+  "start": { "position": [-60, -1.75], "heading_deg": 0, "engine_running": false },
+  "time_limit_s": 300,
+  "pass_mark": 70,
+  "rules": [
+    { "type": "procedure", "name": "move_off_procedure", "steps": ["seatbelt", "mirror_check", "signal", "handbrake_release"], "penalty": 5, "window_s": 8 },
+    { "type": "speed_limit", "name": "speed", "kph": 30, "tolerance_kph": 3, "penalty": 5, "critical_over_kph": 50 },
+    { "type": "lane_keeping", "name": "lane_position", "penalty": 5, "tolerance": 0.2 },
+    { "type": "stop_line", "name": "stop_line_accuracy", "center": [60, -1.75], "length": 0.3, "width": 3.5, "heading_deg": 0,
+      "tolerance": 0.5, "penalty": 10, "missed_penalty": 30, "critical_if_missed": true },
+    { "type": "stall", "name": "stall", "penalty": 5 },
+    { "type": "gear_grind", "name": "gear_selection", "penalty": 2 },
+    { "type": "harsh_braking", "name": "smooth_braking", "max_decel_g": 0.45, "penalty": 3 },
+    { "type": "collision", "name": "collision", "penalty_cone": 5, "penalty_collision": 30, "critical_collision": true }
+  ],
+  "finish": { "center": [120, -1.75], "length": 14, "width": 3.5, "heading_deg": 0, "handbrake": true },
+  "autodriver": [{"path": [[-60, -1.75], [124, -1.75]], "cruise_kph": 25, "stop_point": [60, -1.75]}]
+}

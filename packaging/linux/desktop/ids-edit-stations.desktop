@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=IDS Edit instructor station list
+Comment=Driver station IP addresses for the instructor station
+Exec=xdg-open /var/lib/ids-simulator/stations.txt
+Icon=accessories-text-editor
+Terminal=false
+Categories=Education;Simulation;

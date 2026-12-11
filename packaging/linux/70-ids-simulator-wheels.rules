@@ -1,0 +1,18 @@
+# IDS Simulator: let the logged-in user open wheels, pedals and shifters directly.
+# Joysticks (/dev/input/event*, js*) already get seat access from systemd; these rules add the raw
+# HID nodes that SDL2 uses for some wheels' force feedback and LEDs, for common sim-racing brands.
+# Logitech
+KERNEL=="hidraw*", ATTRS{idVendor}=="046d", TAG+="uaccess"
+# Thrustmaster
+KERNEL=="hidraw*", ATTRS{idVendor}=="044f", TAG+="uaccess"
+# Fanatec
+KERNEL=="hidraw*", ATTRS{idVendor}=="0eb7", TAG+="uaccess"
+# MOZA Racing
+KERNEL=="hidraw*", ATTRS{idVendor}=="346e", TAG+="uaccess"
+# Simagic
+KERNEL=="hidraw*", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="0522", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="3670", TAG+="uaccess"
+# Heusinkveld
+KERNEL=="hidraw*", ATTRS{idVendor}=="30b7", TAG+="uaccess"
+# Any other device the input layer classifies as a joystick (event nodes, for force feedback)
+SUBSYSTEM=="input", ENV{ID_INPUT_JOYSTICK}=="1", TAG+="uaccess"

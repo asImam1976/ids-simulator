@@ -1,0 +1,7 @@
+build/
+sessions/
+*.png
+!docs/images/*.png
+/records/
+build-*/
+dist/

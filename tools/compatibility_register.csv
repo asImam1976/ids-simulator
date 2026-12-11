@@ -1,0 +1,4 @@
+station_id,category,make,model,firmware,os_version,driver_version,engine_version,connection,device_guid,calibration_file,steering_direction_ok,steering_range_ok,centring_ok,ffb_direction_ok,ffb_torque_limit_nm,pedal_axes_independent,shifter_hpattern_ok,handbrake_ok,reconnection_ok,adapters_or_plugins,functions_demonstrated,pending_verification,verified_by,date
+IDS-01,wheelbase,<make>,<model>,<fw>,Windows 11 23H2,<driver>,ids-engine 0.1.0,USB,<guid from --list-devices>,data/devices/<file>.json,,,,,,,,,,,,,,
+IDS-01,pedals,<make>,<model>,<fw>,Windows 11 23H2,<driver>,ids-engine 0.1.0,USB,<guid>,data/devices/<file>.json,,,,,,,,,,,,,,
+IDS-01,shifter,<make>,<model>,<fw>,Windows 11 23H2,<driver>,ids-engine 0.1.0,USB,<guid>,data/devices/<file>.json,,,,,,,,,,,,,,

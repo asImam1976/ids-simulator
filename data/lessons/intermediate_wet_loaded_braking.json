@@ -1,0 +1,21 @@
+{
+  "id": "intermediate_wet_loaded_braking",
+  "title": "Intermediate 1: Loaded emergency stop on a wet surface (Coaster)",
+  "level": "intermediate",
+  "description": "Coaster carrying 2,000 kg of passengers. Accelerate to at least 45 km/h, and on reaching the brake marker perform a controlled emergency stop on the wet pad. Stopping distance and stability are recorded.",
+  "map": "maps/training_ground.json",
+  "vehicle": "vehicles/toyota_coaster.json",
+  "payload_kg": 2000,
+  "start": { "position": [-150, -1.75], "heading_deg": 0, "engine_running": true },
+  "time_limit_s": 240,
+  "pass_mark": 70,
+  "rules": [
+    { "type": "stopping_distance", "name": "wet_stop", "center": [170, -1.75], "length": 1.5, "width": 3.5, "heading_deg": 0,
+      "min_entry_kph": 45, "max_m": 32, "penalty": 15, "critical": false },
+    { "type": "lane_keeping", "name": "lane_position", "penalty": 10, "tolerance": 0.3, "min_duration_s": 0.3 },
+    { "type": "speed_limit", "name": "speed", "kph": 60, "tolerance_kph": 3, "penalty": 5 },
+    { "type": "collision", "name": "collision", "penalty_cone": 5, "penalty_collision": 30, "critical_collision": true }
+  ],
+  "finish": { "center": [195, -1.75], "length": 60, "width": 3.5, "heading_deg": 0, "handbrake": true },
+  "autodriver": [{"path": [[-150, -1.75], [194, -1.75]], "cruise_kph": 55, "brake_decel": 5.0, "procedure": false}]
+}

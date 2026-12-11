@@ -1,0 +1,20 @@
+{
+  "id": "basic_hill_start",
+  "title": "Basic 2: Hill start on a 12% grade",
+  "level": "basic",
+  "description": "Vehicle is held on the handbrake on a 12% uphill grade with the engine running. Select first gear, find the biting point, release the handbrake and move off without rolling back or stalling. Stop on the plateau with the handbrake applied.",
+  "map": "maps/training_ground.json",
+  "vehicle": "vehicles/toyota_hilux.json",
+  "start": { "position": [55, 58.25], "heading_deg": 0, "engine_running": true },
+  "time_limit_s": 180,
+  "pass_mark": 70,
+  "rules": [
+    { "type": "rollback", "name": "rollback", "max_m": 0.3, "critical_m": 1.0, "penalty": 10, "critical": true },
+    { "type": "stall", "name": "stall", "penalty": 10 },
+    { "type": "gear_grind", "name": "gear_selection", "penalty": 2 },
+    { "type": "speed_limit", "name": "speed", "kph": 20, "tolerance_kph": 3, "penalty": 5 },
+    { "type": "lane_keeping", "name": "lane_position", "penalty": 5, "tolerance": 0.3 }
+  ],
+  "finish": { "center": [72.5, 58.25], "length": 14, "width": 4, "heading_deg": 0, "handbrake": true },
+  "autodriver": [{"path": [[55, 58.25], [77, 58.25]], "cruise_kph": 12, "procedure": false}]
+}
