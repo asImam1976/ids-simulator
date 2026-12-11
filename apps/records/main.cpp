@@ -8,6 +8,7 @@
 #include <iostream>
 #include <string>
 #include <vector>
+#include "ids/analytics.h"
 #include "ids/records.h"
 #include "ids/replay_player.h"
 #ifdef _WIN32
@@ -86,7 +87,14 @@ static void usage() {
         "  signoff SESSION_ID approve|reject [--comment T]\n"
         "  syllabus ID             syllabus progress of a trainee (lesson states, level sign-offs)\n"
         "  signoff-level ID LEVEL [--comment T]          sign a completed level off; moves the trainee up\n"
-        "  override ID LESSON --reason T                 allow a lesson whose prerequisites are not met\n");
+        "  override ID LESSON --reason T                 allow a lesson whose prerequisites are not met\n"
+        "\n"
+        "Dashboards and course reports (dates YYYY-MM-DD, inclusive):\n"
+        "  dashboard ID [--from D] [--to D] [--pdf FILE] trainee progress: score trend, faults, syllabus, flags\n"
+        "  courses [--inactive]    course names with trainee counts\n"
+        "  course-report [--course C] [--unit U] [--level L] [--from D] [--to D] [--inactive]\n"
+        "                [--pdf FILE] [--csv PREFIX]     cohort summary (chief instructor, admin); --csv writes\n"
+        "                          PREFIX_trainees/lessons/faults/weekly/instructors.csv\n");
 }
 
 int main(int argc, char** argv) {
@@ -193,6 +201,43 @@ int main(int argc, char** argv) {
                 for (auto& l : L.lessons)
                     std::printf("  %-34s %-18s passes %d/%d%s  best %5.1f  %s%s\n", l.lesson.c_str(), lessonStateName(l.state), l.approved, l.needed,
                                 l.optional ? " (optional)" : "", l.bestScore, l.reason.c_str(), l.overridden ? "  [override]" : "");
+            }
+            return 0;
+        }
+        if (cmd == "courses") {
+            auto cs = listCourses(db, flag("--inactive"));
+            for (auto& c : cs) std::printf("%-32s %d trainee(s)\n", c.first.c_str(), c.second);
+            if (cs.empty()) std::printf("no trainee has a course yet (add-trainee ID --course NAME)\n");
+            return 0;
+        }
+        if (cmd == "dashboard" && args.size() >= 2) {
+            if (!db.findTrainee(args[1])) return fail("no trainee " + args[1]);
+            ReportFilter f; f.from = opt("--from"); f.to = opt("--to");
+            TraineeDashboard d = buildTraineeDashboard(db, args[1], f);
+            std::printf("%s", dashboardText(d).c_str());
+            std::string pdf = opt("--pdf");
+            if (!pdf.empty()) {
+                if (!exportDashboardPdf(db, d, pdf)) return fail("cannot write " + pdf);
+                std::printf("wrote %s\n", pdf.c_str());
+            }
+            return 0;
+        }
+        if (cmd == "course-report") {
+            if (!db.can(Perm::CourseReports)) return fail(db.currentUser() ? "course reports need a chief instructor or administrator account" : "log in first");
+            ReportFilter f;
+            f.course = opt("--course"); f.unit = opt("--unit"); f.level = opt("--level"); f.from = opt("--from"); f.to = opt("--to");
+            f.includeInactive = flag("--inactive");
+            CourseReport r = buildCourseReport(db, f);
+            std::printf("%s", courseReportText(r).c_str());
+            std::string pdf = opt("--pdf"), csvPrefix = opt("--csv");
+            if (!pdf.empty()) {
+                if (!exportCoursePdf(r, pdf)) return fail("cannot write " + pdf);
+                std::printf("wrote %s\n", pdf.c_str());
+            }
+            if (!csvPrefix.empty()) {
+                auto files = exportCourseCsvAll(r, csvPrefix);
+                if (files.size() != 5) return fail("cannot write " + csvPrefix + "_*.csv");
+                for (auto& fl : files) std::printf("wrote %s\n", fl.c_str());
             }
             return 0;
         }
