@@ -1,0 +1,169 @@
+{
+  "id": "offroad_mbt",
+  "title": "Tracked 2: main battle tank course (T-72)",
+  "level": "tracked",
+  "description": "41.5 t main battle tank on the tracked course: climb the 60 % slope and descend in a low gear, cross the 35 % side slope, drive through the mud and stop in the finish box with the parking brake on. This profile has no neutral pivot: turn on the move in first gear. Scored: pivot turns on sealed surfaces, rollover risk, slope limits, steep-descent control, stalls, cones and collisions.",
+  "map": "maps/offroad_training_area.json",
+  "vehicle": "vehicles/t72_mbt.json",
+  "start": {
+    "position": [
+      0,
+      -5
+    ],
+    "heading_deg": 0,
+    "engine_running": true
+  },
+  "time_limit_s": 600,
+  "pass_mark": 70,
+  "rules": [
+    {
+      "type": "procedure",
+      "name": "move_off_procedure",
+      "steps": [
+        "handbrake_release"
+      ],
+      "penalty": 3,
+      "window_s": 8
+    },
+    {
+      "type": "speed_limit",
+      "name": "offroad_speed",
+      "kph": 25,
+      "tolerance_kph": 3,
+      "critical_over_kph": 45,
+      "penalty": 5
+    },
+    {
+      "type": "rollover",
+      "name": "rollover",
+      "max_ltr": 0.9,
+      "min_duration_s": 0.3,
+      "angle_deg": 50,
+      "penalty": 15,
+      "critical": true
+    },
+    {
+      "type": "slope_limit",
+      "name": "slope_limits",
+      "min_duration_s": 1.0,
+      "penalty": 10
+    },
+    {
+      "type": "descent_control",
+      "name": "steep_descent",
+      "min_grade_percent": 15,
+      "kph": 12,
+      "penalty": 5
+    },
+    {
+      "type": "stall",
+      "name": "stall",
+      "penalty": 3
+    },
+    {
+      "type": "gear_grind",
+      "name": "gear_selection",
+      "penalty": 2
+    },
+    {
+      "type": "collision",
+      "name": "collision",
+      "penalty_cone": 3,
+      "penalty_collision": 30,
+      "critical_collision": true
+    },
+    {
+      "type": "pivot_turn",
+      "name": "pivot_turn",
+      "penalty": 10,
+      "forbidden_surfaces": [
+        "asphalt",
+        "concrete"
+      ]
+    }
+  ],
+  "finish": {
+    "center": [
+      300,
+      -30
+    ],
+    "length": 16,
+    "width": 10,
+    "heading_deg": 0,
+    "handbrake": true
+  },
+  "autodriver": [
+    {
+      "path": [
+        [
+          0,
+          -5
+        ],
+        [
+          25,
+          -6
+        ],
+        [
+          40,
+          -10
+        ],
+        [
+          50,
+          -17
+        ],
+        [
+          57,
+          -25
+        ],
+        [
+          64,
+          -29.5
+        ],
+        [
+          74,
+          -30,
+          6,
+          1
+        ],
+        [
+          84,
+          -30,
+          4,
+          1
+        ],
+        [
+          118,
+          -30,
+          4,
+          1
+        ],
+        [
+          128,
+          -30,
+          5,
+          1
+        ],
+        [
+          210,
+          -30,
+          5,
+          1
+        ],
+        [
+          255,
+          -30
+        ],
+        [
+          270,
+          -30
+        ],
+        [
+          300,
+          -30
+        ]
+      ],
+      "cruise_kph": 10,
+      "procedure": false
+    }
+  ]
+}

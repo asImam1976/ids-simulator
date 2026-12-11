@@ -6,7 +6,10 @@ std::vector<AutoDriverPlan> AutoDriverPlan::fromLessonJson(const Json& legs) {
     std::vector<AutoDriverPlan> out;
     for (auto& l : legs.items()) {
         AutoDriverPlan p;
-        for (auto& pt : l["path"].items()) p.path.push_back({pt[0].num(), pt[1].num(), 0});
+        for (auto& pt : l["path"].items()) {
+            p.path.push_back({pt[0].num(), pt[1].num(), 0});
+            p.pointKph.push_back(pt[2].num(0)); p.pointMaxGear.push_back(static_cast<int>(pt[3].num(0)));
+        }
         // optional arc helper: {"arc": {"center":[x,y], "radius":r, "from_deg":a, "to_deg":b, "step_deg":5}}
         if (l.has("arc")) {
             const Json& a = l["arc"];
@@ -22,6 +25,7 @@ std::vector<AutoDriverPlan> AutoDriverPlan::fromLessonJson(const Json& legs) {
             p.path = merged;
         }
         p.cruiseKph = l.get("cruise_kph", 25.0);
+        p.maxGear = static_cast<int>(l.get("max_gear", 0.0));
         p.stopAtEnd = l.getBool("stop_at_end", true);
         if (l.has("stop_point")) { p.hasStopPoint = true; p.stopPoint = {l["stop_point"][0].num(), l["stop_point"][1].num(), 0}; }
         p.stopHoldSeconds = l.get("stop_hold_s", 2.0);
@@ -159,6 +163,7 @@ DriverInputs AutoDriver::update(const Vehicle& v, double dt) {
                 }
             }
             double cruise = std::min(plan_.cruiseKph, condMaxKph_) / 3.6;
+            if (target_ < plan_.pointKph.size() && plan_.pointKph[target_] > 0) cruise = std::min(cruise, plan_.pointKph[target_] / 3.6);
             // stopping distance targets (front bumper at stop point / path end)
             double stopPointDist = 1e9, endDist = 1e9;
             if (plan_.hasStopPoint && !stopDone_) {
@@ -213,6 +218,8 @@ DriverInputs AutoDriver::update(const Vehicle& v, double dt) {
             double err = vDes - speed;
             integ_ = clamp(integ_ + err * dt, -3, 3);
             double cmd = 0.25 * err + 0.05 * integ_;
+            // Flagged steep sections (max_gear set): feed forward the grade so the climb does not bog down.
+            if (maxGearNow() > 0) cmd += clamp(std::sin(v.telemetry().pitch) * (plan_.reverse ? -1.5 : 1.5), -0.6, 0.6);
             out_.throttle = cmd > 0 ? clamp(cmd, 0.0, 0.85) : 0;
             out_.brake = cmd < -0.05 ? clamp(-cmd * 0.8, 0.0, 1.0) : 0;
             if (stopDist < 0.6 && speed < 1.5) { out_.brake = std::max(out_.brake, 0.5); out_.throttle = 0; }
@@ -232,9 +239,10 @@ DriverInputs AutoDriver::update(const Vehicle& v, double dt) {
                     const auto& R = v.profile().gearbox.forward;
                     bool settled = out_.clutch <= 0.0 && sinceShift_ > 1.2;
                     double rpmAfterUp = (g > 0 && g < static_cast<int>(R.size())) ? ps.engineRpm * R[static_cast<std::size_t>(g)] / R[static_cast<std::size_t>(g - 1)] : 0;
-                    if (settled && !plan_.reverse && g > 0 && g < v.powertrain().forwardGears() && ps.engineRpm > std::min(0.62 * red, 2300.0)
+                    if (settled && !plan_.reverse && g > 0 && g < (maxGearNow() > 0 ? std::min(maxGearNow(), v.powertrain().forwardGears()) : v.powertrain().forwardGears()) && ps.engineRpm > std::min(0.62 * red, 2300.0)
                         && rpmAfterUp > 1.5 * idle && out_.throttle > 0.05) { pendingGear_ = g + 1; shiftTimer_ = 0.5; sinceShift_ = 0; }
                     else if (settled && !plan_.reverse && g > 1 && ps.engineRpm < idle * 1.35) { pendingGear_ = g - 1; shiftTimer_ = 0.5; sinceShift_ = 0; }
+                    else if (settled && !plan_.reverse && maxGearNow() > 0 && g > maxGearNow()) { pendingGear_ = g - 1; shiftTimer_ = 0.5; sinceShift_ = 0; }
                     if (ps.gear == 0 && speed < 1.0 && out_.brake == 0 && !(stopDist < 1.0)) { out_.gear = driveGear; out_.clutch = 1; phase_ = Phase::Launch; }
                 }
             }

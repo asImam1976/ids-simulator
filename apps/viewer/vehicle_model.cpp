@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <cstdio>
+#include <functional>
 #include <map>
 #include <vector>
 #include "rlgl.h"
@@ -639,7 +640,13 @@ struct VehicleVisual {
     std::vector<std::pair<Vec3, double>> tWheels;   // (centre body coords, radius) for traffic
     Mesh tWheel{};
     double tWheelR = 0.3;
+    // protected / tracked vehicles (vehicle_armour.inl)
+    bool tracked = false, hasHatch = false;
+    Mesh sprocket{}, idler{}, trackLink{}, hatchLid{};
+    double linkPitch = 0.15;
+    Vec3 hatchPos;
     ~VehicleVisual() {
+        for (Mesh* m : {&sprocket, &idler, &trackLink, &hatchLid}) if (m->vertexCount) UnloadMesh(*m);
         for (auto& p : parts) { UnloadMesh(p.mesh); if (p.albedo.id) UnloadTexture(p.albedo); if (p.mat.id) UnloadTexture(p.mat); }
         for (auto& w : axleWheels) UnloadMesh(w.mesh);
         if (hasSteering) { UnloadMesh(steering); UnloadMesh(dial); UnloadMesh(needle); }
@@ -651,7 +658,7 @@ struct VehicleArt::PedMesh { Mesh walk{}, down{}; ~PedMesh() { UnloadMesh(walk);
 
 namespace {
 
-enum class Style { Pickup, Suv, Van, Bus, Truck, Sedan, Danfo };
+enum class Style { Pickup, Suv, Van, Bus, Truck, Sedan, Danfo, Armoured };
 
 Style styleFor(const ids::VehicleProfile& p) {
     std::string s = p.raw["render"].isObject() ? p.raw["render"].get("style", "") : std::string();
@@ -662,6 +669,7 @@ Style styleFor(const ids::VehicleProfile& p) {
     if (s == "truck") return Style::Truck;
     if (s == "sedan") return Style::Sedan;
     if (s == "danfo") return Style::Danfo;
+    if (s == "armoured" || p.tracks.enabled) return Style::Armoured;
     const std::string& id = p.id;
     if (id.find("tata") != std::string::npos || p.length > 7.5) return Style::Truck;
     if (id.find("coaster") != std::string::npos || p.height > 2.4) return Style::Bus;
@@ -780,6 +788,8 @@ MeshData steeringMesh(double R, int spokes3) {
     return m;
 }
 
+#include "vehicle_armour.inl"
+
 // Build everything for one profile.
 void buildVisual(VehicleVisual& vis, const ids::VehicleProfile& prof, bool hi, bool interior) {
     Style st = styleFor(prof);
@@ -800,6 +810,7 @@ void buildVisual(VehicleVisual& vis, const ids::VehicleProfile& prof, bool hi, b
         if (nst > 0) { vis.skin.zb = vis.rest[0].z; vis.skin.halfW = std::fabs(vis.rest[0].y); }
         if (nst > 24) vis.skin.xs.clear();   // shader holds 24 stations
     }
+    if (st == Style::Armoured) { buildArmouredVisual(vis, prof, hi); return; }
     auto arches = archesFor(prof, truck);
     MeshData extras, inner;
     const Vec3 eye = prof.driverEye;
@@ -1188,6 +1199,67 @@ VehicleVisual& VehicleArt::visualFor(const ids::Vehicle& v) {
 
 static Matrix bodyMatrix(const ids::Vehicle& v) { return toMatrix(v.frame(), v.position()); }
 
+// Tracks of a tracked vehicle: one loop per side over the idler, the road wheels (following their
+// suspension), the sprocket and the top run, drawn link by link and moving with the belt.
+static void drawTracks(Renderer& r, const ids::Vehicle& v, const VehicleVisual& vis) {
+    const auto& T = v.profile().tracks;
+    if (v.profile().axles.empty()) return;
+    double gauge = v.profile().axles[0].track;
+    struct P2 { double x, z; };
+    for (double side : {1.0, -1.0}) {
+        std::vector<P2> hubs; double R = 0.3, spin = 0;
+        for (const auto& w : v.wheels()) {
+            if (w.side != side) continue;
+            Vec3 hb = v.frame().transposeMul(v.body().nodes[static_cast<std::size_t>(w.hub)].pos - v.position());
+            hubs.push_back({hb.x, hb.z}); R = w.tyre.radius; spin = w.spinAngle;
+        }
+        if (hubs.empty()) continue;
+        std::sort(hubs.begin(), hubs.end(), [](const P2& a, const P2& b) { return a.x > b.x; });
+        bool sprocketFront = T.sprocketX > T.idlerX;
+        P2 cF = sprocketFront ? P2{T.sprocketX, T.sprocketZ} : P2{T.idlerX, T.idlerZ};
+        P2 cR = sprocketFront ? P2{T.idlerX, T.idlerZ} : P2{T.sprocketX, T.sprocketZ};
+        double rF = sprocketFront ? T.sprocketRadius : T.sprocketRadius * 0.95, rR = sprocketFront ? T.sprocketRadius * 0.95 : T.sprocketRadius;
+        const double inset = 0.05;   // link thickness: the outer face lies on the wheel radius
+        rF -= inset; rR -= inset; double rw = R - inset;
+        std::vector<P2> loop;
+        loop.push_back({cR.x, cR.z + rR});
+        for (int i = 0; i <= 10; ++i) { double a = ids::deg2rad(90.0 - 135.0 * i / 10); loop.push_back({cF.x + rF * std::cos(a), cF.z + rF * std::sin(a)}); }
+        for (const auto& h : hubs) loop.push_back({h.x, h.z - rw});
+        for (int i = 0; i <= 10; ++i) { double a = ids::deg2rad(225.0 - 135.0 * i / 10); loop.push_back({cR.x + rR * std::cos(a), cR.z + rR * std::sin(a)}); }
+        std::vector<double> acc{0};
+        for (std::size_t i = 1; i < loop.size(); ++i) acc.push_back(acc.back() + std::hypot(loop[i].x - loop[i - 1].x, loop[i].z - loop[i - 1].z));
+        double total = acc.back() + std::hypot(loop.front().x - loop.back().x, loop.front().z - loop.back().z);
+        loop.push_back(loop.front()); acc.push_back(total);
+        P2 cen{0, 0}; for (auto& p : loop) { cen.x += p.x; cen.z += p.z; } cen.x /= loop.size(); cen.z /= loop.size();
+        double pitch = vis.linkPitch;
+        int n = static_cast<int>(total / pitch);
+        double offset = std::fmod(spin * R, pitch); if (offset < 0) offset += pitch;
+        std::size_t seg = 1;
+        for (int i = 0; i < n; ++i) {
+            double s = offset + i * pitch;
+            while (seg + 1 < acc.size() && acc[seg] < s) ++seg;
+            const P2& a = loop[seg - 1]; const P2& b = loop[seg];
+            double L = std::max(1e-6, acc[seg] - acc[seg - 1]), t = (s - acc[seg - 1]) / L;
+            P2 p{a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t};
+            Vec3 tx{(b.x - a.x) / L, 0, (b.z - a.z) / L};
+            Vec3 nz{-tx.z, 0, tx.x};
+            if (nz.x * (p.x - cen.x) + nz.z * (p.z - cen.z) < 0) nz = nz * -1.0;
+            Mat3 Rl; Rl.c0 = tx; Rl.c2 = nz; Rl.c1 = nz.cross(tx);
+            DrawMesh(vis.trackLink, r.vertexMaterial(), toMatrix(v.frame() * Rl, v.bodyToWorld({p.x, side * gauge / 2, p.z})));
+        }
+        // sprocket and idler turn with the belt
+        for (int k = 0; k < 2; ++k) {
+            bool spr = k == 0;
+            double cx = spr ? T.sprocketX : T.idlerX, cz = spr ? T.sprocketZ : T.idlerZ, rr = spr ? T.sprocketRadius : T.sprocketRadius * 0.95;
+            Mat3 Rw = v.frame();
+            if (side < 0) Rw = Rw * Mat3::rotZ(kPi);
+            double ang = spin * R / rr;
+            Rw = Rw * Mat3::rotY(side < 0 ? -ang : ang);
+            DrawMesh(spr ? vis.sprocket : vis.idler, r.vertexMaterial(), toMatrix(Rw, v.bodyToWorld({cx, side * gauge / 2, cz})));
+        }
+    }
+}
+
 void VehicleArt::drawVehicle(Renderer& r, const ids::Vehicle& v, bool interior, double time) {
     VehicleVisual& vis = visualFor(v);
     Matrix M = bodyMatrix(v);
@@ -1233,6 +1305,15 @@ void VehicleArt::drawVehicle(Renderer& r, const ids::Vehicle& v, bool interior, 
         if (ws.dual) {
             for (double o : {-0.55, 0.55}) DrawMesh(ws.mesh, r.vertexMaterial(), toMatrix(R, hub + axis * (o * ws.width * 1.02)));
         } else DrawMesh(ws.mesh, r.vertexMaterial(), toMatrix(R, hub));
+    }
+    if (vis.tracked) drawTracks(r, v, vis);
+    if (vis.hasHatch) {
+        // driver's hatch lid: hinged at its rear edge, swung up and back when the hatch is open
+        bool open = &v == hatchOpenFor_;
+        double a = open ? ids::deg2rad(105.0) : 0.0;
+        Vec3 hinge = vis.hatchPos + Vec3{-0.34, 0, 0};
+        Vec3 c = hinge + Vec3{0.34 * std::cos(a), 0, 0.34 * std::sin(a)};
+        DrawMesh(vis.hatchLid, r.vertexMaterial(), toMatrix(v.frame() * Mat3::rotY(-a), v.bodyToWorld(c)));
     }
     // steering wheel and gauges (cab view)
     if (interior && vis.hasSteering && !r.inShadowPass()) {

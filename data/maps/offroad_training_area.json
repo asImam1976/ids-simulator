@@ -1,0 +1,220 @@
+{
+  "name": "Off-road driver training area (generic)",
+  "description": "Generic armoured-vehicle driver-training area: concrete hardstand, gravel track, 40 % climb (wheeled course), 60 % climb (tracked course), both climbs on concrete as on test slopes, 25 % and 35 % side slopes, mud sections and a dirt pivot pad. Layout is representative only: replace with the Army training area layout when available. Wheeled course runs along y = 0, tracked course along y = -30.",
+  "extent": 400,
+  "base_surface": "dirt",
+  "surface_zones": [
+    {
+      "surface": "concrete",
+      "center": [
+        0,
+        -12
+      ],
+      "length": 50,
+      "width": 50,
+      "heading_deg": 0
+    },
+    {
+      "surface": "gravel",
+      "center": [
+        190,
+        0
+      ],
+      "length": 320,
+      "width": 10,
+      "heading_deg": 0
+    },
+    {
+      "surface": "mud",
+      "center": [
+        235,
+        0
+      ],
+      "length": 30,
+      "width": 10,
+      "heading_deg": 0
+    },
+    {
+      "surface": "mud",
+      "center": [
+        235,
+        -30
+      ],
+      "length": 30,
+      "width": 10,
+      "heading_deg": 0
+    },
+    {
+      "surface": "grass",
+      "center": [
+        190,
+        30
+      ],
+      "length": 300,
+      "width": 30,
+      "heading_deg": 0
+    },
+    {
+      "surface": "concrete",
+      "center": [
+        100,
+        0
+      ],
+      "length": 30,
+      "width": 10,
+      "heading_deg": 0
+    },
+    {
+      "surface": "concrete",
+      "center": [
+        100,
+        -30
+      ],
+      "length": 26,
+      "width": 10,
+      "heading_deg": 0
+    }
+  ],
+  "ramps": [
+    {
+      "id": "climb_40",
+      "center": [
+        100,
+        0
+      ],
+      "width": 10,
+      "heading_deg": 0,
+      "grade_percent": 40,
+      "up_length": 10,
+      "top_length": 6,
+      "down_length": 10
+    },
+    {
+      "id": "side_slope_25",
+      "center": [
+        170,
+        10
+      ],
+      "width": 40,
+      "heading_deg": 90,
+      "grade_percent": 25,
+      "up_length": 16,
+      "top_length": 4,
+      "down_length": 16,
+      "side_fade_m": 14
+    },
+    {
+      "id": "climb_60",
+      "center": [
+        100,
+        -30
+      ],
+      "width": 10,
+      "heading_deg": 0,
+      "grade_percent": 60,
+      "up_length": 8,
+      "top_length": 6,
+      "down_length": 8
+    },
+    {
+      "id": "side_slope_35",
+      "center": [
+        180,
+        -22
+      ],
+      "width": 40,
+      "heading_deg": 90,
+      "grade_percent": 35,
+      "up_length": 12,
+      "top_length": 4,
+      "down_length": 12,
+      "side_fade_m": 14
+    }
+  ],
+  "cone_rows": [
+    {
+      "id": "climb40_gate_l",
+      "from": [
+        84,
+        5.5
+      ],
+      "to": [
+        84,
+        5.5
+      ],
+      "spacing": 1
+    },
+    {
+      "id": "climb40_gate_r",
+      "from": [
+        84,
+        -5.5
+      ],
+      "to": [
+        84,
+        -5.5
+      ],
+      "spacing": 1
+    },
+    {
+      "id": "climb60_gate_l",
+      "from": [
+        86,
+        -24.5
+      ],
+      "to": [
+        86,
+        -24.5
+      ],
+      "spacing": 1
+    },
+    {
+      "id": "climb60_gate_r",
+      "from": [
+        86,
+        -35.5
+      ],
+      "to": [
+        86,
+        -35.5
+      ],
+      "spacing": 1
+    },
+    {
+      "id": "pivot_pad_n",
+      "from": [
+        262,
+        -21
+      ],
+      "to": [
+        278,
+        -21
+      ],
+      "spacing": 4
+    },
+    {
+      "id": "pivot_pad_s",
+      "from": [
+        262,
+        -39
+      ],
+      "to": [
+        278,
+        -39
+      ],
+      "spacing": 4
+    }
+  ],
+  "markings": [
+    {
+      "kind": "box",
+      "center": [
+        270,
+        -30
+      ],
+      "length": 16,
+      "width": 16,
+      "heading_deg": 0
+    }
+  ]
+}
