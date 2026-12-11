@@ -622,7 +622,7 @@ void buildWheel(MeshData& m, double R, double w, const WheelStyle& st, bool hi) 
 
 // ---------------------------------------------------------------- visual definition
 struct VehicleVisual {
-    struct Part { Mesh mesh{}; Texture2D albedo{}, mat{}; bool textured = false, skinned = true, cull = true, interior = false; };
+    struct Part { Mesh mesh{}; Texture2D albedo{}, mat{}; bool textured = false, skinned = true, cull = true, interior = false, cargo = false; };
     std::vector<Part> parts;
     struct WheelSet { Mesh mesh{}; bool dual = false; double width = 0.2; };
     std::vector<WheelSet> axleWheels;     // per axle
@@ -658,7 +658,7 @@ struct VehicleArt::PedMesh { Mesh walk{}, down{}; ~PedMesh() { UnloadMesh(walk);
 
 namespace {
 
-enum class Style { Pickup, Suv, Van, Bus, Truck, Sedan, Danfo, Armoured };
+enum class Style { Pickup, Suv, Van, Bus, Truck, Sedan, Danfo, Armoured, Tractor, Flatbed };
 
 Style styleFor(const ids::VehicleProfile& p) {
     std::string s = p.raw["render"].isObject() ? p.raw["render"].get("style", "") : std::string();
@@ -670,6 +670,10 @@ Style styleFor(const ids::VehicleProfile& p) {
     if (s == "sedan") return Style::Sedan;
     if (s == "danfo") return Style::Danfo;
     if (s == "armoured" || p.tracks.enabled) return Style::Armoured;
+    if (s == "tractor") return Style::Tractor;
+    if (s == "flatbed") return Style::Flatbed;
+    if (p.coupling.kingpin) return Style::Flatbed;
+    if (p.coupling.fifthWheel) return Style::Tractor;
     const std::string& id = p.id;
     if (id.find("tata") != std::string::npos || p.length > 7.5) return Style::Truck;
     if (id.find("coaster") != std::string::npos || p.height > 2.4) return Style::Bus;
@@ -693,6 +697,8 @@ Color paintFor(const ids::VehicleProfile& p, Style st, float& flake, float& matt
         case Style::Van: return rgb(222, 222, 218);
         case Style::Bus: return rgb(224, 224, 220);
         case Style::Truck: return rgb(190, 45, 32);
+        case Style::Tractor: return rgb(220, 222, 224);
+        case Style::Flatbed: return rgb(56, 60, 68);
         default: return rgb(200, 200, 205);
     }
 }
@@ -795,7 +801,8 @@ void buildVisual(VehicleVisual& vis, const ids::VehicleProfile& prof, bool hi, b
     Style st = styleFor(prof);
     vis.paint = paintFor(prof, st, vis.flake, vis.matte);
     Dims d = dimsOf(prof);
-    bool truck = st == Style::Truck;
+    bool tractor = st == Style::Tractor, flat = st == Style::Flatbed;
+    bool truck = st == Style::Truck || tractor || flat;
     // ---- skin lattice from a freshly built (unspawned) copy of the vehicle: body coordinates
     {
         ids::Vehicle tmp(prof);
@@ -1002,7 +1009,63 @@ void buildVisual(VehicleVisual& vis, const ids::VehicleProfile& prof, bool hi, b
             for (double y0 : {d.wb * 0.5, -d.wb * 0.05})
                 extras.cyl({d.x1 + 0.005, y0, belt - 0.14}, {d.x1 + 0.005, y0 - d.wb * 0.75, belt - 0.12}, 0.009, 0.009, 6, rgb(15, 15, 15), 0.6f, 0.1f, true);
         }
-    } else {   // Truck: forward-control cab + drop-side cargo body on a ladder frame
+    } else if (flat) {   // semi-trailer: flat deck on a ladder frame, landing legs, optional ISO container
+        const auto& cp = prof.coupling;
+        double deck0 = std::max(cp.kingpinHeight + 0.05, d.zf + 0.05), deck1 = deck0 + 0.18;
+        Color frame = rgb(vis.paint.r, vis.paint.g, vis.paint.b, kPaint), blk = rgb(20, 20, 21), wood = rgb(92, 70, 48), steel = rgb(110, 112, 116);
+        double xm = 0.5 * (d.x0 + d.x1), hl = 0.5 * (d.x1 - d.x0);
+        extras.box({xm, 0, 0.5 * (deck0 + deck1)}, {hl, d.wb, 0.5 * (deck1 - deck0)}, frame, 0.55f, 0.3f);          // deck side rails
+        extras.box({xm, 0, deck1 + 0.004}, {hl - 0.05, d.wb - 0.06, 0.006}, wood, 0.9f, 0);                         // deck boards
+        double railTop = deck0, railBot = deck0 - 0.45;
+        for (int sy : {-1, 1}) {
+            // I-beam main rails, deeper in the middle (gooseneck-free straight frame)
+            extras.box({xm - 0.4, sy * 0.5, railTop - 0.2}, {hl - 0.6, 0.06, 0.2}, blk, 0.6f, 0.2f);
+            extras.box({xm - 0.4, sy * 0.5, railBot + 0.02}, {hl - 0.6, 0.1, 0.02}, blk, 0.6f, 0.2f);
+            // container twist-locks and stake pockets
+            for (double tx : {d.x1 - 0.3, d.x0 + 0.3}) extras.box({tx, sy * (d.wb - 0.08), deck1 + 0.03}, {0.06, 0.06, 0.03}, rgb(200, 160, 30), 0.5f, 0.4f);
+            for (double tx = d.x0 + 0.5; tx < d.x1 - 0.3; tx += 1.0) extras.box({tx, sy * (d.wb + 0.005), deck0 + 0.05}, {0.05, 0.01, 0.06}, steel, 0.5f, 0.6f);
+            // landing leg (outer tube, inner leg and sand shoe)
+            double ly = sy * cp.legsTrack / 2;
+            extras.box({cp.legsX, ly, deck0 - 0.42}, {0.075, 0.075, 0.38}, blk, 0.6f, 0.3f);
+            extras.box({cp.legsX, ly, 0.45}, {0.055, 0.055, 0.38}, steel, 0.5f, 0.6f);
+            extras.box({cp.legsX, ly, 0.06}, {0.16, 0.14, 0.03}, blk, 0.7f, 0.2f);
+            // mud flaps and side under-run guard
+            double rx = prof.axles.back().x;
+            extras.box({rx - 0.75, sy * (d.wb - 0.2), 0.72}, {0.008, 0.28, 0.42}, blk, 0.8f, 0);
+            extras.box({0.5 * (cp.legsX + prof.axles.front().x) - 0.1, sy * (d.wb - 0.05), deck0 - 0.42}, {0.5 * (cp.legsX - prof.axles.front().x) - 0.6, 0.02, 0.05}, rgb(200, 200, 200), 0.5f, 0.5f);
+        }
+        extras.cyl({cp.legsX, -cp.legsTrack / 2, deck0 - 0.5}, {cp.legsX, cp.legsTrack / 2, deck0 - 0.5}, 0.03, 0.03, 8, blk, 0.6f, 0.3f, true);   // cross shaft
+        extras.box({cp.legsX, -(cp.legsTrack / 2 + 0.12), deck0 - 0.3}, {0.04, 0.05, 0.08}, blk, 0.6f, 0.3f);                                   // crank gearbox
+        for (double cx = d.x0 + 0.8; cx < d.x1 - 0.5; cx += 1.4) extras.box({cx, 0, railTop - 0.1}, {0.04, 0.48, 0.08}, blk, 0.6f, 0.2f);          // cross members
+        // kingpin plate (upper coupler) and the kingpin itself
+        extras.box({cp.kingpinX - 0.2, 0, cp.kingpinHeight + 0.02}, {0.9, 0.95, 0.02}, steel, 0.5f, 0.6f);
+        extras.cyl({cp.kingpinX, 0, cp.kingpinHeight}, {cp.kingpinX, 0, cp.kingpinHeight - 0.08}, 0.045, 0.045, 12, steel, 0.3f, 0.9f, true);
+        // rear: lamp bar, under-run bar, air/electrical connectors at the front
+        extras.box({d.x0 + 0.02, 0, deck0 - 0.15}, {0.03, d.wb - 0.05, 0.08}, rgb(30, 30, 32), 0.6f, 0.2f);
+        for (int sy : {-1, 1}) extras.box({d.x0 - 0.005, sy * (d.wb - 0.25), deck0 - 0.15}, {0.01, 0.16, 0.05}, rgb(170, 18, 16, kBrakeLamp), 0.2f, 0);
+        extras.box({d.x0 + 0.25, 0, 0.62}, {0.05, d.wb - 0.2, 0.06}, rgb(200, 160, 30), 0.5f, 0.3f);
+        for (int k = 0; k < 3; ++k) extras.cyl({d.x1, -0.35 + 0.18 * k, deck0 - 0.1}, {d.x1 + 0.03, -0.35 + 0.18 * k, deck0 - 0.1}, 0.035, 0.035, 10,
+                                             k == 0 ? rgb(190, 30, 30) : (k == 1 ? rgb(40, 60, 160) : rgb(30, 30, 30)), 0.5f, 0.3f, true);
+        // side marker lamps
+        for (double tx = d.x0 + 1.0; tx < d.x1 - 0.5; tx += 3.0) for (int sy : {-1, 1}) extras.box({tx, sy * (d.wb + 0.01), deck0 - 0.05}, {0.04, 0.01, 0.025}, rgb(230, 130, 20), 0.3f, 0);
+        // ISO container (drawn while the trailer carries a payload)
+        const ids::Json& rr = prof.raw["render"];
+        if (!rr.isObject() || rr.get("container", true)) {
+            Color cc = rgb(160, 40, 30);
+            if (rr.isObject() && rr["container_colour"].isArray()) cc = rgb(static_cast<int>(rr["container_colour"][0].num()), static_cast<int>(rr["container_colour"][1].num()), static_cast<int>(rr["container_colour"][2].num()));
+            MeshData cm;
+            double clen = std::min(12.19, d.L - 0.05) / 2, cw = 1.22, ch = 1.295, cz = deck1 + 0.012 + ch;
+            cm.box({xm, 0, cz}, {clen, cw, ch}, cc, 0.7f, 0.2f);
+            int ribs = static_cast<int>(clen * 2 / 0.28);
+            Color rib = rgb(cc.r * 8 / 10, cc.g * 8 / 10, cc.b * 8 / 10);
+            for (int i = 1; i < ribs; ++i) for (int sy : {-1, 1}) cm.box({xm - clen + i * 2 * clen / ribs, sy * (cw + 0.01), cz}, {0.04, 0.012, ch - 0.06}, rib, 0.75f, 0.2f);
+            for (double ex : {xm - clen, xm + clen}) for (int sy : {-1, 1}) cm.box({ex - (ex < xm ? -0.06 : 0.06), sy * (cw - 0.06), cz}, {0.07, 0.07, ch + 0.004}, rib, 0.6f, 0.3f);   // corner posts
+            for (int sy : {-1, 1}) cm.box({xm - clen - 0.006, sy * 0.3, cz}, {0.006, 0.02, ch - 0.1}, rgb(150, 150, 150), 0.4f, 0.8f);   // door bars
+            vis.skin.apply(cm);
+            VehicleVisual::Part cpart; cpart.mesh = cm.upload(); cpart.cull = false; cpart.cargo = true; vis.parts.push_back(cpart);
+        }
+        steerR = 0;
+    } else {   // Truck: forward-control cab + drop-side cargo body on a ladder frame (or a tractor with a fifth wheel)
         double cab0 = d.cabX0, roof = d.cabTop, belt = std::max(1.75, roof - 0.9);
         double zb = std::max(0.7, d.zf - 0.13);
         Loft C; Look ck;
@@ -1031,12 +1094,36 @@ void buildVisual(VehicleVisual& vis, const ids::VehicleProfile& prof, bool hi, b
         // cargo body
         Loft G; Look gk;
         double gz = d.zf + 0.28, gTop = d.rearTop, g1 = cab0 - 0.12;
+        if (tractor) gz = prof.coupling.fifthWheelHeight - 0.12;
+        if (!tractor) {
         G.x0 = d.x0; G.x1 = g1; G.rF = 0.03; G.rR = 0.03; G.rb = 0.02; G.rr = 0.02; G.crown = 0; G.inset = 0.0; G.tuck = 0;
         G.zb.add(0, gz); G.wb.add(0, d.wb); G.wt.add(0, d.wb); G.top.add(0, gTop); G.belt.add(0, gTop);
         G.bed.add(d.x0 + 0.04, 0).add(d.x0 + 0.06, gTop - gz - 0.1).add(g1 - 0.06, gTop - gz - 0.1).add(g1 - 0.04, 0);
         gk.x0 = d.x0; gk.x1 = g1; gk.cargo = true; gk.rearZone = 0.05; gk.frontZone = 0.05;
         gk.tail = {0.72, 0.95, gz + 0.02, gz + 0.16};
         addShell(G, gk, {}, texW);
+        } else {
+            // fifth wheel: mounting plate, tilting top plate with the throat towards the rear, release handle
+            const auto& cp = prof.coupling;
+            Color grease = rgb(28, 28, 30), steel = rgb(120, 122, 126);
+            double fz = cp.fifthWheelHeight;
+            extras.box({cp.fifthWheelX, 0, fz - 0.14}, {0.45, 0.5, 0.06}, rgb(30, 30, 32), 0.6f, 0.2f);
+            extras.cyl({cp.fifthWheelX, 0, fz - 0.06}, {cp.fifthWheelX, 0, fz}, 0.45, 0.45, hi ? 28 : 12, grease, 0.25f, 0.5f, true);
+            for (int sy : {-1, 1}) extras.box({cp.fifthWheelX - 0.38, sy * 0.13, fz - 0.025}, {0.12, 0.08, 0.03}, grease, 0.25f, 0.5f);   // ramps either side of the throat
+            extras.box({cp.fifthWheelX - 0.42, 0, fz - 0.03}, {0.1, 0.05, 0.028}, rgb(10, 10, 10), 0.9f, 0);                               // throat
+            extras.cyl({cp.fifthWheelX, -0.45, fz - 0.07}, {cp.fifthWheelX - 0.05, -(d.wb - 0.05), fz - 0.1}, 0.012, 0.012, 6, rgb(200, 30, 30), 0.4f, 0.3f, true);
+            // catwalk behind the cab with the air and electrical lines (red emergency, blue service, black electrical)
+            extras.box({cab0 - 0.35, 0, d.zf + 0.22}, {0.25, d.wb - 0.35, 0.015}, steel, 0.5f, 0.6f);
+            for (int k = 0; k < 3; ++k) {
+                Color lc = k == 0 ? rgb(190, 30, 30) : (k == 1 ? rgb(40, 60, 160) : rgb(30, 30, 30));
+                double y = -0.3 + 0.2 * k;
+                extras.cyl({cab0 - 0.12, y, roof - 0.9}, {cab0 - 0.6, y + 0.05, d.zf + 0.4}, 0.018, 0.018, 6, lc, 0.5f, 0.1f, true);
+            }
+            // rear mudguards over the drive axle and a frame end lamp bar
+            double rx = prof.axles.back().x, R = prof.axles.back().tyre.radius;
+            for (int sy : {-1, 1}) extras.box({rx, sy * (d.wb - 0.25), R * 2 + 0.08}, {R + 0.12, 0.3, 0.012}, rgb(20, 20, 21), 0.7f, 0);
+            for (int sy : {-1, 1}) extras.box({d.x0 + 0.03, sy * 0.55, d.zf - 0.05}, {0.02, 0.1, 0.04}, rgb(170, 18, 16, kBrakeLamp), 0.2f, 0);
+        }
         // chassis, tank, bumper, steps, mud flaps, exhaust
         Color blk = rgb(20, 20, 21);
         extras.box({(d.x0 + d.x1) / 2 - 0.1, 0.43, d.zf}, {(d.x1 - d.x0) / 2 - 0.25, 0.04, 0.14}, blk, 0.6f, 0.2f);
@@ -1050,16 +1137,17 @@ void buildVisual(VehicleVisual& vis, const ids::VehicleProfile& prof, bool hi, b
             extras.box({cab0 + 0.85, s * (d.wb - 0.12), zb - 0.25}, {0.22, 0.12, 0.02}, rgb(60, 62, 65), 0.5f, 0.7f);
             double rx = prof.axles.back().x;
             extras.box({rx - 0.75, s * (d.wb - 0.25), 0.75}, {0.008, 0.28, 0.42}, blk, 0.8f, 0);
-            extras.box({rx, s * (d.wb - 0.25), gz - 0.12}, {0.62, 0.3, 0.012}, blk, 0.7f, 0);
+            if (!tractor) extras.box({rx, s * (d.wb - 0.25), gz - 0.12}, {0.62, 0.3, 0.012}, blk, 0.7f, 0);
         }
-        extras.box({d.x0 + 0.15, 0, 0.75}, {0.05, d.wb - 0.15, 0.07}, rgb(200, 160, 30), 0.5f, 0.3f);   // underrun bar
+        if (!tractor) extras.box({d.x0 + 0.15, 0, 0.75}, {0.05, d.wb - 0.15, 0.07}, rgb(200, 160, 30), 0.5f, 0.3f);   // underrun bar
         extras.cyl({cab0 - 0.1, -(d.wb - 0.35), d.zf}, {cab0 - 0.1, -(d.wb - 0.35), roof - 0.2}, 0.05, 0.05, 10, rgb(60, 60, 62), 0.4f, 0.8f, true);
         lk = ck; L = C;
         ix0 = cab0 + 0.05; ix1 = d.x1 - 0.06;
         dashX = d.x1 - 0.12; wsBaseZ = belt + 0.03;
         steerR = 0.24; steerTilt = 52;
     }
-    if (st != Style::Bus && st != Style::Truck) addMirrors(extras, prof, false);
+    if (flat) {}
+    else if (st != Style::Bus && !truck) addMirrors(extras, prof, false);
     else addMirrors(extras, prof, true);
     if (st == Style::Suv) {   // spare wheel on the tailgate
         double R = prof.axles.back().tyre.radius, w = prof.axles.back().tyre.width;
@@ -1079,12 +1167,12 @@ void buildVisual(VehicleVisual& vis, const ids::VehicleProfile& prof, bool hi, b
         VehicleVisual::Part p; p.mesh = extras.upload(); p.cull = false; vis.parts.push_back(p);
     }
     // ---- interior
-    if (interior) {
+    if (interior && !flat) {
         buildInnerShell(inner, L, lk, ix0, ix1);
         double yw = d.wb - 0.07;
         Color dash = rgb(40, 40, 42), dark = rgb(26, 26, 27), seat = rgb(48, 46, 44);
         double dz = wsBaseZ + 0.02;
-        bool bigCab = st == Style::Bus || st == Style::Truck;
+        bool bigCab = st == Style::Bus || truck;
         double dx1 = dashX - 0.02, dx0 = std::max(eye.x + (bigCab ? 0.62 : 0.56), dashX - 0.65);
         dx0 = std::min(dx0, dx1 - 0.3);
         inner.box({0.5 * (dx0 + dx1), 0, dz - 0.2}, {0.5 * (dx1 - dx0), yw, 0.2}, dash, 0.75f, 0);   // dashboard
@@ -1261,6 +1349,11 @@ static void drawTracks(Renderer& r, const ids::Vehicle& v, const VehicleVisual& 
 }
 
 void VehicleArt::drawVehicle(Renderer& r, const ids::Vehicle& v, bool interior, double time) {
+    drawBody(r, v, interior, time, v);
+    if (v.trailer()) drawBody(r, *v.trailer(), false, time, v);   // semi-trailer: lamps follow the tractor
+}
+
+void VehicleArt::drawBody(Renderer& r, const ids::Vehicle& v, bool interior, double time, const ids::Vehicle& lampsFrom) {
     VehicleVisual& vis = visualFor(v);
     Matrix M = bodyMatrix(v);
     // lattice displacement (world, raylib axes) for the shader
@@ -1274,17 +1367,19 @@ void VehicleArt::drawVehicle(Renderer& r, const ids::Vehicle& v, bool interior, 
             disp[i] = V(d);
         }
     }
-    const auto& in = v.lastInputs();
+    const auto& in = lampsFrom.lastInputs();
     bool blink = std::fmod(time, 0.8) < 0.4;
     float indL = ((in.indicatorLeft || in.hazard) && blink) ? 1.f : 0.f, indR = ((in.indicatorRight || in.hazard) && blink) ? 1.f : 0.f;
     float brake = in.brake > 0.05 ? 1.f : 0.f;
-    float rev = v.powertrain().state().gear < 0 || v.powertrain().state().autoMode == 'R' ? 1.f : 0.f;
+    float rev = lampsFrom.powertrain().state().gear < 0 || lampsFrom.powertrain().state().autoMode == 'R' ? 1.f : 0.f;
+    bool laden = v.payload() > 500;
     float head = in.headlights ? (in.highBeam ? 1.6f : 1.f) : 0.f;
     r.setLamps(head, brake, indL, indR, rev);
     r.setPaint(vis.paint, vis.flake, vis.matte);
     r.setSkin(vis.skin.stations(), static_cast<float>(vis.skin.halfW), disp.data(), static_cast<int>(disp.size()));
     for (const auto& p : vis.parts) {
         if (p.interior && !interior) continue;
+        if (p.cargo && !laden) continue;
         r.setMode(p.textured ? kTextured : kVertexMaterial);
         if (!p.cull || r.inShadowPass()) rlDisableBackfaceCulling();
         DrawMesh(p.mesh, p.textured ? r.material(p.albedo, p.mat) : r.vertexMaterial(), M);
@@ -1341,6 +1436,25 @@ VehicleVisual& VehicleArt::trafficVisual(int kind) {
     auto it = traffic_.find(kind);
     if (it != traffic_.end()) return *it->second;
     auto vis = std::make_unique<VehicleVisual>();
+    if (kind == 40 || kind == 41) {   // articulated truck: the tractor and trailer share the trainee profiles' shapes
+        ids::VehicleProfile q;
+        bool ok = true;
+        try { q = ids::VehicleProfile::loadFile(kind == 40 ? "data/vehicles/tata_lps4018_tractor.json" : "data/vehicles/semitrailer_flatbed_12m_triaxle.json"); }
+        catch (...) { ok = false; }
+        if (ok) {
+            q.id = kind == 40 ? "traffic_tractor" : "traffic_trailer";
+            buildVisual(*vis, q, false, false);
+            vis->skin.xs.clear();
+            for (auto& part : vis->parts) part.cargo = false;
+            for (std::size_t a = 0; a < q.axles.size(); ++a) for (int sd : {-1, 1}) vis->tWheels.push_back({Vec3{q.axles[a].x, sd * q.axles[a].track / 2, q.axles[a].tyre.radius}, q.axles[a].tyre.radius});
+            vis->tWheelR = q.axles.empty() ? 0.5 : q.axles[0].tyre.radius;
+            vis->tLength = q.length; vis->tWidth = q.width; vis->tHeight = q.height;
+            auto& ref = *vis;
+            traffic_[kind] = std::move(vis);
+            return ref;
+        }
+        return trafficVisual(3);
+    }
     ids::VehicleProfile p;
     double R = 0.31;
     if (kind == 1) { p.id = "traffic_danfo"; p.length = 4.9; p.width = 1.9; p.height = 2.1; p.frameHeight = 0.45; R = 0.32;
@@ -1407,22 +1521,15 @@ void VehicleArt::drawTraffic(Renderer& r, const ids::Session& s, double time, co
         if (fwd.length2() > 0.5 && d.dot(fwd) < -radius - 2.0) return false;   // behind the camera
         return true;
     };
-    for (const auto& c : s.traffic.vehicles()) {
-        if (!c.active || !visible(c.pos, c.length, range)) continue;
-        VehicleVisual& vis = trafficVisual(c.kind);
-        Color col = c.kind == 1 ? Color{235, 200, 30, 255} : c.kind == 2 ? Color{60, 140, 70, 255} : paint[c.colour & 7];
-        if (c.kind == 3) col = c.colour % 2 ? Color{175, 45, 35, 255} : Color{35, 80, 150, 255};
-        float flake = (c.kind == 0 && (c.colour & 7) != 3 && (c.colour & 7) != 5) ? 0.8f : 0.f;
-        double gz = T.height(c.pos.x, c.pos.y);
-        Mat3 R = Mat3::rotZ(c.yaw);
+    // one generic body, scaled to (length, width, height), at ground position pos heading yaw
+    auto drawBodyAt = [&](VehicleVisual& vis, const ids::TrafficVehicle& c, const Vec3& pos, double yaw, double length, double width, double height, bool scaled) {
+        double gz = T.height(pos.x, pos.y);
+        Mat3 R = Mat3::rotZ(yaw);
         if (c.crashed) R = R * rotX(0.1);
-        // scale the generic body to this vehicle's size
         Mat3 S = R;
-        double sx = c.length / vis.tLength, sy = c.width / vis.tWidth, sz = c.height / vis.tHeight;
+        double sx = scaled ? length / vis.tLength : 1.0, sy = scaled ? width / vis.tWidth : 1.0, sz = scaled ? height / vis.tHeight : 1.0;
         S.c0 = S.c0 * sx; S.c1 = S.c1 * sy; S.c2 = S.c2 * sz;
-        Matrix M = toMatrix(S, {c.pos.x, c.pos.y, gz});
-        r.setPaint(col, flake, 0);
-        r.setLamps(s.traffic.headlightsOn() ? 1.f : 0.f, c.accel < -0.5 ? 1.f : 0.f, 0, 0, 0);
+        Matrix M = toMatrix(S, {pos.x, pos.y, gz});
         for (const auto& p : vis.parts) {
             r.setMode(p.textured ? kTextured : kVertexMaterial);
             if (!p.cull || r.inShadowPass()) rlDisableBackfaceCulling();
@@ -1438,7 +1545,7 @@ void VehicleArt::drawTraffic(Renderer& r, const ids::Session& s, double time, co
                 std::size_t axle = std::min(vis.axleWheels.size() - 1, i / 2);
                 const auto& ws = vis.axleWheels[axle];
                 Vec3 lc{w.first.x * sx, w.first.y * sy, w.first.z};
-                Vec3 cw = Vec3{c.pos.x, c.pos.y, gz} + R * lc;
+                Vec3 cw = Vec3{pos.x, pos.y, gz} + R * lc;
                 double side = w.first.y >= 0 ? 1 : -1;
                 Mat3 W = R;
                 if (side < 0) W = W * Mat3::rotZ(kPi);
@@ -1449,6 +1556,27 @@ void VehicleArt::drawTraffic(Renderer& r, const ids::Session& s, double time, co
             }
             rlEnableBackfaceCulling();
         }
+    };
+    for (const auto& c : s.traffic.vehicles()) {
+        if (!c.active || !visible(c.pos, c.length, range)) continue;
+        Color col = c.kind == 1 ? Color{235, 200, 30, 255} : c.kind == 2 ? Color{60, 140, 70, 255} : paint[c.colour & 7];
+        if (c.kind == 3) col = c.colour % 2 ? Color{175, 45, 35, 255} : Color{35, 80, 150, 255};
+        float flake = (c.kind == 0 && (c.colour & 7) != 3 && (c.colour & 7) != 5) ? 0.8f : 0.f;
+        r.setLamps(s.traffic.headlightsOn() ? 1.f : 0.f, c.accel < -0.5 ? 1.f : 0.f, 0, 0, 0);
+        if (c.kind == 4) {   // articulated truck: tractor and trailer drawn separately
+            auto b = ids::TrafficSystem::articBodies(c);
+            static const Color cab[4] = {{222, 224, 226, 255}, {175, 45, 35, 255}, {35, 80, 150, 255}, {230, 190, 40, 255}};
+            VehicleVisual& tv = trafficVisual(40);
+            r.setPaint(cab[c.colour & 3], 0, 0);
+            drawBodyAt(tv, c, b.tractor, b.tractorYaw, tv.tLength, tv.tWidth, tv.tHeight, false);
+            VehicleVisual& lv = trafficVisual(41);
+            r.setPaint(Color{56, 60, 68, 255}, 0, 0);
+            drawBodyAt(lv, c, b.trailer, b.trailerYaw, lv.tLength, lv.tWidth, lv.tHeight, false);
+            continue;
+        }
+        VehicleVisual& vis = trafficVisual(c.kind);
+        r.setPaint(col, flake, 0);
+        drawBodyAt(vis, c, c.pos, c.yaw, c.length, c.width, c.height, true);
     }
     // pedestrians
     if (!ped_) {

@@ -288,7 +288,7 @@ static void testStationProtocol() {
     CHECK(std::fabs(hdr.timeOfDay - 22.1667f) < 0.01f && std::fabs(hdr.rain - 0.6f) < 1e-6f && hdr.hazeM == 900.f && (hdr.envFlags & 2u), "snapshot carries the conditions");
     std::string veh = encodeVehicleState(host, 0, 1);
     VehicleStatePacketHeader vh; std::memcpy(&vh, veh.data(), sizeof vh);
-    CHECK(((vh.flags >> 15) & 1u) && ((vh.flags >> 18) & 3u) == 2u, "vehicle packet carries lights and wipers");
+    CHECK(((vh.flags >> 19) & 1u) && ((vh.flags >> 22) & 3u) == 2u, "vehicle packet carries lights and wipers");
 }
 
 static void testStreetLights() {

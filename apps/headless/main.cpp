@@ -334,6 +334,7 @@ int main(int argc, char** argv) {
                     }
                     DriverConditions dc = s.driverConditions(i);
                     d.setConditions(dc.headlights, dc.fogLights, dc.wipers, dc.maxKph);
+                    for (auto& c : d.takeCommands()) s.command(i > 0 ? "@" + std::to_string(i) + " " + c : c);   // trailer controls
                     in = d.update(*s.world.vehicles[ui], World::kControlDt);
                     if (d.done() && leg[ui] + 1 < legs[ui].size()) d.setPlan(legs[ui][++leg[ui]]);
                 } else if (i > 0 || serve) {

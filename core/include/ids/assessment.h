@@ -28,6 +28,17 @@ struct ScriptedEvent {
     bool fired = false;
 };
 
+// Semi-trailer of an articulated lesson ("trailer" block, docs/ARTICULATED.md).
+struct TrailerSetup {
+    bool present = false;
+    std::string vehiclePath;
+    bool coupled = true;                // start coupled (legs up, lines on) or standing on its legs
+    double x = 0, y = 0, headingDeg = 0;   // uncoupled: trailer body centre and heading
+    double kingpinHeight = -1;          // uncoupled: kingpin height above ground (default: built height)
+    double payloadKg = 0;
+    int linesConnected = -1, trailerBrake = -1, legsDown = -1;   // -1 = default for coupled/uncoupled
+};
+
 struct Lesson {
     std::string id, title, level, description;
     std::string mapPath, vehiclePath;
@@ -45,6 +56,9 @@ struct Lesson {
     bool hasFinish = false;
     OrientedRect finish;           // lesson completes when stopped here (and handbrake applied if required)
     bool finishNeedsHandbrake = false;
+    int finishCoupled = -1;            // 1: must finish coupled, 0: must finish uncoupled (trailer lessons)
+    bool finishUsesTrailer = false;    // the trailer (not the tractor) must stand in the finish area
+    TrailerSetup trailer;
 
     static Lesson loadFile(const std::string& path, const std::string& dataDir);
 };
@@ -84,6 +98,8 @@ private:
         double timer = 0, accum = 0, ref = 0;
         bool done = false;
         Vec3 refPos;
+        unsigned flags = 0;        // rule-specific (coupling procedure steps)
+        double aux = 0;
     };
     std::vector<RuleState> rs_;
     double prevSpeed_ = 0;

@@ -39,7 +39,7 @@ and the map is imported again (see [ROADS.md](ROADS.md)).
 | V | headlights (dipped beam) on/off |
 | X | main beam on/off (only lights with the headlights on) |
 | F | fog lamps |
-| Y | wipers: off, intermittent, normal, fast |
+| ; (semicolon) | wipers: off, intermittent, normal, fast (Y is taken by the trailer lines) |
 
 On a rig with a light or wiper stalk, bind the buttons in the calibration profile: `headlights`,
 `high_beam`, `fog_lights` (held switch positions), and `wipers_intermittent`, `wipers_normal`,

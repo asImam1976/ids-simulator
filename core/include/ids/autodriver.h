@@ -5,6 +5,7 @@
 // automated acceptance tests (identical inputs -> identical scores), for demonstrating lessons,
 // for vehicle-fidelity checks, and as a basis for AI traffic.
 #pragma once
+#include <string>
 #include <algorithm>
 #include <vector>
 #include "ids/input.h"
@@ -24,6 +25,11 @@ struct AutoDriverPlan {
     double brakeDecel = 1.8;         // planned deceleration for stops [m/s^2]
     bool hazardWhenStopped = false;
     double cornerLatAccel = 0;       // >0: slow for bends so lateral accel stays below this [m/s^2] (route lessons)
+    // articulated vehicles (docs/ARTICULATED.md)
+    std::vector<std::string> commands;   // session commands issued when the leg starts (e.g. "trailer legs up")
+    bool untilCoupled = false;       // reverse under a trailer: stop as soon as the jaws lock
+    bool tugTest = false;            // tug test: pull gently against the trailer brake, then park
+    double pauseSeconds = 0;         // wait (parked) before starting the leg
     int maxGear = 0;                 // >0: manual gearbox stays at or below this gear (steep off-road slopes)
     // Optional per-point limits from "path" entries [x, y, kph, max_gear] (0 = no limit), applied
     // while the point is the next target: slow, low-gear sections such as steep off-road slopes.
@@ -36,7 +42,9 @@ struct AutoDriverPlan {
 
 class AutoDriver {
 public:
-    void setPlan(const AutoDriverPlan& p) { plan_ = p; phase_ = Phase::Start; timer_ = 0; stopDone_ = false; target_ = 0; pendingGear_ = 0; trafficHold_ = false; }
+    void setPlan(const AutoDriverPlan& p) { plan_ = p; phase_ = Phase::Start; timer_ = 0; stopDone_ = false; target_ = 0; pendingGear_ = 0; trafficHold_ = false; pending_ = p.commands; pause_ = p.pauseSeconds; }
+    // Session commands the driver wants issued now (trailer controls at the start of a leg).
+    std::vector<std::string> takeCommands() { auto c = std::move(pending_); pending_.clear(); return c; }
     DriverInputs update(const Vehicle& v, double dt);
     bool done() const { return phase_ == Phase::Done; }
     int maxGearNow() const {
@@ -53,8 +61,12 @@ public:
     std::size_t targetIndex() const { return target_; }
 
 private:
-    enum class Phase { Start, Crank, Prepare, Launch, Drive, Stopping, Hold, Parking, Done };
+    enum class Phase { Start, Crank, Prepare, Launch, Drive, Stopping, Hold, Parking, Done, Tug };
     double pursuitSteer(const Vehicle& v, double& distToEnd);
+    double trailerReverseSteer(const Vehicle& v, double& distToEnd);
+    Vec3 lookahead(const Vec3& ref, double Ld, double& distToEnd);
+    std::vector<std::string> pending_;
+    double pause_ = 0;
     AutoDriverPlan plan_;
     Phase phase_ = Phase::Start;
     DriverInputs out_;

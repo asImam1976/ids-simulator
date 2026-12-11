@@ -7,6 +7,7 @@ int World::addVehicle(const VehicleProfile& p, double x, double y, double headin
     v->spawn(terrain, x, y, heading);
     vehicles.push_back(std::move(v));
     boxContact_.emplace_back();
+    trailerContact_.emplace_back();
     dynContact_.emplace_back();
     return static_cast<int>(vehicles.size()) - 1;
 }
@@ -34,20 +35,28 @@ void World::tick(const std::vector<DriverInputs>& inputs) {
                 events_.push_back({time_, "stall", "engine stalled", v.powertrain().state().engineRpm, static_cast<int>(i)});
                 v.powertrain().state().stalledEvent = false;
             }
+            if (v.trailer())
+                for (auto& he : v.drainHitchEvents()) events_.push_back({time_, he.first, he.second, v.telemetry().speed, static_cast<int>(i)});
         }
         // Collisions are evaluated every 4th substep (500 Hz) as forces for the next steps.
         if (s % 4 == 0) {
-            for (std::size_t i = 0; i < vehicles.size(); ++i) collideObstacles(*vehicles[i], static_cast<int>(i));
+            for (std::size_t i = 0; i < vehicles.size(); ++i) {
+                collideObstacles(*vehicles[i], static_cast<int>(i), false);
+                if (vehicles[i]->trailer()) collideObstacles(*vehicles[i]->trailer(), static_cast<int>(i), true);
+            }
             if (vehicles.size() > 1) collideVehicles();
             if (!dynamics.empty())
-                for (std::size_t i = 0; i < vehicles.size(); ++i) collideDynamics(*vehicles[i], static_cast<int>(i), s * kPhysicsDt);
+                for (std::size_t i = 0; i < vehicles.size(); ++i) {
+                    collideDynamics(*vehicles[i], static_cast<int>(i), s * kPhysicsDt, false);
+                    if (vehicles[i]->trailer()) collideDynamics(*vehicles[i]->trailer(), static_cast<int>(i), s * kPhysicsDt, true);
+                }
         }
     }
     time_ += kControlDt;
     ++ticks_;
 }
 
-void World::collideDynamics(Vehicle& v, int vi, double tOffset) {
+void World::collideDynamics(Vehicle& v, int vi, double tOffset, bool trailer) {
     // AI vehicles are boxes moving at constant velocity during the tick; pedestrians are cylinders.
     // A vehicle node inside a box is pushed out and its approaching velocity exchanged with the box
     // (mass-weighted, the box keeps its kinematic path and TrafficSystem stops it after the crash).
@@ -58,7 +67,7 @@ void World::collideDynamics(Vehicle& v, int vi, double tOffset) {
         Vec3 c = d.center + d.velocity * tOffset;
         double reach = reachV + std::max(d.length, d.width) * 0.6;
         if (std::fabs(c.x - vp.x) > reach || std::fabs(c.y - vp.y) > reach) continue;
-        std::string key = (d.pedestrian ? "pedestrian " : "traffic vehicle ") + std::to_string(d.id);
+        std::string key = (d.pedestrian ? "pedestrian " : "traffic vehicle ") + std::to_string(d.id) + (trailer ? " (trailer)" : "");
         bool hit = false;
         double cs = std::cos(d.heading), sn = std::sin(d.heading);
         if (d.pedestrian) {
@@ -67,6 +76,7 @@ void World::collideDynamics(Vehicle& v, int vi, double tOffset) {
             // meaningful reaction force on it
             Vec3 rel = v.frame().transposeMul(c - vp);
             double r = d.width * 0.5, speed = v.telemetry().speed;
+            if (trailer) speed = vehicles[static_cast<std::size_t>(vi)]->telemetry().speed;
             if (std::fabs(rel.x) < v.profile().length * 0.5 + r && std::fabs(rel.y) < v.profile().width * 0.5 + r &&
                 rel.z > -2.0 && rel.z < v.profile().height && speed > 0.5) {
                 hit = true; d.hitSpeed = std::max(d.hitSpeed, speed);
@@ -105,7 +115,7 @@ void World::collideDynamics(Vehicle& v, int vi, double tOffset) {
     }
 }
 
-void World::collideObstacles(Vehicle& v, int vi) {
+void World::collideObstacles(Vehicle& v, int vi, bool trailer) {
     SoftBody& b = v.body();
     std::set<std::string> touching;
     for (const auto& ob : terrain.obstacles()) {
@@ -124,7 +134,7 @@ void World::collideObstacles(Vehicle& v, int vi) {
             if (ob.kind == Obstacle::Kind::Cone) {
                 if (!knocked_.count(ob.id)) {
                     knocked_.insert(ob.id);
-                    events_.push_back({time_, "cone_hit", ob.id, v.telemetry().speed, vi});
+                    events_.push_back({time_, "cone_hit", trailer ? ob.id + " (trailer)" : ob.id, v.telemetry().speed, vi});
                 }
                 continue;  // cones are light: no meaningful reaction force on the vehicle
             }
@@ -140,19 +150,30 @@ void World::collideObstacles(Vehicle& v, int vi) {
             n.pos += nrm * (pen * 0.5);
         }
     }
+    auto& contacts = trailer ? trailerContact_[static_cast<std::size_t>(vi)] : boxContact_[static_cast<std::size_t>(vi)];
     for (const auto& id : touching)
-        if (!boxContact_[static_cast<std::size_t>(vi)].count(id))
-            events_.push_back({time_, "collision", id, v.telemetry().speed, vi});
-    boxContact_[static_cast<std::size_t>(vi)] = touching;
+        if (!contacts.count(id))
+            events_.push_back({time_, "collision", trailer ? id + " (trailer)" : id, v.telemetry().speed, vi});
+    contacts = touching;
 }
 
 void World::collideVehicles() {
-    // Node vs oriented bounding box of the other vehicle; equal and opposite reaction on its chassis.
-    for (std::size_t i = 0; i < vehicles.size(); ++i)
-        for (std::size_t j = 0; j < vehicles.size(); ++j) {
-            if (i == j) continue;
-            Vehicle& a = *vehicles[i];
-            Vehicle& o = *vehicles[j];
+    // Node vs oriented bounding box of another trainee's vehicle or trailer; equal and opposite
+    // reaction on that body's chassis. A tractor and its own trailer do not collide here (the
+    // coupling's articulation stop covers cab contact).
+    struct Body { Vehicle* v; int owner; bool trailer; };
+    std::vector<Body> bodies;
+    for (std::size_t i = 0; i < vehicles.size(); ++i) {
+        bodies.push_back({vehicles[i].get(), static_cast<int>(i), false});
+        if (vehicles[i]->trailer()) bodies.push_back({vehicles[i]->trailer(), static_cast<int>(i), true});
+    }
+    for (std::size_t bi = 0; bi < bodies.size(); ++bi)
+        for (std::size_t bj = 0; bj < bodies.size(); ++bj) {
+            if (bodies[bi].owner == bodies[bj].owner) continue;
+            Vehicle& a = *bodies[bi].v;
+            Vehicle& o = *bodies[bj].v;
+            std::size_t i = static_cast<std::size_t>(bodies[bi].owner);
+            int j = bodies[bj].owner;
             if ((a.position() - o.position()).length() > (a.profile().length + o.profile().length) * 0.6) continue;
             const Mat3& F = o.frame();
             Vec3 c = o.position();
@@ -179,10 +200,12 @@ void World::collideVehicles() {
                 }
                 hit = true;
             }
-            if (hit && !boxContact_[i].count("vehicle_" + std::to_string(j))) {
-                events_.push_back({time_, "collision", "vehicle_" + std::to_string(j), a.telemetry().speed, static_cast<int>(i)});
-                boxContact_[i].insert("vehicle_" + std::to_string(j));
-            } else if (!hit) boxContact_[i].erase("vehicle_" + std::to_string(j));
+            std::string key = "vehicle_" + std::to_string(j) + (bodies[bj].trailer ? "_trailer" : "") + (bodies[bi].trailer ? " (trailer)" : "");
+            auto& contacts = boxContact_[i];
+            if (hit && !contacts.count(key)) {
+                events_.push_back({time_, "collision", key, vehicles[i]->telemetry().speed, static_cast<int>(i)});
+                contacts.insert(key);
+            } else if (!hit) contacts.erase(key);
         }
 }
 
