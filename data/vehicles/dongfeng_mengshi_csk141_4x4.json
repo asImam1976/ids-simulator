@@ -1,0 +1,260 @@
+{
+  "id": "dongfeng_mengshi_csk141_4x4",
+  "name": "Dongfeng Mengshi CSK141 'Camel' 4x4 protected vehicle (generic driver-training profile)",
+  "category": "protected",
+  "class": "protected_4x4",
+  "validation_status": "PROVISIONAL - generic driver-training figures assembled from public open sources (listed in reference.sources). Not manufacturer data. Figures the sources do not give are estimates and are listed in reference.not_published. Verify against the vehicle documentation of the user's fleet before use for assessment.",
+  "notes": "Chinese 4x4 protected vehicle (Dongfeng Mengshi CSK141, also sold as CS/VN11), called the Camel in Nigerian Army service. Wide, low body on a long-wheelbase Mengshi chassis. Sources disagree on mass: 4,000 kg curb with 1,200 kg payload and 6,300 kg gross in the current Wikipedia entry, 6,300 kg curb in an older revision; this profile uses 5,100 kg kerb and 6,300 kg gross. Engine (200 hp turbodiesel) and top speed (135 km/h) come from one database entry only; 120 km/h used. Gearbox not published.",
+  "dimensions": {
+    "length": 5.8,
+    "width": 2.4,
+    "height": 2.0,
+    "frame_height": 0.65
+  },
+  "body_sections": [
+    {
+      "x_from": -2.9,
+      "x_to": 0.75,
+      "top": 2.0
+    },
+    {
+      "x_from": 0.75,
+      "x_to": 2.9,
+      "top": 1.45
+    }
+  ],
+  "mass": {
+    "curb": 5100,
+    "cg_height": 0.95,
+    "cg_x": 0.35,
+    "payload_max": 1200,
+    "payload_region": [
+      -2.3,
+      -0.15
+    ]
+  },
+  "aero": {
+    "cd": 0.75,
+    "frontal_area": 4.1
+  },
+  "tyre_default": {
+    "radius": 0.47,
+    "width": 0.32,
+    "vertical_stiffness": 610000.0,
+    "vertical_damping": 2600.0,
+    "mu": 0.9,
+    "nominal_load": 15500.0,
+    "peak_slip_ratio": 0.12,
+    "peak_slip_angle_deg": 7.5,
+    "relax_long": 0.3,
+    "relax_lat": 0.7,
+    "run_flat": true
+  },
+  "axles": [
+    {
+      "x": 2.0,
+      "track": 1.9,
+      "steer": true,
+      "driven": true,
+      "ride_frequency_hz": 1.5,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 231,
+      "brake_torque": 4500.0,
+      "bump_travel": 0.14,
+      "droop_travel": 0.16,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 12
+    },
+    {
+      "x": -2.0,
+      "track": 1.9,
+      "steer": false,
+      "driven": true,
+      "ride_frequency_hz": 1.5,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 267,
+      "brake_torque": 4100.0,
+      "bump_travel": 0.14,
+      "droop_travel": 0.16,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 12
+    }
+  ],
+  "steering": {
+    "lock_to_lock_deg": 1260,
+    "max_road_wheel_deg": 34,
+    "ackermann": 0.8,
+    "assist": 0.8,
+    "caster_trail": 0.035,
+    "rate_deg_per_sec": 600
+  },
+  "engine": {
+    "diesel": true,
+    "idle_rpm": 700,
+    "stall_rpm": 350,
+    "redline_rpm": 3297,
+    "limiter_rpm": 3447,
+    "inertia": 0.65,
+    "friction_torque": 30,
+    "engine_brake_torque": 71,
+    "starter_torque": 148,
+    "torque_curve": [
+      [
+        0,
+        0
+      ],
+      [
+        546,
+        266.8
+      ],
+      [
+        700,
+        355.7
+      ],
+      [
+        1385,
+        533.6
+      ],
+      [
+        1863,
+        592.9
+      ],
+      [
+        2440,
+        533.6
+      ],
+      [
+        3000,
+        474.3
+      ],
+      [
+        3297,
+        403.1
+      ],
+      [
+        3725,
+        142.3
+      ]
+    ]
+  },
+  "gearbox": {
+    "type": "manual",
+    "ratios": [
+      5.2,
+      2.9,
+      1.75,
+      1.15,
+      0.83
+    ],
+    "reverse": -5.0,
+    "final_drive": 6.08,
+    "clutch_max_torque": 1300.0,
+    "ratios_status": "PROVISIONAL - gearbox not published; generic 5-speed manual, final drive chosen for 120 km/h (single-source 135 km/h not used)."
+  },
+  "brakes": {
+    "abs": true,
+    "air_brakes": false,
+    "lag_time": 0.12,
+    "handbrake_torque": 4900.0
+  },
+  "driver": {
+    "eye": [
+      0.15,
+      0.52,
+      1.65
+    ],
+    "mirrors": [
+      [
+        0.85,
+        1.35,
+        1.55
+      ],
+      [
+        0.85,
+        -1.35,
+        1.55
+      ]
+    ],
+    "vision": [
+      {
+        "face": "front",
+        "x": 0.75,
+        "y": 0.52,
+        "z": 1.62,
+        "w": 0.8,
+        "h": 0.32
+      },
+      {
+        "face": "front",
+        "x": 0.75,
+        "y": -0.52,
+        "z": 1.62,
+        "w": 0.8,
+        "h": 0.32
+      },
+      {
+        "face": "left",
+        "x": 0.3,
+        "y": 1.1,
+        "z": 1.62,
+        "w": 0.48,
+        "h": 0.26
+      },
+      {
+        "face": "right",
+        "x": 0.3,
+        "y": -1.1,
+        "z": 1.62,
+        "w": 0.48,
+        "h": 0.26
+      }
+    ]
+  },
+  "limits": {
+    "gradient_percent": 60,
+    "side_slope_percent": 30,
+    "limits_status": "PROVISIONAL generic class limits (not found in the sources used)."
+  },
+  "render": {
+    "style": "armoured",
+    "hull": "light",
+    "colour": [
+      96,
+      102,
+      74
+    ],
+    "matte": 0.8,
+    "roof": "ring",
+    "nose_length": 0.4,
+    "windscreen_rake": 0.3,
+    "side_taper": 0.14,
+    "side_windows": 1,
+    "spare_wheel": true,
+    "grille": true
+  },
+  "reference": {
+    "kerb_mass_kg": 5100,
+    "gross_mass_kg": 6300,
+    "payload_kg": 1200,
+    "top_speed_kph": 120,
+    "power_kw": 149,
+    "length_m": 5.8,
+    "width_m": 2.4,
+    "height_m": 2.0,
+    "not_published": [
+      "kerb mass (sources conflict; 5,100 kg = gross less payload)",
+      "gearbox and ratios",
+      "top speed (135 km/h single source; 120 km/h estimate used)",
+      "engine rating confirmed by one source only",
+      "wheelbase (4.0 m is a reported belief)",
+      "turning circle"
+    ],
+    "sources": [
+      "https://en.wikipedia.org/wiki/Dongfeng_Mengshi (CSK-141 / CS/VN11: 5,800 x 2,400 x 2,000 mm, 6,300 kg gross, 4,000 kg curb, 1,200 kg payload)",
+      "https://armsnet.duckdns.org/equipment/cff43aa2-9ba7-4537-e72a-08de6e3c1543 (200 hp turbodiesel, 135 km/h, 500 km range, wheelbase believed 4 m vs 3.3 m on the CSK131)",
+      "User (Nigerian Army) identification, 11 Dec 2026: the Camel MRAP is the Dongfeng Mengshi CSK141."
+    ]
+  }
+}

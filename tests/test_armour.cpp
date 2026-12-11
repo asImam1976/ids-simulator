@@ -23,7 +23,8 @@ static const char* kArmour[] = {"otokar_cobra_4x4", "streit_typhoon_4x4", "btr_3
                                 // second set: the rest of the Army's list (data profiles on the same models)
                                 "dicon_ezugwu_mrap_4x4", "proforce_ara_mrap_4x4", "proforce_ara2_mrap_4x4", "cs_vp3_bigfoot_4x4",
                                 "proforce_hulk_4x4", "streit_spartan_4x4", "dicon_vanquisher_4x4", "proforce_viper_4x4",
-                                "arquus_dagger_4x4", "mowag_piranha_8x8", "vt4_mbt", "vickers_mk3_mbt"};
+                                "arquus_dagger_4x4", "mowag_piranha_8x8", "vt4_mbt", "vickers_mk3_mbt",
+                                "dongfeng_mengshi_csk141_4x4"};
 
 static void testProfilesAndRest() {
     for (const char* f : kArmour) {
