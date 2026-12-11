@@ -1,0 +1,35 @@
+{
+  "id": "convoy_kaduna_town_loop",
+  "title": "Convoy drive: Kaduna town loop (3 stations, AI lead and tail)",
+  "level": "intermediate",
+  "description": "Three trainees drive TATA trucks in a six-vehicle convoy on the real central Kaduna roads (OpenStreetMap), behind an AI lead vehicle and with an AI truck and an AI tail vehicle in the line. The lead moves off after 25 s, sets the pace at 30 km/h and makes one halt. Each station is scored on keeping 25-60 m to the vehicle ahead (no closing up, no dropping back, no losing contact), on not exceeding 40 km/h, on keeping its place, and on its own driving. The lesson ends for each station when it stops in its place at the debus point with the handbrake on. Spacing, speeds and the halt are PLACEHOLDERS until the Nigerian Army's convoy standing orders are confirmed.",
+  "drivers": [
+    {"lesson": "convoy_kaduna_driver", "label": "Station 1", "vehicle": "vehicles/tata_lpt1618.json"},
+    {"lesson": "convoy_kaduna_driver", "label": "Station 2", "vehicle": "vehicles/tata_lpt1618.json"},
+    {"lesson": "convoy_kaduna_driver", "label": "Station 3", "vehicle": "vehicles/tata_lpt1618.json"}
+  ],
+  "convoy": {
+    "route_lesson": "convoy_kaduna_driver",
+    "speed_kph": 30,
+    "max_kph": 40,
+    "start_gap_m": 12,
+    "start_delay_s": 25,
+    "spacing": {"min_m": 25, "max_m": 60, "lost_m": 120, "halt_min_m": 8},
+    "members": [
+      {"ai": "car", "label": "Lead (AI)"},
+      {"slot": 0, "label": "Station 1"},
+      {"ai": "truck", "label": "AI truck"},
+      {"slot": 1, "label": "Station 2"},
+      {"slot": 2, "label": "Station 3"},
+      {"ai": "car", "label": "Tail (AI)"}
+    ],
+    "halts": [{"at_m": 560, "hold_s": 25}],
+    "scoring": {"close_penalty": 3, "far_penalty": 2, "lost_penalty": 10, "lost_critical": false,
+                "speed_penalty": 3, "order_penalty": 10, "close_s": 3, "far_s": 8, "lost_s": 5, "speed_s": 3}
+  },
+  "interaction": {
+    "following": {"min_headway_s": 2.0, "heavy_headway_s": 3.0, "min_speed_kph": 25, "min_duration_s": 3, "penalty": 3},
+    "give_way": {"penalty": 10, "critical": false},
+    "pedestrians": {"clearance_m": 1.5, "min_speed_kph": 8, "penalty": 10, "critical": false}
+  }
+}

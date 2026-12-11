@@ -33,6 +33,8 @@ std::vector<AutoDriverPlan> AutoDriverPlan::fromLessonJson(const Json& legs) {
         p.doProcedure = l.getBool("procedure", true);
         p.brakeDecel = l.get("brake_decel", 1.8);
         p.hazardWhenStopped = l.getBool("hazard_when_stopped", false);
+        p.joinNearest = l.getBool("join_nearest", false);
+        p.holdHandbrakeS = l.get("hold_handbrake_s", 0.0);
         p.cornerLatAccel = l.get("corner_lat_accel", 0.0);
         for (auto& c : l["commands"].items()) p.commands.push_back(c.str());
         p.untilCoupled = l.getBool("until_coupled", false);
@@ -128,6 +130,14 @@ double AutoDriver::pursuitSteer(const Vehicle& v, double& distToEnd) {
 
 DriverInputs AutoDriver::update(const Vehicle& v, double dt) {
     const auto& ps = v.powertrain().state();
+    if (plan_.joinNearest && !joined_ && plan_.path.size() > 1) {
+        // start part-way along the path: aim for the first point ahead of the nearest one
+        joined_ = true;
+        Vec3 p = v.position();
+        double best = 1e18;
+        for (std::size_t i = 0; i < plan_.path.size(); ++i) { Vec3 d = plan_.path[i] - p; d.z = 0; if (d.dot(d) < best) { best = d.dot(d); target_ = i; } }
+        if (target_ + 1 < plan_.path.size()) ++target_;
+    }
     bool manual = v.profile().gearbox.type == TransmissionType::Manual;
     double fwd = v.telemetry().forwardSpeed;
     double speed = std::fabs(fwd);
@@ -216,10 +226,12 @@ DriverInputs AutoDriver::update(const Vehicle& v, double dt) {
             if (trafficHold_) {
                 // waiting for traffic: hold on the footbrake, move off again once the way is clear
                 if (capMps_ > 2.0) {
-                    trafficHold_ = false; timer_ = 0; integ_ = 0; phase_ = Phase::Launch;
+                    trafficHold_ = false; timer_ = 0; integ_ = 0; phase_ = Phase::Launch; holdT_ = 0;
                     if (manual) { out_.gear = driveGear; out_.clutch = 1; }
                 } else {
                     out_.brake = 0.5; out_.throttle = 0; out_.clutch = manual ? 1.0 : 0.0;
+                    holdT_ += dt;
+                    if (plan_.holdHandbrakeS > 0 && holdT_ >= plan_.holdHandbrakeS) out_.handbrake = 1;   // long halt: secure the vehicle
                     break;
                 }
             }

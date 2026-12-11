@@ -775,7 +775,17 @@ int main(int argc, char** argv) {
                           ownFinished ? (ownPassed ? "PASSED" : "NOT PASSED") : "in progress", s.paused ? "   [PAUSED]" : "");
             DrawText(buf, px, py + 26, 18, ownFinished ? (ownPassed ? GREEN : RED) : GOLD);
             int ly = py + 54;
-            for (auto& l : recentLog) { DrawText(l.substr(0, 64).c_str(), px, ly, 15, LIGHTGRAY); ly += 22; }
+            if (!joined && s.convoy.enabled()) {
+                // convoy: place in the line, gap to the vehicle ahead and the band to keep (docs/CONVOY.md)
+                std::string cl = s.convoy.hudLine(s.world, own);
+                int k = s.convoy.config().memberOfSlot(own);
+                double g = k > 0 ? s.convoy.gapAhead(k) : 0;
+                bool out = s.convoy.started() && k > 0 && (g < s.convoy.config().minGap || g > s.convoy.config().maxGap);
+                DrawText(cl.substr(0, 70).c_str(), px, ly, 15, out ? ORANGE : SKYBLUE);
+                ly += 22;
+            }
+            std::size_t skip = !joined && s.convoy.enabled() && recentLog.size() > 6 ? recentLog.size() - 6 : 0;   // room for the convoy line
+            for (auto& l : recentLog) { if (skip) { --skip; continue; } DrawText(l.substr(0, 64).c_str(), px, ly, 15, LIGHTGRAY); ly += 22; }
         }
         DrawText(veh.profile().name.substr(0, 60).c_str(), px, py + 214, 14, GRAY);
 
