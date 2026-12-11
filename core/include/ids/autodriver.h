@@ -34,6 +34,10 @@ struct AutoDriverPlan {
     // Optional per-point limits from "path" entries [x, y, kph, max_gear] (0 = no limit), applied
     // while the point is the next target: slow, low-gear sections such as steep off-road slopes.
     std::vector<double> pointKph;
+    // Convoy legs (docs/CONVOY.md): start from the nearest point of the path (the vehicle starts
+    // part-way along it) and set the handbrake when held stationary for this long (0 = never).
+    bool joinNearest = false;
+    double holdHandbrakeS = 0;
     std::vector<int> pointMaxGear;
 
     // Legs from a lesson's "autodriver" array (path points, cruise_kph, stop_point, reverse, ...).
@@ -42,7 +46,7 @@ struct AutoDriverPlan {
 
 class AutoDriver {
 public:
-    void setPlan(const AutoDriverPlan& p) { plan_ = p; phase_ = Phase::Start; timer_ = 0; stopDone_ = false; target_ = 0; pendingGear_ = 0; trafficHold_ = false; pending_ = p.commands; pause_ = p.pauseSeconds; }
+    void setPlan(const AutoDriverPlan& p) { plan_ = p; phase_ = Phase::Start; timer_ = 0; stopDone_ = false; target_ = 0; pendingGear_ = 0; trafficHold_ = false; pending_ = p.commands; pause_ = p.pauseSeconds; joined_ = false; holdT_ = 0; }
     // Session commands the driver wants issued now (trailer controls at the start of a leg).
     std::vector<std::string> takeCommands() { auto c = std::move(pending_); pending_.clear(); return c; }
     DriverInputs update(const Vehicle& v, double dt);
@@ -67,6 +71,8 @@ private:
     Vec3 lookahead(const Vec3& ref, double Ld, double& distToEnd);
     std::vector<std::string> pending_;
     double pause_ = 0;
+    bool joined_ = false;
+    double holdT_ = 0;
     AutoDriverPlan plan_;
     Phase phase_ = Phase::Start;
     DriverInputs out_;

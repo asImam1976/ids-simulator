@@ -12,6 +12,7 @@
 #include "ids/conditions.h"
 #include "ids/environment.h"
 #include "ids/controls.h"
+#include "ids/convoy.h"
 #include "ids/interaction.h"
 #include "ids/net.h"
 #include "ids/traffic.h"
@@ -84,6 +85,7 @@ public:
 
     // shared sessions and traffic
     TrafficSystem traffic;
+    ConvoySystem convoy;                        // shared lesson with a "convoy" block (docs/CONVOY.md)
     bool shared = false;                        // loaded from a lesson with "drivers"
     std::string sharedId, sharedTitle;          // the shared lesson (lesson/assessor hold slot 0's own lesson)
     int slots() const { return 1 + static_cast<int>(extra_.size()); }
@@ -149,6 +151,7 @@ private:
     std::vector<ControlMonitor> controlMon_;               // every slot: signals and signs
     ControlRules controlRules_;
     TrafficConfig trafficCfg_;
+    ConvoyConfig convoyCfg_;
     std::vector<std::vector<std::pair<long long, Json>>> recInputs_;   // per slot
     std::vector<std::string> lastRecorded_;
     std::vector<DriverInputs> lastIn_;
