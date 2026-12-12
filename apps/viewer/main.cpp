@@ -857,6 +857,9 @@ int main(int argc, char** argv) {
             kb.shiftUp = IsKeyDown(KEY_E); kb.shiftDown = IsKeyDown(KEY_Z);
             kb.autoSelector = IsKeyPressed(KEY_F5) ? 'P' : IsKeyPressed(KEY_F6) ? 'R' : IsKeyPressed(KEY_F7) ? 'N' : IsKeyPressed(KEY_F8) ? 'D' : kb.autoSelector;
             kb.starter = IsKeyDown(KEY_ENTER);
+            if (IsKeyPressed(KEY_ENTER) && !kb.ignition && !calib) {   // the starter does nothing with the ignition off
+                checkMsg = L.tr("hud.ignition_first"); checkMsgUntil = GetTime() + 4;
+            }
             if (IsKeyPressed(KEY_B)) kb.seatbelt = !kb.seatbelt;
             if (IsKeyPressed(KEY_COMMA)) { kb.indicatorLeft = !kb.indicatorLeft; kb.indicatorRight = false; }
             if (IsKeyPressed(KEY_PERIOD)) { kb.indicatorRight = !kb.indicatorRight; kb.indicatorLeft = false; }
