@@ -82,6 +82,9 @@ public:
     // Extra torque drawn from the crankshaft by an auxiliary drive (tracked-vehicle steering
     // unit), applied in the next physicsStep [N m at engine speed].
     void setAuxLoad(double torque) { auxLoad_ = torque; }
+    // Transfer-case reduction between the gearbox and the axles (1 high range, >1 low range).
+    void setTransferRatio(double r) { xfer_ = r > 0 ? r : 1.0; }
+    double transferRatio() const { return xfer_; }
     void reset();
 
 private:
@@ -92,6 +95,7 @@ private:
     PowertrainState s_;
     double throttleCmd_ = 0, clutchEngage_ = 1, brakeCmd_ = 0;
     double auxLoad_ = 0;
+    double xfer_ = 1.0;
     double shiftTimer_ = 0, startGrace_ = 0;
     bool noFire_ = false;
     bool prevUp_ = false, prevDown_ = false, prevStarter_ = false;

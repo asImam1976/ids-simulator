@@ -161,7 +161,10 @@
     "check.read.tyre.worn": "Taya agwụla ruo akara ngwụ (kPa {0})",
     "check.read.track.ok": "Ụdọ siri ike nke ọma; pad na ntụtụ guzosiri ike",
     "check.read.track.slack": "Ụdọ atọgbọla nke ukwuu",
-    "check.read.track.damaged": "Pad agbawaala, ntụtụ abụọ na-atọpụ"
+    "check.read.track.damaged": "Pad agbawaala, ntụtụ abụọ na-atọpụ",
+    "hud.4wd_mode": "4x4 {0}",
+    "hud.diff_lock": "MKPỌCHI DIF",
+    "help.18": "[ nhọrọ 4x4 gaa 4L   ] gaa 2H   = mkpọchi dif azụ (ụgbọala 4x4)"
   },
   "phrases": {
     "SCORE": "AKARA",

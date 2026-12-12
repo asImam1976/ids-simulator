@@ -56,6 +56,7 @@
       "track": 1.6,
       "steer": true,
       "driven": true,
+      "selectable": true,
       "ride_frequency_hz": 1.5,
       "damping_ratio": 0.35,
       "unsprung_mass": 197,
@@ -152,6 +153,15 @@
     "final_drive": 3.909,
     "clutch_max_torque": 900.0,
     "ratios_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): Toyota R151F 5-speed as a stand-in for the LC79 V8 manual; final drive 3.909 is the published LC79 value."
+  },
+  "transfer_case": {
+    "type": "part_time",
+    "low_ratio": 2.488,
+    "high_shift_max_kph": 80,
+    "rear_diff_lock": true,
+    "diff_lock_low_only": true,
+    "start": "2H",
+    "status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): Land Cruiser 79 base chassis (see notes), part-time HF1A transfer case, low range 2.488:1 (Toyota original ratio as listed by Marks 4WD). Rear differential lock assumed fitted (common on the 70-series); it works in 4L only. 2H<->4H on the move below 80 km/h is an estimate."
   },
   "brakes": {
     "abs": true,

@@ -844,6 +844,31 @@ static void drawLive(App& app, int W, int H) {
             char b[64]; std::snprintf(b, sizeof b, "fault brake_fade %.2f", 1.0 - app.brakeFadePct.v / 100.0); s.request(b);
         }
     }
+    if (info["four_wd"].isObject()) {
+        // four-wheel-drive selector (docs/FOURWD.md): what the trainee has engaged; the instructor can set it
+        const Json& fw = info["four_wd"];
+        sectionTitle(c, "FOUR-WHEEL DRIVE");
+        auto rq = [&](const std::string& cmd) {
+            s.request(cmd, [&app](bool ok, const Json& r) { if (!ok) app.say("Refused: " + r.get("error", "no reply"), kBad); });
+        };
+        std::string mode = fw.get("mode", ""), selp = fw.get("selector", "");
+        std::string line = mode + (fw.getBool("low_range", false) ? " (low range" : " (high range") +
+                           (fw.getBool("centre_locked", false) ? ", front+rear locked)" : fw.getBool("front_driven", false) ? ", centre open)" : ", rear wheels only)");
+        if (fw.getBool("pending", false)) line += ", selector at " + selp + " not engaged";
+        if (fw.getBool("rear_diff_locked", false)) line += ", REAR DIFF LOCKED";
+        T(c.x, c.y, 14, fw.getBool("pending", false) ? kWarn : kText, "%s", clip(line, 14, c.w).c_str());
+        c.y += 20;
+        bool ft = fw.get("type", "") == "full_time";
+        const char* names[3] = {ft ? "H4" : "2H", ft ? "H4L" : "4H", ft ? "L4L" : "4L"};
+        float bw = (c.w - 18) / 4;
+        for (int i = 0; i < 3; ++i)
+            if (button({c.x + i * (bw + 6), c.y, bw, 24}, names[i], mode == names[i] ? Color{40, 80, 130, 255} : BLANK)) rq(std::string("transfer ") + names[i]);
+        if (fw.getBool("rear_diff_lock_fitted", false)) {
+            bool lk = fw.getBool("rear_diff_locked", false);
+            if (button({c.x + 3 * (bw + 6), c.y, bw, 24}, lk ? "Unlock rear" : "Lock rear", lk ? Color{150, 90, 20, 255} : BLANK)) rq(lk ? "difflock off" : "difflock on");
+        }
+        c.y += 30;
+    }
     if (info["recovery"].getBool("enabled", false)) {
         // recovery drills (docs/RECOVERY.md): the crew's actions on the winch and tow line
         const Json& rc = info["recovery"];

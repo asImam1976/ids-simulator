@@ -134,6 +134,7 @@ static void testMudClimb() {
         Vehicle& v = *w.vehicles[0];
         startEngine(v);
         AutoDriver d; AutoDriverPlan pl; pl.path = {{20, 0, 0}, {5000, 0, 0}}; pl.cruiseKph = 7; pl.stopAtEnd = false; pl.doProcedure = false; pl.maxGear = 1;
+        if (k == 1) pl.transfer = "2H";   // the pickup kept in two-wheel drive (4L climbs it: test_fourwd)
         d.setPlan(pl);
         double zmax = 0;
         for (int i = 0; i < 4000; ++i) { w.tick({d.update(v, World::kControlDt)}); zmax = std::max(zmax, v.position().z); }

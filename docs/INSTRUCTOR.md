@@ -59,6 +59,8 @@ Each lesson in the list is marked with its syllabus state for the trainee at the
 
 **Recovery.** In towing and winching lessons a RECOVERY panel shows the winch and tow state and has buttons for the crew's actions: attach the winch to the nearest anchor (or through a snatch block), winch in, stop, winch out, detach, and attach or detach the tow ([RECOVERY.md](RECOVERY.md)).
 
+**Four-wheel drive.** On a vehicle with a 4x4 selector, a FOUR-WHEEL DRIVE panel shows the mode the trainee has engaged (2H, 4H, 4L or H4, H4L, L4L), whether the selector is waiting to engage, and the rear differential lock. Its buttons set the mode or the lock ([FOURWD.md](FOURWD.md)).
+
 **Conditions.** Wet surface on or off, and the payload in kg. On a map with traffic signals, **Normal / Failed / Flashing** sets every signal to normal operation, dark (failed) or flashing amber for signal-failure drills; the map shows each signal head in its current colour ([SIGNALS.md](SIGNALS.md)).
 
 **Weather and light** (right-hand column). Time of day (Day, Dawn, Dusk, Night or any time), clear, rain, storm, harmattan haze and fog with a chosen visibility, and a wet or dry road, applied at once and recorded for replay. See [WEATHER.md](WEATHER.md).

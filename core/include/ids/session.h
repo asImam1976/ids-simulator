@@ -11,6 +11,7 @@
 #include "ids/assessment.h"
 #include "ids/conditions.h"
 #include "ids/environment.h"
+#include "ids/fourwd.h"
 #include "ids/hazards.h"
 #include "ids/controls.h"
 #include "ids/convoy.h"
@@ -129,6 +130,7 @@ public:
     // `from`: AI traffic, pedestrians and give way (when traffic runs) plus traffic signals and
     // STOP signs. Returns a large value when the way is clear.
     double advisorySpeed(int slot, const std::vector<Vec3>& path, std::size_t from, bool* urgent = nullptr) const;
+    const FourWdMonitor& fourWdMonitor(int slot) const { return fourWd_[static_cast<std::size_t>(slot)]; }
     const ControlMonitor& controlMonitor(int slot) const { return controlMon_[static_cast<std::size_t>(slot)]; }
 
     // Feeds a recording into a session tick by tick (Session::replay and ReplayPlayer).
@@ -168,6 +170,7 @@ private:
     Json sharedEnv_, sharedCond_;                          // shared lesson's own "environment" / "conditions"
     void applyEnvironmentToWorld();
     InteractionRules interactionRules_;
+    std::vector<FourWdMonitor> fourWd_;                    // every slot: 4x4 selector use
     std::vector<ControlMonitor> controlMon_;               // every slot: signals and signs
     ControlRules controlRules_;
     TrafficConfig trafficCfg_;

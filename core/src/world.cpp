@@ -25,6 +25,7 @@ void World::tick(const std::vector<DriverInputs>& inputs) {
         v.controlUpdate(kControlDt, in, time_);
         const auto& ps = v.powertrain().state();
         if (ps.gearGrind) events_.push_back({time_, "gear_grind", "gear change refused (clutch not pressed)", 0, static_cast<int>(i)});
+        if (v.transfer().refused) events_.push_back({time_, "transfer_refused", v.transfer().refusedWhy, 0, static_cast<int>(i)});
     }
     const bool rec = recovery.enabled();
     if (rec) recovery.control(*this, kControlDt);

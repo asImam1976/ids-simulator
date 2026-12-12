@@ -142,7 +142,7 @@ the throttle when the driven wheels spin. AI traffic drives 20 % slower while a 
   soils, drainage and flood exposure on six real maps; the Ngadda river and Epie Creek being present;
   and the three seasonal lessons passing with the reference driver.
 * All 22 test programs pass.
-* On the Gubio sand, the Hilux (simulated in 2H) and the Prado finish the route at 25 km/h. The MRAPs
+* On the Gubio sand, the Hilux (then simulated in 2H only; now 4H, see [FOURWD.md](FOURWD.md)) and the Prado finish the route at 25 km/h. The MRAPs
   are too wide for Gubio's 3 m sand streets and leave their lane. At flood stage 1.0 m on the Ngadda
   route, the Hilux's engine drowns, while the Ezugwu MRAP gets through. The lesson uses 0.8 m because
   the MRAP's 0.8 m fording depth is a class placeholder.
@@ -152,6 +152,6 @@ the throttle when the driven wheels spin. AI traffic drives 20 % slower while a 
 * The school should confirm the soil types and calibrate the flood stages against real events.
 * Road Studio does not yet keep water features, so maps rebuilt there have no flood layer. Use
   `ids_roadimport drainage MAP.json WATER.osm --srtm TILE.hgt` to add one.
-* The Hilux has no 4H/4L selector (it is simulated in 2H), so deep-sand lessons with the Hilux are
-  harder than in the real vehicle.
+* (Done: the Hilux now has a 2H/4H/4L selector, see [FOURWD.md](FOURWD.md). The Gubio lesson's
+  reference driver uses 4H and the lesson scores driving the sand in 2H.)
 * SRTM tiles are not committed (about 25 MB each). Download them as described in [ROADS.md](ROADS.md).

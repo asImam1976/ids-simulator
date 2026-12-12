@@ -40,7 +40,8 @@ struct StationInputPacket {
                                  // 6 horn, 7 hazard, 8 seatbelt, 9 mirror L, 10 mirror R, 11 mirror centre, 12 headlights,
                                  // 13 high beam, 14 fog lights
     std::uint8_t wipers;         // 0 off, 1 intermittent, 2 normal, 3 fast
-    std::uint8_t lights2;        // bit 0 blackout lighting, bit 1 night-vision device (was padding: older stations send 0)
+    std::uint8_t lights2;        // bit 0 blackout lighting, bit 1 night-vision device (was padding: older stations send 0),
+                                 // bits 2-3 four-wheel-drive selector + 1 (0 = no selector), bit 4 rear diff lock switch
 };
 
 struct WorldSnapshotHeader {
@@ -93,7 +94,7 @@ struct VehicleStatePacketHeader {
     char autoMode;
     std::uint8_t surface;
     std::uint8_t legs;           // trailer landing legs 0 (up) .. 255 (down)
-    std::uint8_t pad;
+    std::uint8_t pad;            // four-wheel drive: bit 7 fitted, bits 0-1 mode, bit 2 rear diff locked, bit 3 change pending (older hosts send 0)
     // followed by TelemetryPacketV1 (160 bytes), nodes * 3 floats (positions), wheels * 3 floats (steer, spin, compression);
     // an articulated vehicle sends the tractor's nodes and wheels followed by the semi-trailer's
 };

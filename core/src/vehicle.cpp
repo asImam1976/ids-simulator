@@ -1,6 +1,7 @@
 #include "ids/vehicle.h"
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 
@@ -53,6 +54,7 @@ VehicleProfile VehicleProfile::fromJson(const Json& j) {
         AxleSpec ax;
         ax.x = a.get("x", 0.0); ax.track = a.get("track", 1.6);
         ax.steer = a.getBool("steer", false); ax.driven = a.getBool("driven", false);
+        ax.selectable = a.getBool("selectable", false);
         ax.rideFrequencyHz = a.get("ride_frequency_hz", ax.rideFrequencyHz);
         ax.dampingRatio = a.get("damping_ratio", ax.dampingRatio);
         ax.bumpTravel = a.get("bump_travel", ax.bumpTravel); ax.droopTravel = a.get("droop_travel", ax.droopTravel);
@@ -152,7 +154,43 @@ VehicleProfile VehicleProfile::fromJson(const Json& j) {
         p.fuelTankL = f.get("tank_l", clamp(std::round(p.curbMass * 0.04 / 5) * 5, 40.0, 600.0));
         p.fuelStatus = f.get("status", f.has("tank_l") ? "PROVISIONAL" : "PLACEHOLDER (estimated from kerb mass)");
     }
+    {
+        // "transfer_case": {"type": "part_time"|"full_time", "low_ratio", "high_shift_max_kph",
+        // "rear_diff_lock", "diff_lock_low_only", "diff_lock_max_kph", "start", "status"} (docs/FOURWD.md)
+        const Json& x = j["transfer_case"];
+        if (x.isObject()) {
+            TransferSpec& T = p.transfer;
+            T.present = true;
+            T.fullTime = x.get("type", "part_time") == std::string("full_time");
+            T.lowRatio = clamp(x.get("low_ratio", T.lowRatio), 1.0, 5.0);
+            T.highShiftMaxKph = x.get("high_shift_max_kph", T.highShiftMaxKph);
+            T.rangeShiftMaxKph = x.get("range_shift_max_kph", T.rangeShiftMaxKph);
+            T.rearDiffLock = x.getBool("rear_diff_lock", false);
+            T.diffLockLowOnly = x.getBool("diff_lock_low_only", !T.fullTime);
+            T.diffLockMaxKph = x.get("diff_lock_max_kph", T.diffLockMaxKph);
+            T.status = x.get("status", "PROVISIONAL");
+            int m = T.modeFromName(x.get("start", T.fullTime ? "H4" : "2H"));
+            T.startMode = m < 0 ? 0 : m;
+        }
+    }
     return p;
+}
+
+const char* TransferSpec::modeName(int m) const {
+    static const char* pt[3] = {"2H", "4H", "4L"};
+    static const char* ft[3] = {"H4", "H4L", "L4L"};
+    m = std::max(0, std::min(2, m));
+    return fullTime ? ft[m] : pt[m];
+}
+
+int TransferSpec::modeFromName(const std::string& n) const {
+    std::string u; for (char c : n) u += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    for (int m = 0; m < 3; ++m) if (u == modeName(m)) return m;
+    // the other family's names are accepted too (lessons written for either kind of selector)
+    static const char* pt[3] = {"2H", "4H", "4L"};
+    static const char* ft[3] = {"H4", "H4L", "L4L"};
+    for (int m = 0; m < 3; ++m) if (u == pt[m] || u == ft[m]) return m;
+    return -1;
 }
 
 VehicleProfile VehicleProfile::loadFile(const std::string& path) { return fromJson(Json::loadFile(path)); }
@@ -397,7 +435,122 @@ void Vehicle::build() {
     baseMass_.clear(); for (auto& n : body_.nodes) baseMass_.push_back(n.mass);
     buildOrigin_ = {};
     pt_.configure(P.engine, P.gearbox, P.brakes);
+    // four-wheel drive: wheel groups the transfer case and the rear differential lock tie together
+    frontDrive_.clear(); rearDrive_.clear(); rearPairs_.clear();
+    for (std::size_t i = 0; i < wheels_.size(); ++i) {
+        const AxleSpec& A = P.axles[static_cast<std::size_t>(wheels_[i].axle)];
+        if (!A.driven) continue;
+        (A.x > 0 ? frontDrive_ : rearDrive_).push_back(static_cast<int>(i));
+    }
+    for (std::size_t i = 0; i + 1 < wheels_.size(); i += 2) {
+        const AxleSpec& A = P.axles[static_cast<std::size_t>(wheels_[i].axle)];
+        if (A.driven && !A.selectable && A.x <= 0) rearPairs_.push_back({static_cast<int>(i), static_cast<int>(i + 1)});
+    }
+    xfer_ = TransferState{};
+    lastSelector_ = -1; lastDiffSwitch_ = false;
+    if (P.transfer.present) { xfer_.mode = xfer_.requested = P.transfer.startMode; }
+    applyTransferState();
     updateFrame();
+}
+
+// ---------------------------------------------------------------- four-wheel drive (docs/FOURWD.md)
+
+void Vehicle::applyTransferState() {
+    const TransferSpec& T = prof_.transfer;
+    if (!T.present) {
+        for (auto& w : wheels_) w.driven = prof_.axles[static_cast<std::size_t>(w.axle)].driven;
+        pt_.setTransferRatio(1.0);
+        return;
+    }
+    xfer_.low = xfer_.mode == 2;
+    xfer_.frontDriven = T.fullTime || xfer_.mode >= 1;
+    xfer_.centreLocked = xfer_.mode >= 1;
+    if (!T.rearDiffLock || (T.diffLockLowOnly && !xfer_.low)) xfer_.rearLocked = false;
+    for (auto& w : wheels_) {
+        const AxleSpec& A = prof_.axles[static_cast<std::size_t>(w.axle)];
+        w.driven = A.driven && (!A.selectable || xfer_.frontDriven);
+    }
+    pt_.setTransferRatio(xfer_.low ? T.lowRatio : 1.0);
+}
+
+bool Vehicle::setTransferMode(int mode) {
+    if (!prof_.transfer.present || mode < 0 || mode > 2) return false;
+    xfer_.mode = xfer_.requested = mode; xfer_.pending = false;
+    applyTransferState();
+    return true;
+}
+
+void Vehicle::setRearDiffLock(bool on) {
+    const TransferSpec& T = prof_.transfer;
+    xfer_.rearLockRequested = on;
+    xfer_.rearLocked = on && T.present && T.rearDiffLock && (!T.diffLockLowOnly || xfer_.low);
+}
+
+void Vehicle::setRemoteTransfer(int mode, bool rearLocked) {
+    if (!prof_.transfer.present) return;
+    xfer_.mode = xfer_.requested = std::max(0, std::min(2, mode));
+    applyTransferState();
+    xfer_.rearLocked = xfer_.rearLockRequested = rearLocked;
+}
+
+void Vehicle::transferControl(double dt, const DriverInputs& in, double fwdSpeed) {
+    (void)dt;
+    xfer_.refused = false; xfer_.refusedWhy.clear();
+    const TransferSpec& T = prof_.transfer;
+    if (!T.present) return;
+    const double kph = std::fabs(fwdSpeed) * 3.6;
+    bool fresh = false;
+    if (in.transfer >= 0 && in.transfer != lastSelector_) {
+        int r = std::max(0, std::min(2, in.transfer));
+        if (r != xfer_.mode) { xfer_.requested = r; fresh = true; }
+        else xfer_.requested = r;
+    }
+    lastSelector_ = in.transfer;
+    if (xfer_.requested != xfer_.mode) {
+        const auto& ps = pt_.state();
+        bool rangeChange = (xfer_.requested == 2) != (xfer_.mode == 2);
+        std::string why;
+        if (rangeChange) {
+            bool neutral = prof_.gearbox.type == TransmissionType::Automatic ? (ps.autoMode == 'N' || ps.autoMode == 'P') : (ps.gear == 0 || in.clutch > 0.75);
+            if (kph > T.rangeShiftMaxKph) why = "stop the vehicle before changing between high and low range";
+            else if (!neutral) why = prof_.gearbox.type == TransmissionType::Automatic ? "select N before changing between high and low range"
+                                                                                       : "press the clutch before changing between high and low range";
+        } else if (kph > T.highShiftMaxKph) {
+            char b[96]; std::snprintf(b, sizeof b, "slow below %.0f km/h before changing %s", T.highShiftMaxKph, T.fullTime ? "the centre lock" : "between 2H and 4H");
+            why = b;
+        }
+        if (why.empty()) { xfer_.mode = xfer_.requested; xfer_.pending = false; applyTransferState(); }
+        else {
+            xfer_.pending = true;
+            if (fresh) { xfer_.refused = true; xfer_.refusedWhy = why; }
+        }
+    } else xfer_.pending = false;
+    // rear differential lock: a held switch; it engages once the conditions allow
+    if (in.diffLock != lastDiffSwitch_) {
+        xfer_.rearLockRequested = in.diffLock;
+        if (in.diffLock && !T.rearDiffLock) { xfer_.refused = true; xfer_.refusedWhy = "this vehicle has no rear differential lock"; }
+        else if (in.diffLock && T.diffLockLowOnly && !xfer_.low) { xfer_.refused = true; xfer_.refusedWhy = "the rear differential lock works only in 4L"; }
+    }
+    lastDiffSwitch_ = in.diffLock;
+    if (!xfer_.rearLockRequested) xfer_.rearLocked = false;
+    else if (!xfer_.rearLocked && T.rearDiffLock && (!T.diffLockLowOnly || xfer_.low) && kph < T.diffLockMaxKph) xfer_.rearLocked = true;
+    if (xfer_.rearLocked && T.diffLockLowOnly && !xfer_.low) xfer_.rearLocked = false;
+}
+
+// Rigid coupling of two wheel groups (locked centre or axle differential): the groups' mean
+// speeds are made equal at the end of the step, conserving angular momentum, with the coupling
+// torque capped at capNm. Within a group the wheels keep their own speeds (open differentials).
+void Vehicle::lockWheels(const std::vector<int>& a, const std::vector<int>& b, double capNm, double dt) {
+    if (a.empty() || b.empty()) return;
+    double ia = 0, ib = 0, wa = 0, wb = 0;
+    for (int i : a) { const Wheel& w = wheels_[static_cast<std::size_t>(i)]; ia += w.inertia; wa += w.omega * w.inertia; }
+    for (int i : b) { const Wheel& w = wheels_[static_cast<std::size_t>(i)]; ib += w.inertia; wb += w.omega * w.inertia; }
+    if (ia <= 0 || ib <= 0) return;
+    wa /= ia; wb /= ib;
+    double target = (ia * wa + ib * wb) / (ia + ib);
+    double J = clamp(ia * (target - wa), -capNm * dt, capNm * dt);   // angular impulse moved from b to a
+    for (int i : a) wheels_[static_cast<std::size_t>(i)].omega += J / ia;
+    for (int i : b) wheels_[static_cast<std::size_t>(i)].omega -= J / ib;
 }
 
 void Vehicle::spawn(const Terrain& t, double x, double y, double heading) {
@@ -703,6 +856,7 @@ void Vehicle::controlUpdate(double dt, const DriverInputs& in, double time) {
 
     pt_.controlUpdate(dt, throttle, in.clutch, in.brake, in.gear, in.shiftUp, in.shiftDown, in.autoSelector,
                       in.ignition, in.starter && !water_.hydrolocked && !F.batteryFlat, fwd, brakeFactor);
+    transferControl(dt, in, fwd);
 
     // ABS (per wheel, simple threshold control).
     bool absOn = prof_.brakes.abs && !faults_.absFailure;
@@ -883,6 +1037,13 @@ void Vehicle::physicsForces(double dt, const Terrain& t) {
             w.omega = newOmega;
         }
         w.spinAngle = std::fmod(w.spinAngle + w.omega * dt, 2 * kPi);
+    }
+    // Four-wheel drive: a part-time 4H/4L or a locked centre differential turns the front and rear
+    // propeller shafts together; a rear differential lock turns both rear wheels together.
+    // PLACEHOLDER capacity: well above the tyre torque, so the couplings act as rigid shafts.
+    if (prof_.transfer.present) {
+        if (xfer_.centreLocked && xfer_.frontDriven) lockWheels(frontDrive_, rearDrive_, 60000, dt);
+        if (xfer_.rearLocked) for (auto& pr : rearPairs_) lockWheels({pr[0]}, {pr[1]}, 30000, dt);
     }
 }
 

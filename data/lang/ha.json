@@ -161,7 +161,10 @@
     "check.read.tyre.worn": "Kaurin taya ya ƙare har alamar ƙarewa (kPa {0})",
     "check.read.track.ok": "Matsewar sarƙa daidai; faranti da ƙusoshi sun tabbata",
     "check.read.track.slack": "Sarƙa ta saki ƙasa da na'urorin juyawa",
-    "check.read.track.damaged": "Faranti sun tsage kuma ƙusoshi biyu suna sakewa"
+    "check.read.track.damaged": "Faranti sun tsage kuma ƙusoshi biyu suna sakewa",
+    "hud.4wd_mode": "4x4 {0}",
+    "hud.diff_lock": "KULLE DIF",
+    "help.18": "[ zaɓin 4x4 zuwa 4L   ] zuwa 2H   = kulle dif na baya (motocin 4x4)"
   },
   "phrases": {
     "SCORE": "MAKI",

@@ -56,6 +56,7 @@
       "track": 1.9,
       "steer": true,
       "driven": true,
+      "selectable": true,
       "ride_frequency_hz": 1.5,
       "damping_ratio": 0.35,
       "unsprung_mass": 234,
@@ -157,6 +158,14 @@
     "converter_k": 0.0217,
     "converter_stall_ratio": 2.0,
     "ratios_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): Ford 6R140 TorqShift 6-speed (F-550 chassis) published ratios; final drive set to give the published 110 km/h."
+  },
+  "transfer_case": {
+    "type": "part_time",
+    "low_ratio": 2.64,
+    "high_shift_max_kph": 100,
+    "rear_diff_lock": false,
+    "start": "2H",
+    "status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): Ford F-550 Super Duty base chassis, part-time 2H/4H/4L transfer case. Low range 2.64:1 is the figure reported for recent Super Duty transfer cases (BorgWarner 44-06/44-16; older NP271/273 units are 2.71-2.72:1), from owner forums and a parts table rather than Ford data. No factory locking rear differential assumed. Range change only when stopped with the selector in N."
   },
   "brakes": {
     "abs": true,

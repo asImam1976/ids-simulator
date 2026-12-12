@@ -160,6 +160,9 @@
     "check.read.tyre.worn": "Tread worn flush with the wear bars ({0} kPa)",
     "check.read.track.ok": "Track tension correct; pads and pins secure",
     "check.read.track.slack": "Track sags well below the return rollers",
-    "check.read.track.damaged": "Cracked pads and two pins working loose"
+    "check.read.track.damaged": "Cracked pads and two pins working loose",
+    "hud.4wd_mode": "4x4 {0}",
+    "hud.diff_lock": "DIFF LOCK",
+    "help.18": "[ 4x4 selector towards 4L   ] towards 2H   = rear diff lock (4x4 vehicles)"
   }
 }

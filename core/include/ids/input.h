@@ -33,6 +33,10 @@ struct DriverInputs {
                                    // blackout stop lamp and the hooded blackout drive lamp light
     bool nightVision = false;      // the driver is using a night-vision device (goggles head out, the night
                                    // periscope hatch down)
+    // Four-wheel drive (docs/FOURWD.md): transfer selector position 0 2H/H4, 1 4H/H4L, 2 4L/L4L,
+    // -1 = no selector on this station (the vehicle keeps its mode); rear differential lock switch.
+    int transfer = -1;
+    bool diffLock = false;
 
     Json toJson() const;
     static DriverInputs fromJson(const Json& j);
@@ -80,6 +84,10 @@ struct RawDeviceState {
 // Map raw device snapshots to DriverInputs using a calibration profile. Missing devices leave
 // the corresponding controls at safe values (no throttle, full brake when a pedal set drops out
 // while moving is handled by the safety layer in World).
+// Whether the button bound to logical control `name` is held now (false when not bound). Stations
+// use it for press-to-step controls such as "transfer_up" / "transfer_down" / "diff_lock_toggle".
+bool bindingDown(const CalibrationProfile& cal, const std::vector<RawDeviceState>& devices, const std::string& name);
+
 DriverInputs mapInputs(const CalibrationProfile& cal, const std::vector<RawDeviceState>& devices,
                        const DriverInputs& previous, bool* pedalsLost = nullptr);
 

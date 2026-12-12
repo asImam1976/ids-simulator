@@ -182,6 +182,17 @@ void Session::reset() {
         condRules_.push_back(ConditionsRules::fromJson(sharedCond_.isObject() ? sharedCond_ : lessonOf(i).conditions));
         cond_[static_cast<std::size_t>(i)].begin(condRules_.back(), i);
     }
+    // four-wheel drive: selector position at the start ("four_wd": {"start": "4H"}) and its scoring
+    fourWd_.assign(static_cast<std::size_t>(N), FourWdMonitor{});
+    for (int i = 0; i < N; ++i) {
+        FourWdRules fr = FourWdRules::fromJson(lessonOf(i).fourWd);
+        Vehicle& v = *world.vehicles[static_cast<std::size_t>(i)];
+        if (!fr.start.empty() && v.profile().transfer.present) {
+            int m = v.profile().transfer.modeFromName(fr.start);
+            if (m >= 0) v.setTransferMode(m);
+        }
+        fourWd_[static_cast<std::size_t>(i)].begin(fr, i);
+    }
     controlMon_.assign(static_cast<std::size_t>(N), ControlMonitor{});
     for (int i = 0; i < N; ++i) controlMon_[static_cast<std::size_t>(i)].begin(controlRules_, i);
     paused = false; emergencyStop = false; inputFault = false;
@@ -389,6 +400,7 @@ void Session::tickAll(const std::vector<DriverInputs>& rawIn) {
         cond_[static_cast<std::size_t>(i)].update(world, traffic, env, a);
         if (interactions) interact_[static_cast<std::size_t>(i)].update(world, traffic, notices, a);
         controlMon_[static_cast<std::size_t>(i)].update(world, a);
+        fourWd_[static_cast<std::size_t>(i)].update(world, ev, a);
         if (convoy.enabled()) convoy.assess(world, i, a, lessonOf(i).timeLimit);
         for (std::size_t k = before; k < a.events().size(); ++k) {
             const auto& e = a.events()[k];
@@ -532,6 +544,20 @@ Json Session::commandForSlot(const std::string& rawCmd, int slot) {
         if (slot != 0 || !world.recovery.command(c, rest, world, &why)) { r["ok"] = false; r["error"] = slot != 0 ? "recovery is for driver slot 1 only" : why; }
         else r["recovery"] = world.recovery.status(world);
     }
+    else if (c == "transfer" || c == "four_wd") {
+        // instructor sets the 4x4 selector: "transfer 4H" | "transfer 2H" | "transfer 4L" (H4/H4L/L4L on full-time)
+        std::string m; is >> m;
+        const TransferSpec& T = v.profile().transfer;
+        int mode = T.present ? T.modeFromName(m) : -1;
+        if (!T.present) { r["ok"] = false; r["error"] = "this vehicle has no four-wheel-drive selector"; }
+        else if (mode < 0) { r["ok"] = false; r["error"] = std::string("unknown mode '") + m + "' (use " + T.modeName(0) + ", " + T.modeName(1) + " or " + T.modeName(2) + ")"; }
+        else v.setTransferMode(mode);
+    }
+    else if (c == "difflock") {
+        std::string on; is >> on;
+        if (!v.profile().transfer.rearDiffLock) { r["ok"] = false; r["error"] = "this vehicle has no rear differential lock"; }
+        else v.setRearDiffLock(on != "off");
+    }
     else if (c == "payload") { double kg = 0; is >> kg; v.setPayload(kg); }
     else if (c == "tyres") {
         // tyres KPA : inflation pressure of every tyre (central tyre inflation; docs/OFFROAD.md)
@@ -622,6 +648,15 @@ Json Session::stationCommand(const std::string& cmdLine, const std::string& c, s
             l["headlights"] = li.headlights; l["high_beam"] = li.highBeam; l["fog"] = li.fogLights;
             l["blackout"] = li.blackout; l["night_vision"] = li.nightVision;
             r["lights"] = l;
+        }
+        if (v.profile().transfer.present) {   // four-wheel drive selector, for the instructor
+            const TransferSpec& T = v.profile().transfer; const TransferState& x = v.transfer();
+            Json d = Json::object();
+            d["mode"] = T.modeName(x.mode); d["selector"] = T.modeName(x.requested); d["pending"] = x.pending;
+            d["low_range"] = x.low; d["front_driven"] = x.frontDriven; d["centre_locked"] = x.centreLocked;
+            d["rear_diff_lock_fitted"] = T.rearDiffLock; d["rear_diff_locked"] = x.rearLocked;
+            d["type"] = T.fullTime ? "full_time" : "part_time";
+            r["four_wd"] = d;
         }
         Json f = Json::object();
         f["brake_fade"] = v.faults().brakeFade; f["assist_loss"] = v.faults().steeringAssistLoss;

@@ -24,6 +24,7 @@ This is an original soft-body driving simulation engine for the NDA/NASST Indige
 * Driving test mode: tests made of lessons, test conditions on the station, automatic PASS or FAIL, result sheets: [docs/DRIVING_TEST.md](docs/DRIVING_TEST.md)
 * Road hazards: pedestrians stepping out, goats and cattle on the road, potholes and police checkpoints, with hazard-perception scoring: [docs/HAZARDS.md](docs/HAZARDS.md)
 * Off-road terrain: sand, soft-ground sinkage, tyre pressure, water crossings (buoyancy, drag, bow wave, drowned engine, wet brakes): [docs/OFFROAD.md](docs/OFFROAD.md)
+* Four-wheel drive: 2H / 4H / 4L selector (Hilux, Land Cruiser and F-550 based vehicles) and H4 / H4L / L4L (Prado), rear diff lock, scoring of 4WD left on sealed roads: [docs/FOURWD.md](docs/FOURWD.md)
 * Seasons: Sahel dry-season sand, rainy-season mud and river floods from real river data and SRTM (Maiduguri/Ngadda river, Gubio, Yenagoa/Epie Creek maps): [docs/SEASONS.md](docs/SEASONS.md)
 * Triple-screen monitors (true geometry with bezel compensation) and VR headsets through OpenXR: [docs/DISPLAYS.md](docs/DISPLAYS.md)
 * Screen languages: English, Hausa, Yoruba and Igbo on the driver station (draft translations awaiting native review): [docs/LANGUAGES.md](docs/LANGUAGES.md)

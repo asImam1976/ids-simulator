@@ -19,6 +19,8 @@ Json DriverInputs::toJson() const {
     if (wipers) j["wip"] = wipers;
     if (blackout) j["bo"] = true;
     if (nightVision) j["nvg"] = true;
+    if (transfer >= 0) j["xfer"] = transfer;
+    if (diffLock) j["dlk"] = true;
     return j;
 }
 
@@ -37,6 +39,8 @@ DriverInputs DriverInputs::fromJson(const Json& j) {
     d.highBeam = j.getBool("hi", false); d.fogLights = j.getBool("fog", false);
     d.wipers = std::max(0, std::min(3, static_cast<int>(j.get("wip", 0.0))));
     d.blackout = j.getBool("bo", false); d.nightVision = j.getBool("nvg", false);
+    d.transfer = std::max(-1, std::min(2, static_cast<int>(j.get("xfer", -1.0))));
+    d.diffLock = j.getBool("dlk", false);
     return d;
 }
 
@@ -119,6 +123,10 @@ static bool readButton(const CalibrationProfile& c, const std::vector<RawDeviceS
     return d->buttons[static_cast<std::size_t>(it->second.button)];
 }
 
+bool bindingDown(const CalibrationProfile& c, const std::vector<RawDeviceState>& devs, const std::string& name) {
+    return readButton(c, devs, name);
+}
+
 DriverInputs mapInputs(const CalibrationProfile& c, const std::vector<RawDeviceState>& devs,
                        const DriverInputs& prev, bool* pedalsLost) {
     DriverInputs o = prev;
@@ -164,6 +172,15 @@ DriverInputs mapInputs(const CalibrationProfile& c, const std::vector<RawDeviceS
     // Military light switch and night-vision device (held switch positions when bound)
     if (c.buttons.count("blackout")) o.blackout = readButton(c, devs, "blackout");
     if (c.buttons.count("night_vision")) o.nightVision = readButton(c, devs, "night_vision");
+    // Four-wheel-drive selector as held positions (lever or rotary switch wired to buttons) and the
+    // rear differential lock switch. Press-to-step buttons ("transfer_up"/"transfer_down",
+    // "diff_lock_toggle") are handled by the station like keyboard keys (see apps/viewer).
+    if (c.buttons.count("transfer_2h") || c.buttons.count("transfer_4h") || c.buttons.count("transfer_4l")) {
+        if (readButton(c, devs, "transfer_4l")) o.transfer = 2;
+        else if (readButton(c, devs, "transfer_4h")) o.transfer = 1;
+        else if (readButton(c, devs, "transfer_2h") || !c.buttons.count("transfer_2h")) o.transfer = 0;
+    }
+    if (c.buttons.count("diff_lock")) o.diffLock = readButton(c, devs, "diff_lock");
     return o;
 }
 

@@ -3,7 +3,7 @@
   "name": "Toyota Land Cruiser Prado 2.7 TX-L petrol 6AT (full-time 4x4)",
   "category": "basic",
   "validation_status": "FLEET REFERENCE (dimensions per Nigeria listing, masses, engine, tyres from IDS Reference Vehicle Data annex (Dec 2026)). Turning circle from the Japanese-market 5.8 m radius (see reference). Gear/final-drive ratios, axle masses, CG and suspension are NOT in the annex and remain estimates: measure on the reference vehicle (annex section 4).",
-  "notes": "Full-time 4x4 as all wheels driven through open differentials. Ventilated discs all round, electric parking brake. 245/70 R18. CFAO regional sheet gives 4,930 mm length.",
+  "notes": "Full-time 4x4 (all wheels driven through a centre differential) with a H4/H4L/L4L selector (docs/FOURWD.md). Ventilated discs all round, electric parking brake. 245/70 R18. CFAO regional sheet gives 4,930 mm length.",
   "dimensions": {
     "length": 4.925,
     "width": 1.94,
@@ -148,6 +148,14 @@
     "converter_k": 0.006,
     "converter_stall_ratio": 1.7,
     "ratios_status": "PROVISIONAL - verify gearbox ratios, final-drive ratio and tyre rolling circumference for the exact fleet variant before using speed-per-gear or top speed for assessment."
+  },
+  "transfer_case": {
+    "type": "full_time",
+    "low_ratio": 2.566,
+    "high_shift_max_kph": 100,
+    "rear_diff_lock": false,
+    "start": "H4",
+    "status": "PROVISIONAL: full-time 4x4 with a Torsen centre differential (Toyota VF4BM transfer, low ratio 2.566:1 in Toyota's technical overview). H4 = open centre, H4L = centre locked, L4L = low range with the centre locked; Practical Motoring notes the centre can also be left unlocked in low range, which this simulator does not offer. A rear differential lock is fitted only on some grades: set rear_diff_lock true if the fleet vehicle has it. The centre lock speed limit is an estimate."
   },
   "brakes": {
     "abs": true,
