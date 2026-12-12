@@ -85,6 +85,10 @@ struct VehicleProfile {
     // displaces water (sealed armoured hulls more than cars). Class defaults are PLACEHOLDERS.
     double fordingDepth = 0.5, intakeHeight = 0.65, displacementFactor = 0.3;
     std::string fordingStatus;
+    // Fuel (docs/PREDRIVE.md): tank size and fuel type. Profiles without a "fuel" block get a
+    // PLACEHOLDER tank sized from the kerb mass.
+    double fuelTankL = 80;
+    std::string fuelStatus;
     Json raw;
 
     static VehicleProfile fromJson(const Json& j);
@@ -141,9 +145,17 @@ struct Faults {
     double stuckThrottle = 0;      // throttle held open at least this much (0 = no fault)
     double powerFactor = 1.0;      // limp mode: share of engine power still available
     bool brakeFailure = false;     // service brakes almost gone (fluid loss); handbrake still works
+    // Defects found (or missed) on the pre-drive check (predrive.h, docs/PREDRIVE.md). They are set
+    // again every tick while the defect is present, so clear_faults alone does not fix them.
+    bool batteryFlat = false;      // the starter does not turn the engine
+    bool lightsFailed = false;     // head lamps and main beam stay dark
+    bool indicatorsFailed = false; // indicators and hazard lamps do not flash
+    bool hornFailed = false, wipersFailed = false;
+    double brakeFluidFactor = 1.0; // low or leaking brake fluid: share of braking left
     bool any() const {
         return brakeFade < 0.999 || brakeFadeTarget < 0.999 || steeringAssistLoss || absFailure || oilPressureWarning || overheatWarning ||
-               engineFailure || stuckThrottle > 0 || powerFactor < 0.999 || brakeFailure;
+               engineFailure || stuckThrottle > 0 || powerFactor < 0.999 || brakeFailure || batteryFlat || lightsFailed ||
+               indicatorsFailed || hornFailed || wipersFailed || brakeFluidFactor < 0.999;
     }
 };
 
@@ -197,6 +209,25 @@ public:
     // the profile pressure. Lower pressure: less sinkage on sand and mud, softer tyres.
     void setTyrePressure(double kpa);
     double tyrePressure() const;
+    // One tyre (pre-drive check defects): pressure as a share of the profile pressure, and grip as a
+    // share of the healthy tyre's (worn tread).
+    void setWheelPressureFactor(int wheel, double factor);
+    void setWheelGripFactor(int wheel, double factor);
+    double wheelPressureKpa(int wheel) const;
+    double wheelSpecKpa(int wheel) const;
+    // Fuel (docs/PREDRIVE.md). The engine uses fuel in proportion to the work it does (PROVISIONAL
+    // specific consumption); `rate` speeds this up for drills. A dry tank starves the engine: it
+    // surges, then stops and will not restart; a diesel that ran dry also needs bleeding.
+    double fuelLitres() const { return fuelL_; }
+    double fuelTankLitres() const { return prof_.fuelTankL; }
+    void setFuel(double litres);
+    void setFuelRate(double k) { fuelRate_ = std::max(0.0, k); }
+    double fuelRate() const { return fuelRate_; }
+    void drainFuel(double litres) { fuelL_ = std::max(0.0, fuelL_ - litres); }
+    bool fuelAirlocked() const { return airlock_; }
+    void bleedFuel() { airlock_ = false; }
+    bool fuelStarved() const { return fuelL_ <= 0.0 || airlock_; }
+    double fuelUsedLitres() const { return fuelUsed_; }
     const WaterState& water() const { return water_; }
 
     const VehicleProfile& profile() const { return prof_; }
@@ -282,6 +313,8 @@ private:
     Powertrain pt_;
     Faults faults_;
     double servoReserve_ = 1.0;
+    double fuelL_ = 80, fuelRate_ = 1.0, fuelUsed_ = 0;
+    bool airlock_ = false;
     bool servoPedalDown_ = false;
     std::vector<std::pair<int, Vec3>> extForces_;
     DriverInputs in_;

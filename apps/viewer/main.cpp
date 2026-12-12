@@ -246,6 +246,71 @@ static void drawBeams(const Vehicle& v) {
 
 // Simulation time for the traffic-signal aspects (the host's clock at a joined station).
 static double gSignalTime = 0;
+static std::string gCheckHighlight;   // pre-drive check item being looked at (docs/PREDRIVE.md)
+
+// Where on the vehicle a pre-drive check item is (body frame: x forward from the centre, z up from the ground).
+static Vec3 checkPoint(const Vehicle& v, const std::string& where, const Json& item) {
+    const auto& P = v.profile();
+    double L = P.length, Wd = P.width, Hh = P.height;
+    if (where == "wheel") {
+        int w = static_cast<int>(item.get("wheel", 0.0));
+        if (w >= 0 && w < static_cast<int>(v.wheels().size()) && v.wheels()[static_cast<std::size_t>(w)].hub >= 0)
+            return v.body().nodes[static_cast<std::size_t>(v.wheels()[static_cast<std::size_t>(w)].hub)].pos;
+    }
+    Vec3 b{0, 0, Hh * 0.5};
+    if (where == "engine") b = {L / 2 - 0.8, 0, std::min(Hh * 0.62, 1.5)};
+    else if (where == "front") b = {L / 2, 0, std::min(Hh * 0.55, 1.4)};
+    else if (where == "rear") b = {-L / 2, 0, std::min(Hh * 0.5, 1.3)};
+    else if (where == "under") b = {item.get("under_x", 0.0) * L, 0, 0.05};
+    else if (where == "track_left") b = {0, Wd / 2, 0.5};
+    else if (where == "track_right") b = {0, -Wd / 2, 0.5};
+    return v.bodyToWorld(b);
+}
+
+// Camera for looking at an item from outside the vehicle (walk-round).
+static void checkCamera(const Vehicle& v, const std::string& where, const Json& item, Vec3& eye, Vec3& target) {
+    const auto& P = v.profile();
+    double L = P.length, Wd = P.width;
+    target = checkPoint(v, where, item);
+    Vec3 e{L * 0.4 + 3, Wd / 2 + 5, 2.6};
+    if (where == "engine") e = {L / 2 + 2.2, 1.2, P.height + 1.2};
+    else if (where == "front") e = {L / 2 + 5, 1.6, 1.8};
+    else if (where == "rear") e = {-L / 2 - 5, -1.6, 1.8};
+    else if (where == "under") e = {item.get("under_x", 0.0) * L + 0.6, Wd / 2 + 2.0, 0.55};
+    else if (where == "track_left") e = {1.5, Wd / 2 + 4, 1.6};
+    else if (where == "track_right") e = {1.5, -Wd / 2 - 4, 1.6};
+    else if (where == "wheel") {
+        int w = static_cast<int>(item.get("wheel", 0.0));
+        double side = w >= 0 && w < static_cast<int>(v.wheels().size()) ? v.wheels()[static_cast<std::size_t>(w)].side : 1.0;
+        Vec3 off = v.frame() * Vec3{0.9, side * 2.4, 0};
+        eye = target + off; eye.z = target.z + 0.5;
+        return;
+    }
+    eye = v.bodyToWorld(e);
+}
+
+// Leak puddles under the trainee's vehicle and a marker on the item being checked.
+static void drawCheckCues(const Session& s, double time) {
+    if (!s.predrive.enabled() || s.world.vehicles.empty()) return;
+    const Vehicle& v = *s.world.vehicles[0];
+    Json st = s.predrive.status(s.world);
+    for (auto& it : st["items"].items()) {
+        std::string id = it.get("id", ""), state = it.get("state", "ok");
+        if (state == "leak") {
+            Json at = Json::object(); at["under_x"] = it.get("under_x", 0.3);
+            Vec3 p = checkPoint(v, "under", at);
+            p.z = s.world.terrain.height(p.x, p.y) + 0.012;
+            Color c = id == "engine_oil" ? Color{18, 14, 10, 215} : id == "coolant" ? Color{40, 170, 70, 180} : id == "brake_fluid" ? Color{150, 120, 55, 170} : Color{120, 100, 70, 160};
+            DrawCylinder(V(p), 0.45f, 0.45f, 0.004f, 20, c);
+            if (id == "fuel_leak") DrawCylinder(V(p + Vec3{0, 0, 0.003}), 0.2f, 0.2f, 0.003f, 16, Fade(SKYBLUE, 0.25f));   // sheen
+        }
+        if (id == gCheckHighlight && it.get("where", "") != "cab") {
+            Vec3 p = checkPoint(v, it.get("where", ""), it);
+            float r = 0.18f + 0.05f * static_cast<float>(std::sin(time * 5.0));
+            DrawSphereWires(V(p), r, 6, 10, YELLOW);
+        }
+    }
+}
 
 struct Scene {
     std::vector<TerrainTile> terrain;
@@ -274,6 +339,7 @@ static void drawWorld(ids_render::Renderer& fx, ids_render::VehicleArt& art, ids
     drawObstacles(s.world.terrain, s.world.knockedCones());
     rlDrawRenderBatchActive();
     for (std::size_t i = 0; i < s.world.vehicles.size(); ++i) art.drawVehicle(fx, *s.world.vehicles[i], static_cast<int>(i) == interiorOf, time);
+    drawCheckCues(s, time);
     if (const Vehicle* cas = s.world.recovery.casualty()) art.drawVehicle(fx, *cas, false, time);
     drawRecovery(s.world);
     // camera in world axes for culling (raylib x, y up, z = -north)
@@ -640,6 +706,8 @@ int main(int argc, char** argv) {
     bool debug = startDebug, help = startHelp, mirrorsOn = true;
     bool hatchUp = startHatchUp;   // tracked / protected vehicles with a driver's hatch: head out (U)
     std::string recoveryMsg; double recoveryMsgUntil = 0;   // last winch / tow action or refusal (recovery lessons)
+    bool checkOpen = false; int checkSel = 0;            // first parade check panel (- key; docs/PREDRIVE.md)
+    std::string checkMsg; double checkMsgUntil = 0;
     double accumulator = 0;
     double lookYaw = 0;
     std::deque<std::string> recentLog;
@@ -661,37 +729,74 @@ int main(int argc, char** argv) {
         devices.poll();
 
         // ---- keyboard input (also used alongside devices for buttons)
-        double steerRate = 360.0 * frameDt;
-        double lock = s.world.vehicles[static_cast<std::size_t>(own)]->profile().steering.lockToLockDeg / 2;
-        if (IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A)) kb.steeringWheelDeg = std::min(lock, kb.steeringWheelDeg + steerRate);
-        else if (IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D)) kb.steeringWheelDeg = std::max(-lock, kb.steeringWheelDeg - steerRate);
-        else kb.steeringWheelDeg *= std::pow(0.15, frameDt);  // self-centre
-        auto ramp = [&](double& v, bool on, double up, double down) { v = clamp(v + (on ? up : -down) * frameDt, 0.0, 1.0); };
-        ramp(kb.throttle, IsKeyDown(KEY_UP) || IsKeyDown(KEY_W), 1.5, 3.0);
-        ramp(kb.brake, IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S), 2.0, 4.0);
-        ramp(kb.clutch, IsKeyDown(KEY_Q) || IsKeyDown(KEY_LEFT_SHIFT), 4.0, 1.2);
+        // first parade check panel: - opens and closes it; while open the keys work the panel
+        // (Up/Down item, Enter inspect, O serviceable, D defect, T top up, F check complete)
+        if (IsKeyPressed(KEY_MINUS) || IsKeyPressed(KEY_KP_SUBTRACT)) {
+            if (joined || !s.predrive.enabled()) { checkMsg = L.tr(joined ? "check.not_joined" : "check.none"); checkMsgUntil = GetTime() + 4; }
+            else checkOpen = !checkOpen;
+        }
+        if (checkOpen && (joined || !s.predrive.enabled())) checkOpen = false;
         if (IsKeyPressed(KEY_SPACE)) kb.handbrake = kb.handbrake > 0.5 ? 0 : 1;
-        for (int g = 1; g <= 6; ++g) if (IsKeyPressed(KEY_ONE + g - 1)) kb.gear = g;
-        if (IsKeyPressed(KEY_R)) kb.gear = -1;
-        if (IsKeyPressed(KEY_N) || IsKeyPressed(KEY_ZERO)) kb.gear = 0;
-        kb.shiftUp = IsKeyDown(KEY_E); kb.shiftDown = IsKeyDown(KEY_Z);
-        kb.autoSelector = IsKeyPressed(KEY_F5) ? 'P' : IsKeyPressed(KEY_F6) ? 'R' : IsKeyPressed(KEY_F7) ? 'N' : IsKeyPressed(KEY_F8) ? 'D' : kb.autoSelector;
         if (IsKeyPressed(KEY_I)) kb.ignition = !kb.ignition;
-        kb.starter = IsKeyDown(KEY_ENTER);
-        if (IsKeyPressed(KEY_B)) kb.seatbelt = !kb.seatbelt;
-        if (IsKeyPressed(KEY_COMMA)) { kb.indicatorLeft = !kb.indicatorLeft; kb.indicatorRight = false; }
-        if (IsKeyPressed(KEY_PERIOD)) { kb.indicatorRight = !kb.indicatorRight; kb.indicatorLeft = false; }
-        if (IsKeyPressed(KEY_H)) kb.hazard = !kb.hazard;
-        kb.horn = IsKeyDown(KEY_G);
-        // lights and wipers: V headlights, X main beam, F fog lamps, ; wipers (off, intermittent, normal, fast)
-        if (IsKeyPressed(KEY_V)) { kb.headlights = !kb.headlights; if (!kb.headlights) kb.highBeam = false; }
-        if (IsKeyPressed(KEY_X)) kb.highBeam = !kb.highBeam;
-        if (IsKeyPressed(KEY_F)) kb.fogLights = !kb.fogLights;
-        if (IsKeyPressed(KEY_SEMICOLON)) kb.wipers = (kb.wipers + 1) % 4;
-        // military light discipline: ' blackout lights (headlamps stay dark), / night-vision goggles or periscope
-        if (IsKeyPressed(KEY_APOSTROPHE)) kb.blackout = !kb.blackout;
-        if (IsKeyPressed(KEY_SLASH)) kb.nightVision = !kb.nightVision;
-        if (IsKeyPressed(KEY_BACKSLASH)) nv.setWhitePhosphor(!nv.whitePhosphor());
+        if (checkOpen) {
+            const auto& items = s.predrive.items();
+            int n = static_cast<int>(items.size());
+            checkSel = std::clamp(checkSel, 0, std::max(0, n - 1));
+            if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) checkSel = (checkSel + 1) % std::max(1, n);
+            if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W)) checkSel = (checkSel + n - 1) % std::max(1, n);
+            std::string cc;
+            if (n > 0) {
+                const std::string& id = items[static_cast<std::size_t>(checkSel)].id;
+                if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) cc = "check inspect " + id;
+                if (IsKeyPressed(KEY_O)) cc = "check ok " + id;
+                if (IsKeyPressed(KEY_D)) cc = "check defect " + id;
+                if (IsKeyPressed(KEY_T)) cc = "check topup " + id;
+            }
+            if (IsKeyPressed(KEY_F)) cc = "check done";
+            if (!cc.empty()) {
+                Json r = s.command(cc);
+                if (!r["ok"].boolean()) { checkMsg = r.has("refused") ? L.tr("check.refuse." + r.get("refused", "")) : r.get("error", ""); checkMsgUntil = GetTime() + 5; }
+                else if (cc == "check done") { checkMsg = L.tr("check.done_msg"); checkMsgUntil = GetTime() + 6; checkOpen = false; }
+            }
+            // the driver is out of the cab: no pedals or steering from the keyboard
+            kb.throttle = 0; kb.brake = 0; kb.clutch = 0; kb.starter = false; kb.horn = false; kb.shiftUp = kb.shiftDown = false;
+            kb.steeringWheelDeg *= std::pow(0.15, frameDt);
+            if (IsKeyPressed(KEY_V)) { kb.headlights = !kb.headlights; if (!kb.headlights) kb.highBeam = false; }   // lamps can be tried during the check
+            if (IsKeyPressed(KEY_H)) kb.hazard = !kb.hazard;
+            if (IsKeyPressed(KEY_G)) kb.horn = true;
+            gCheckHighlight = n > 0 ? items[static_cast<std::size_t>(checkSel)].id : std::string();
+        } else {
+            gCheckHighlight.clear();
+            double steerRate = 360.0 * frameDt;
+            double lock = s.world.vehicles[static_cast<std::size_t>(own)]->profile().steering.lockToLockDeg / 2;
+            if (IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A)) kb.steeringWheelDeg = std::min(lock, kb.steeringWheelDeg + steerRate);
+            else if (IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D)) kb.steeringWheelDeg = std::max(-lock, kb.steeringWheelDeg - steerRate);
+            else kb.steeringWheelDeg *= std::pow(0.15, frameDt);  // self-centre
+            auto ramp = [&](double& v, bool on, double up, double down) { v = clamp(v + (on ? up : -down) * frameDt, 0.0, 1.0); };
+            ramp(kb.throttle, IsKeyDown(KEY_UP) || IsKeyDown(KEY_W), 1.5, 3.0);
+            ramp(kb.brake, IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S), 2.0, 4.0);
+            ramp(kb.clutch, IsKeyDown(KEY_Q) || IsKeyDown(KEY_LEFT_SHIFT), 4.0, 1.2);
+            for (int g = 1; g <= 6; ++g) if (IsKeyPressed(KEY_ONE + g - 1)) kb.gear = g;
+            if (IsKeyPressed(KEY_R)) kb.gear = -1;
+            if (IsKeyPressed(KEY_N) || IsKeyPressed(KEY_ZERO)) kb.gear = 0;
+            kb.shiftUp = IsKeyDown(KEY_E); kb.shiftDown = IsKeyDown(KEY_Z);
+            kb.autoSelector = IsKeyPressed(KEY_F5) ? 'P' : IsKeyPressed(KEY_F6) ? 'R' : IsKeyPressed(KEY_F7) ? 'N' : IsKeyPressed(KEY_F8) ? 'D' : kb.autoSelector;
+            kb.starter = IsKeyDown(KEY_ENTER);
+            if (IsKeyPressed(KEY_B)) kb.seatbelt = !kb.seatbelt;
+            if (IsKeyPressed(KEY_COMMA)) { kb.indicatorLeft = !kb.indicatorLeft; kb.indicatorRight = false; }
+            if (IsKeyPressed(KEY_PERIOD)) { kb.indicatorRight = !kb.indicatorRight; kb.indicatorLeft = false; }
+            if (IsKeyPressed(KEY_H)) kb.hazard = !kb.hazard;
+            kb.horn = IsKeyDown(KEY_G);
+            // lights and wipers: V headlights, X main beam, F fog lamps, ; wipers (off, intermittent, normal, fast)
+            if (IsKeyPressed(KEY_V)) { kb.headlights = !kb.headlights; if (!kb.headlights) kb.highBeam = false; }
+            if (IsKeyPressed(KEY_X)) kb.highBeam = !kb.highBeam;
+            if (IsKeyPressed(KEY_F)) kb.fogLights = !kb.fogLights;
+            if (IsKeyPressed(KEY_SEMICOLON)) kb.wipers = (kb.wipers + 1) % 4;
+            // military light discipline: ' blackout lights (headlamps stay dark), / night-vision goggles or periscope
+            if (IsKeyPressed(KEY_APOSTROPHE)) kb.blackout = !kb.blackout;
+            if (IsKeyPressed(KEY_SLASH)) kb.nightVision = !kb.nightVision;
+            if (IsKeyPressed(KEY_BACKSLASH)) nv.setWhitePhosphor(!nv.whitePhosphor());
+        }
         // Looking at a mirror (head turn) counts as an observation check.
         lookYaw = IsKeyDown(KEY_J) ? 60 : IsKeyDown(KEY_L) ? -60 : (IsKeyDown(KEY_K) ? 180 : 0);
         kb.mirrorCheckLeft = IsKeyDown(KEY_J); kb.mirrorCheckRight = IsKeyDown(KEY_L); kb.mirrorCheckCentre = IsKeyDown(KEY_K) || IsKeyDown(KEY_M);
@@ -707,7 +812,7 @@ int main(int argc, char** argv) {
         }
 
         // ---- instructor / station keys
-        if (IsKeyPressed(KEY_C)) camMode = (camMode + 1) % 4;
+        if (IsKeyPressed(KEY_C) && !checkOpen) camMode = (camMode + 1) % 4;
         if (IsKeyPressed(KEY_F1)) help = !help;
         if (IsKeyPressed(KEY_F12)) {   // next language found in data/lang
             auto langs = Lang::available(dataDir);
@@ -725,7 +830,7 @@ int main(int argc, char** argv) {
         if (IsKeyPressed(KEY_F4) && !joined) { s.command("reset"); kb = DriverInputs{}; if (autoDrive) loadLegs(); loadOthers(); }
         if (IsKeyPressed(KEY_F9)) mirrorsOn = !mirrorsOn;
         // semi-trailer controls: T landing legs, Y air/electrical lines, P trailer parking brake, O fifth-wheel release
-        if (const Vehicle& me = *s.world.vehicles[static_cast<std::size_t>(own)]; me.trailer()) {
+        if (const Vehicle& me = *s.world.vehicles[static_cast<std::size_t>(own)]; me.trailer() && !checkOpen) {
             const auto& h = me.hitch();
             std::string tc;
             if (IsKeyPressed(KEY_T)) tc = h.legsTarget > 0.5 ? "trailer legs up" : "trailer legs down";
@@ -739,7 +844,7 @@ int main(int argc, char** argv) {
         }
         // recovery drills (docs/RECOVERY.md): Insert attach winch (Shift: through a snatch block),
         // Page Up winch in, Page Down winch out, End stop, Delete unhook; Tab attach/detach the tow
-        if (!joined && s.world.recovery.enabled()) {
+        if (!joined && !checkOpen && s.world.recovery.enabled()) {
             const Recovery& R = s.world.recovery;
             std::string rc;
             bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
@@ -843,6 +948,14 @@ int main(int argc, char** argv) {
         const Json& drvJ = veh.profile().raw["driver"];
         const bool headOutNow = hatchUp && drvJ.has("eye_hatch_up");
         const Vec3 eyeBody = headOutNow ? Vec3{drvJ["eye_hatch_up"][0].num(), drvJ["eye_hatch_up"][1].num(), drvJ["eye_hatch_up"][2].num()} : veh.profile().driverEye;
+        // walk-round: an item outside the cab is looked at from outside (camera 5 until the end of this frame)
+        const int camModeSaved = camMode;
+        Json checkItemJ;
+        if (checkOpen && !gCheckHighlight.empty() && !autoDrive) {
+            Json st = s.predrive.status(s.world);
+            for (auto& it : st["items"].items()) if (it.get("id", "") == gCheckHighlight) checkItemJ = it;
+            if (checkItemJ.isObject() && checkItemJ.get("where", "cab") != "cab") camMode = 5;
+        }
         ids_view::Head head;   // driver's head for the measured monitor rig
         const bool rigView = camMode == 0 && !rigScreens.empty();
         if (camMode == 0) {
@@ -870,6 +983,10 @@ int main(int argc, char** argv) {
             orbitDist = static_cast<float>(clamp(orbitDist - GetMouseWheelMove() * 1.5f, 4.0, 80.0));
             Vec3 off{std::cos(orbitYaw) * std::cos(orbitPitch), std::sin(orbitYaw) * std::cos(orbitPitch), std::sin(orbitPitch)};
             cam.position = V(vp + off * orbitDist + Vec3{0, 0, 1}); cam.target = V(vp + Vec3{0, 0, 1});
+        } else if (camMode == 5) {
+            Vec3 e, t;
+            checkCamera(veh, checkItemJ.get("where", ""), checkItemJ, e, t);
+            cam.position = V(e); cam.target = V(t); cam.fovy = 50;
         } else {
             cam.position = V(vp + Vec3{0, -0.01, 45}); cam.target = V(vp); cam.fovy = 50;
         }
@@ -882,7 +999,7 @@ int main(int argc, char** argv) {
         if (s.env.sunElevationDeg() > -1.0) fx.renderShadows(V(vp), [&]() { drawCasters(fx, art, s, now, vp); });   // no sun shadows at night
 
         // ---- mirrors (render-to-texture, horizontally flipped when drawn)
-        if (mirrorsOn) {
+        if (mirrorsOn && !checkOpen) {
             const auto& mir = veh.profile().mirrors;
             for (std::size_t m = 0; m < 3 && m < mir.size(); ++m) {
                 Camera3D mc = mirrorCamera(veh, mir[m], m == 0 ? -14 : (m == 1 ? 14 : 0));
@@ -1023,7 +1140,7 @@ int main(int argc, char** argv) {
         rlPushMatrix();
         rlTranslatef(static_cast<float>(hudX0), 0, 0);   // triple screen: the panels go on the chosen screen
         if (hud) {
-        if (mirrorsOn) {
+        if (mirrorsOn && !checkOpen) {
             const auto& mir = veh.profile().mirrors;
             for (std::size_t m = 0; m < 3 && m < mir.size(); ++m) {
                 if (!mirrorOverlay[m]) continue;
@@ -1063,6 +1180,13 @@ int main(int argc, char** argv) {
         if (automatic) std::snprintf(buf, sizeof buf, "%c%s", ps.autoMode, ps.autoMode == 'D' ? std::to_string(ps.gear).c_str() : "");
         else std::snprintf(buf, sizeof buf, "%s", ps.gear < 0 ? "R" : (ps.gear == 0 ? "N" : std::to_string(ps.gear).c_str()));
         ids_ui::drawText(buf, 290, dy + 18, 64, GOLD);
+        {   // fuel gauge E..F under the gear (docs/PREDRIVE.md)
+            float fr = static_cast<float>(veh.fuelLitres() / std::max(1.0, veh.fuelTankLitres()));
+            int gx = 205, gy = dy + 84, gw = 70;
+            ids_ui::drawText("E", gx - 12, gy - 3, 14, GRAY); ids_ui::drawText("F", gx + gw + 4, gy - 3, 14, GRAY);
+            DrawRectangle(gx, gy, gw, 10, Fade(DARKGRAY, 0.8f));
+            DrawRectangle(gx, gy, static_cast<int>(gw * std::clamp(fr, 0.f, 1.f)), 10, fr < 0.12f ? ORANGE : Color{200, 200, 200, 255});
+        }
         int lx = 400, lrow = dy + 20;
         auto lamp = [&](const char* key, bool on, Color c) {
             const std::string label = L.tr(key);
@@ -1078,6 +1202,7 @@ int main(int argc, char** argv) {
         lamp("hud.abs", veh.faults().absFailure, ORANGE);
         lamp("hud.oil", veh.faults().oilPressureWarning, RED);
         lamp("hud.temp", veh.faults().overheatWarning, RED);
+        lamp("hud.fuel_low", veh.fuelLitres() < 0.12 * veh.fuelTankLitres(), ORANGE);
         if (veh.profile().brakes.airBrakes) lamp("hud.low_air", ps.lowAirWarning, RED);
         const DriverInputs& li = veh.lastInputs();
         lamp("hud.lights", li.headlights, GREEN);
@@ -1138,7 +1263,7 @@ int main(int argc, char** argv) {
             }
             ids_ui::drawText(ids_ui::fit(buf, 18, 540), px, py + 26, 18, ownFinished ? (ownPassed ? GREEN : RED) : GOLD);
             int ly = py + 54;
-            if (!joined && s.world.recovery.enabled()) {
+            if (!joined && !checkOpen && s.world.recovery.enabled()) {
                 // recovery: winch and tow state, and the last refusal from the crew
                 Json rs = s.world.recovery.status(s.world);
                 std::string rl;
@@ -1167,12 +1292,78 @@ int main(int argc, char** argv) {
         }
         ids_ui::drawText(ids_ui::fit(veh.profile().name, 14, 540), px, py + 214, 14, GRAY);
 
-        if (help) {
+        // ---- first parade check (docs/PREDRIVE.md)
+        if (!joined && s.predrive.enabled() && s.predrive.required() && !s.predrive.evaluated() && !checkOpen && !ownFinished) {
+            std::string m = L.tr("check.required_hint");
+            int mw = ids_ui::measureText(m, 20) + 24;
+            DrawRectangle(W / 2 - mw / 2, 56, mw, 34, Fade(Color{120, 70, 0, 255}, 0.85f));
+            ids_ui::drawText(m, W / 2 - mw / 2 + 12, 63, 20, RAYWHITE);
+        }
+        if (checkOpen) {
+            const auto& items = s.predrive.items();
+            Json st = s.predrive.status(s.world);
+            const int pw = 720, rowH = 23, x0 = 10, y0 = 10;
+            int ph = 74 + static_cast<int>(items.size()) * rowH + 110;
+            DrawRectangle(x0, y0, pw, ph, Fade(BLACK, 0.78f));
+            ids_ui::drawText(L.trf("check.title", {s.predrive.drill()}), x0 + 12, y0 + 10, 22, GOLD);
+            ids_ui::drawText(ids_ui::fit(L.tr("check.subtitle"), 13, pw - 24), x0 + 12, y0 + 42, 13, LIGHTGRAY);
+            int y = y0 + 66;
+            const double tnow = s.world.time();
+            for (std::size_t i = 0; i < items.size(); ++i) {
+                const CheckItemDef& d = items[i];
+                const Json& it = st["items"][i];
+                bool sel = static_cast<int>(i) == checkSel;
+                if (sel) DrawRectangle(x0 + 4, y - 2, pw - 8, rowH, Fade(SKYBLUE, 0.28f));
+                std::string name;
+                if (d.wheel >= 0 && d.wheel < static_cast<int>(veh.wheels().size())) {
+                    const Wheel& w = veh.wheels()[static_cast<std::size_t>(d.wheel)];
+                    name = L.trf(w.tyre.dual ? "check.item.tyre_twin" : "check.item.tyre", {std::to_string(w.axle + 1), L.tr(w.side > 0 ? "check.left" : "check.right")});
+                } else name = L.has("check.item." + d.id) ? L.tr("check.item." + d.id) : d.label;
+                ids_ui::drawText(s.predrive.letter(d), x0 + 12, y, 17, GOLD);
+                ids_ui::drawText(ids_ui::fit(name, 17, 330), x0 + 40, y, 17, RAYWHITE);
+                double prog = s.predrive.inspectProgress(static_cast<int>(i), tnow);
+                std::string mark = it.get("mark", "");
+                int sx = x0 + 380;
+                if (mark == "ok") ids_ui::drawText(L.tr("check.status.ok"), sx, y, 17, GREEN);
+                else if (mark == "defect") ids_ui::drawText(L.tr(it.getBool("rectified", false) ? "check.status.topped" : "check.status.defect"), sx, y, 17, it.getBool("rectified", false) ? SKYBLUE : ORANGE);
+                else if (it.getBool("inspected", false)) ids_ui::drawText(L.tr("check.status.looked"), sx, y, 17, LIGHTGRAY);
+                else if (prog > 0) {
+                    DrawRectangle(sx, y + 4, 150, 10, Fade(DARKGRAY, 0.9f));
+                    DrawRectangle(sx, y + 4, static_cast<int>(150 * prog), 10, YELLOW);
+                } else ids_ui::drawText(L.tr("check.status.none"), sx, y, 17, GRAY);
+                y += rowH;
+            }
+            y += 6;
+            DrawLine(x0 + 8, y, x0 + pw - 8, y, GRAY); y += 8;
+            if (!items.empty()) {
+                const CheckItemDef& d = items[static_cast<std::size_t>(std::clamp(checkSel, 0, static_cast<int>(items.size()) - 1))];
+                const Json& it = st["items"][static_cast<std::size_t>(checkSel)];
+                if (it.getBool("inspected", false)) {
+                    auto rd = s.predrive.reading(d.id, s.world);
+                    ids_ui::drawText(ids_ui::fit(L.trf(rd.first, rd.second), 17, pw - 24), x0 + 12, y, 17, WHITE);
+                } else {
+                    std::string how = L.tr("check.how." + (d.needs.empty() ? std::string(d.where == "cab" ? "cab" : "outside") : d.needs));
+                    ids_ui::drawText(ids_ui::fit(how, 16, pw - 24), x0 + 12, y, 16, LIGHTGRAY);
+                }
+            }
+            y += 28;
+            if (GetTime() < checkMsgUntil) ids_ui::drawText(ids_ui::fit(checkMsg, 16, pw - 24), x0 + 12, y, 16, ORANGE);
+            y += 26;
+            ids_ui::drawText(ids_ui::fit(L.tr("check.keys"), 15, pw - 24), x0 + 12, y, 15, SKYBLUE);
+            y += 22;
+            ids_ui::drawText(ids_ui::fit(L.tr("check.keys2"), 15, pw - 24), x0 + 12, y, 15, SKYBLUE);
+        } else if (GetTime() < checkMsgUntil) {
+            int mw = ids_ui::measureText(checkMsg, 18) + 24;
+            DrawRectangle(W / 2 - mw / 2, 96, mw, 30, Fade(BLACK, 0.7f));
+            ids_ui::drawText(checkMsg, W / 2 - mw / 2 + 12, 102, 18, ORANGE);
+        }
+
+        if (help && !checkOpen) {
             int hw = 470;
-            for (int k = 1; k <= 16; ++k) hw = std::max(hw, ids_ui::measureText(L.tr("help." + std::to_string(k)), 17) + 20);
-            DrawRectangle(10, 10, hw, 510, Fade(BLACK, 0.55f));
+            for (int k = 1; k <= 17; ++k) hw = std::max(hw, ids_ui::measureText(L.tr("help." + std::to_string(k)), 17) + 20);
+            DrawRectangle(10, 10, hw, 540, Fade(BLACK, 0.55f));
             int hy = 20;
-            for (int k = 1; k <= 16; ++k) { ids_ui::drawText(L.tr("help." + std::to_string(k)), 20, hy, 17, RAYWHITE); hy += 30; }
+            for (int k = 1; k <= 17; ++k) { ids_ui::drawText(L.tr("help." + std::to_string(k)), 20, hy, 17, RAYWHITE); hy += 30; }
         }
         DrawFPS(W - 90, H - 140);
         if (GetTime() < langToastUntil) {   // after F12: which language is now on screen
@@ -1195,6 +1386,7 @@ int main(int argc, char** argv) {
         }
         rlPopMatrix();
         EndDrawing();
+        camMode = camModeSaved;
 
         if (screenshotAt >= 0 && shownTime >= screenshotAt) { TakeScreenshot(screenshotPath.c_str()); break; }
         if (benchFrames > 0) {

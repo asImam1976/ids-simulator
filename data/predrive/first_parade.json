@@ -1,0 +1,74 @@
+{
+  "format": "ids-predrive-1",
+  "title": "First parade: pre-drive vehicle check",
+  "status": "PROVISIONAL - generic POWDER / FLOWER daily check (UK and Commonwealth road-safety practice, US Army PMCS 'before' checks). NOT CONFIRMED by the Nigerian Army: replace the items, wording and figures with the Army's own first-parade procedure when it is available.",
+  "about": "Items the trainee checks before driving, grouped by drill letter. Tyre and track items are made for every wheel or side of the vehicle from the 'tyre' and 'track' templates. Severity: ok, topup (the driver tops up or inflates it), report (report it; the vehicle may be driven), unfit (report it; the vehicle must not be driven until repaired). Adding a state here makes it plantable and reportable; only the states listed in docs/PREDRIVE.md also change how the vehicle drives.",
+  "drills": {
+    "POWDER": [
+      {"letter": "P", "label": "Petrol (fuel)", "groups": ["fuel"]},
+      {"letter": "O", "label": "Oil", "groups": ["oil"]},
+      {"letter": "W", "label": "Water", "groups": ["water"]},
+      {"letter": "D", "label": "Damage", "groups": ["damage"]},
+      {"letter": "E", "label": "Electrics", "groups": ["lights", "electrics"]},
+      {"letter": "R", "label": "Rubber", "groups": ["rubber"]}
+    ],
+    "FLOWER": [
+      {"letter": "F", "label": "Fuel", "groups": ["fuel"]},
+      {"letter": "L", "label": "Lights", "groups": ["lights"]},
+      {"letter": "O", "label": "Oil", "groups": ["oil"]},
+      {"letter": "W", "label": "Water", "groups": ["water"]},
+      {"letter": "E", "label": "Electrics", "groups": ["electrics"]},
+      {"letter": "R", "label": "Rubber", "groups": ["rubber"]},
+      {"letter": "D", "label": "Damage", "groups": ["damage"]}
+    ]
+  },
+  "standing_orders": {
+    "min_fuel_fraction": 0.25,
+    "low_fuel_fraction": 0.06
+  },
+  "items": [
+    {"id": "fuel_level", "group": "fuel", "label": "Fuel level", "where": "cab", "needs": "ignition_on", "time_s": 4,
+     "states": [{"id": "ok", "severity": "ok"}, {"id": "low", "severity": "topup", "label": "below a quarter tank"}]},
+    {"id": "fuel_leak", "group": "fuel", "label": "Fuel tank, cap and lines", "where": "under", "under_x": -0.1, "time_s": 6,
+     "states": [{"id": "ok", "severity": "ok"}, {"id": "leak", "severity": "unfit", "label": "leaking"}]},
+    {"id": "engine_oil", "group": "oil", "label": "Engine oil", "where": "engine", "needs": "engine_off", "time_s": 8, "under_x": 0.33,
+     "states": [{"id": "ok", "severity": "ok"}, {"id": "low", "severity": "topup", "label": "below MIN"}, {"id": "leak", "severity": "unfit", "label": "leaking"}]},
+    {"id": "brake_fluid", "group": "oil", "label": "Brake and clutch fluid", "where": "engine", "time_s": 5, "under_x": 0.3,
+     "states": [{"id": "ok", "severity": "ok"}, {"id": "low", "severity": "topup", "label": "below MIN"}, {"id": "leak", "severity": "unfit", "label": "leaking"}]},
+    {"id": "coolant", "group": "water", "label": "Coolant (radiator)", "where": "engine", "needs": "engine_off", "time_s": 6, "under_x": 0.4,
+     "states": [{"id": "ok", "severity": "ok"}, {"id": "low", "severity": "topup", "label": "below MIN"}, {"id": "leak", "severity": "unfit", "label": "leaking"}]},
+    {"id": "washer", "group": "water", "label": "Screen washer", "where": "engine", "time_s": 3,
+     "states": [{"id": "ok", "severity": "ok"}, {"id": "empty", "severity": "topup", "label": "empty"}]},
+    {"id": "body", "group": "damage", "label": "Body, doors and load", "where": "body", "time_s": 10,
+     "states": [{"id": "ok", "severity": "ok"}, {"id": "damaged", "severity": "report", "label": "new damage"}]},
+    {"id": "windscreen", "group": "damage", "label": "Windscreen and windows", "where": "front", "time_s": 4,
+     "states": [{"id": "ok", "severity": "ok"}, {"id": "cracked", "severity": "report", "label": "cracked"}]},
+    {"id": "mirrors", "group": "damage", "label": "Mirrors", "where": "front", "time_s": 4,
+     "states": [{"id": "ok", "severity": "ok"}, {"id": "broken", "severity": "unfit", "label": "broken"}]},
+    {"id": "lights", "group": "lights", "label": "Head, side and tail lamps", "where": "front", "needs": "ignition_on", "time_s": 8,
+     "states": [{"id": "ok", "severity": "ok"}, {"id": "failed", "severity": "unfit", "label": "not working"}]},
+    {"id": "indicators", "group": "lights", "label": "Indicators and hazard lamps", "where": "rear", "needs": "ignition_on", "time_s": 6,
+     "states": [{"id": "ok", "severity": "ok"}, {"id": "failed", "severity": "unfit", "label": "not working"}]},
+    {"id": "battery", "group": "electrics", "label": "Battery and warning lamps", "where": "cab", "needs": "ignition_on", "time_s": 4,
+     "states": [{"id": "ok", "severity": "ok"}, {"id": "flat", "severity": "unfit", "label": "flat"}]},
+    {"id": "horn", "group": "electrics", "label": "Horn", "where": "cab", "needs": "ignition_on", "time_s": 2,
+     "states": [{"id": "ok", "severity": "ok"}, {"id": "failed", "severity": "report", "label": "not working"}]},
+    {"id": "wipers", "group": "electrics", "label": "Wipers", "where": "cab", "needs": "ignition_on", "time_s": 3,
+     "states": [{"id": "ok", "severity": "ok"}, {"id": "failed", "severity": "report", "label": "not working"}]},
+    {"id": "fan_belt", "group": "rubber", "label": "Fan belt and hoses", "where": "engine", "needs": "engine_off", "time_s": 5,
+     "states": [{"id": "ok", "severity": "ok"}, {"id": "slack", "severity": "unfit", "label": "slack or cracked"}]}
+  ],
+  "tyre": {"id": "tyre", "group": "rubber", "label": "Tyre", "where": "wheel", "time_s": 6,
+           "states": [{"id": "ok", "severity": "ok"}, {"id": "low", "severity": "topup", "label": "under-inflated"},
+                      {"id": "cut", "severity": "unfit", "label": "cut sidewall"}, {"id": "worn", "severity": "unfit", "label": "tread worn out"}]},
+  "track": {"id": "track", "group": "rubber", "label": "Track, pins and tension", "where": "track", "time_s": 12,
+            "states": [{"id": "ok", "severity": "ok"}, {"id": "slack", "severity": "unfit", "label": "slack"},
+                       {"id": "damaged", "severity": "unfit", "label": "cracked pads or loose pins"}]},
+  "scoring": {
+    "not_checked": 2, "not_checked_cap": 20,
+    "no_check": 30, "no_check_critical": false,
+    "missed": 10, "missed_unfit": 15, "missed_unfit_critical": true,
+    "false_report": 3, "not_topped_up": 5,
+    "drove_unfit": 25, "drove_unfit_critical": true
+  }
+}

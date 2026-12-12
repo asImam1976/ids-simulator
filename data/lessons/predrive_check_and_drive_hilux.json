@@ -1,0 +1,107 @@
+{
+  "id": "predrive_check_and_drive_hilux",
+  "title": "Pre-drive 3: Check, top up and drive (Hilux)",
+  "level": "basic",
+  "description": "Do the first parade check, top up and inflate what needs it, declare the check complete, then drive along the main road to the far end and stop at the finish box with the handbrake on. Fuel use is speeded up for this drill: a vehicle that leaves with almost no fuel will run dry. If the engine stops, stop safely at the side with the hazard lights on.",
+  "map": "maps/training_ground.json",
+  "vehicle": "vehicles/toyota_hilux.json",
+  "start": {
+    "position": [
+      -150,
+      -1.75
+    ],
+    "heading_deg": 0
+  },
+  "time_limit_s": 1200,
+  "pass_mark": 70,
+  "fuel": {
+    "rate": 120
+  },
+  "predrive": {
+    "required": true,
+    "drill": "POWDER",
+    "defects": [
+      {
+        "item": "fuel_level",
+        "state": "low"
+      },
+      {
+        "item": "engine_oil",
+        "state": "low"
+      },
+      {
+        "item": "tyre_0",
+        "state": "low"
+      }
+    ]
+  },
+  "finish": {
+    "center": [
+      140,
+      -1.75
+    ],
+    "length": 12,
+    "width": 5,
+    "heading_deg": 0,
+    "handbrake": true
+  },
+  "rules": [
+    {
+      "type": "speed_limit",
+      "name": "speed",
+      "kph": 50,
+      "tolerance_kph": 3,
+      "penalty": 5,
+      "critical_over_kph": 75
+    },
+    {
+      "type": "lane_keeping",
+      "name": "lane_position",
+      "penalty": 5,
+      "tolerance": 0.4
+    },
+    {
+      "type": "fault_response",
+      "name": "fault_response",
+      "event": "any",
+      "max_s": 40,
+      "penalty": 30,
+      "critical": true,
+      "handbrake": true
+    },
+    {
+      "type": "stall",
+      "name": "stall",
+      "penalty": 3
+    },
+    {
+      "type": "collision",
+      "name": "collision",
+      "penalty_cone": 5,
+      "penalty_collision": 30,
+      "critical_collision": true
+    },
+    {
+      "type": "gear_grind",
+      "name": "gear_selection",
+      "penalty": 2
+    }
+  ],
+  "autodriver": [
+    {
+      "path": [
+        [
+          -150,
+          -1.75
+        ],
+        [
+          140,
+          -1.75
+        ]
+      ],
+      "cruise_kph": 45,
+      "brake_decel": 1.5,
+      "procedure": true
+    }
+  ]
+}

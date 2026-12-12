@@ -162,6 +162,18 @@ void Session::reset() {
         for (int i = 0; i < N; ++i) ls.push_back(&lessonOf(i));
         hazards.begin(ls, world);
     }
+    // fuel at the start: "fuel": {"fraction": 0.5} or {"litres": 20}, "rate" speeds use up for drills
+    for (int i = 0; i < N; ++i) {
+        const Json& fj = lessonOf(i).fuel;
+        Vehicle& v = *world.vehicles[static_cast<std::size_t>(i)];
+        if (fj.has("litres")) v.setFuel(fj.get("litres", v.fuelTankLitres()));
+        else if (fj.has("fraction")) v.setFuel(v.fuelTankLitres() * fj.get("fraction", 1.0));
+        v.setFuelRate(fj.get("rate", 1.0));
+    }
+    starved_.assign(static_cast<std::size_t>(N), false);
+    std::string predriveErr;
+    predrive.clear();
+    if (!shared) predrive.setup(lesson.predrive.isObject() ? lesson.predrive : Json::object(), world, dataDir, &predriveErr);
     interact_.assign(static_cast<std::size_t>(N), InteractionAssessor{});
     for (int i = 0; i < N; ++i) interact_[static_cast<std::size_t>(i)].begin(interactionRules_, i);
     cond_.assign(static_cast<std::size_t>(N), ConditionsAssessor{});
@@ -214,6 +226,8 @@ void Session::reset() {
     }
     if (!world.terrain.water().empty()) logLine(0, "water crossings: " + std::to_string(world.terrain.water().size()));
     if (env.floodM > 0 && !world.terrain.hasDrainage()) logLine(0, "flood stage set, but this map has no drainage data (rebuild it from OpenStreetMap with SRTM): no flood water");
+    if (!predriveErr.empty()) logLine(0, predriveErr);
+    if (predrive.required()) logLine(0, "first parade check required before driving (" + predrive.drill() + ", " + std::to_string(predrive.items().size()) + " items)");
     if (traffic.enabled() && trafficCfg_.enabled)
         logLine(0, "traffic: " + std::to_string(traffic.vehicles().size()) + " vehicles, " + std::to_string(traffic.pedestrians().size()) + " pedestrians (seed " + std::to_string(trafficCfg_.seed) + ")");
 }
@@ -340,12 +354,27 @@ void Session::tickAll(const std::vector<DriverInputs>& rawIn) {
         char b[200]; std::snprintf(b, sizeof b, "%s%s: %s (%.2f)", shared ? ("[" + slotLabel(e.vehicle) + "] ").c_str() : "", e.type.c_str(), e.detail.c_str(), e.value);
         logLine(e.time, b);
     }
+    // an engine starved of fuel stops like a fault (fault_response rules with "event": "any" score the stop)
+    for (int i = 0; i < N && static_cast<std::size_t>(i) < starved_.size(); ++i) {
+        const Vehicle& v = *world.vehicles[static_cast<std::size_t>(i)];
+        bool st = v.fuelStarved();
+        if (st && !starved_[static_cast<std::size_t>(i)]) {
+            logLine(world.time(), (shared ? "[" + slotLabel(i) + "] " : std::string()) + (v.fuelLitres() <= 0 ? "out of fuel: the engine stopped" : "fuel system airlocked: bleed it before restarting"));
+            world.pushEvent({world.time(), "fault", "fuel_starvation", 0, i});
+        }
+        starved_[static_cast<std::size_t>(i)] = st;
+    }
     std::vector<TrafficNotice> notices = traffic.drainNotices();
     bool interactions = traffic.enabled() || N > 1;
     for (int i = 0; i < N; ++i) {
         Assessor& a = assessorOf(i);
         bool wasFinished = a.finished();
         std::size_t before = a.events().size();
+        if (i == 0 && predrive.enabled()) {
+            std::vector<std::string> pl;
+            predrive.step(world, a, pl);
+            for (auto& l : pl) logLine(world.time(), l);
+        }
         if (!hazards.empty()) {
             // before the rule list, so a checkpoint run or a struck pedestrian is named before the collision ends the lesson
             std::vector<std::string> hl;
@@ -448,7 +477,39 @@ Json Session::commandForSlot(const std::string& rawCmd, int slot) {
         // lets "fault_response" rules with "event": "any" score faults the instructor injects
         if (r["ok"].boolean()) world.pushEvent({t, "fault", cmdLine.substr(6), 0, slot});
     }
-    else if (c == "clear_faults") v.repair();
+    else if (c == "clear_faults") { v.repair(); if (slot == 0) predrive.repairAll(world); }
+    else if (c == "fuel") {
+        // fuel LITRES | full | N% | rate K | bleed  (docs/PREDRIVE.md)
+        std::string a; is >> a;
+        if (a == "full") v.setFuel(v.fuelTankLitres());
+        else if (a == "bleed") v.bleedFuel();
+        else if (a == "rate") { double k = 1; if (!(is >> k) || k < 0) { r["ok"] = false; r["error"] = "fuel rate K"; } else v.setFuelRate(k); }
+        else if (!a.empty() && a.back() == '%') v.setFuel(v.fuelTankLitres() * std::atof(a.c_str()) / 100.0);
+        else if (!a.empty() && (std::isdigit(static_cast<unsigned char>(a[0])) || a[0] == '.')) v.setFuel(std::atof(a.c_str()));
+        else { r["ok"] = false; r["error"] = "fuel LITRES|full|N%|rate K|bleed"; }
+        if (r["ok"].boolean()) { r["fuel_l"] = std::round(v.fuelLitres() * 10) / 10; r["tank_l"] = v.fuelTankLitres(); }
+    }
+    else if (c == "predrive" || c == "check") {
+        // first parade check (docs/PREDRIVE.md): instructor "predrive ...", trainee "check ..."
+        std::string rest, logText; std::getline(is, rest);
+        std::size_t nev = as.events().size();
+        if (slot != 0) { r["ok"] = false; r["error"] = "the pre-drive check is for driver slot 1 only"; affectsSim = false; }
+        else if (!predrive.command(c, rest, world, as, r, logText)) { r["ok"] = false; affectsSim = false; }
+        else if (logText.empty()) return r;   // status query
+        else {
+            std::istringstream ls(logText); std::string line;
+            while (std::getline(ls, line)) logLine(t, (c == "check" ? "" : (scripted ? "event " : "instructor ")) + line);
+            for (std::size_t k = nev; k < as.events().size(); ++k) {
+                const auto& e = as.events()[k];
+                char b[300]; std::snprintf(b, sizeof b, "SCORE %s: %s (-%.1f%s)", e.rule.c_str(), e.message.c_str(), e.penalty, e.critical ? ", CRITICAL" : "");
+                logLine(e.time, b);
+            }
+            if (!scripted) recCommands_.push_back({world.tickCount(), cmdLine});
+            r["predrive"] = predrive.status(world);
+            r["time"] = std::round(t * 100) / 100; r["score"] = as.score(); r["finished"] = finished();
+            return r;
+        }
+    }
     else if (c == "wet") { std::string on; is >> on; env.applyPreset(on != "off" ? "wet" : "dry"); applyEnvironmentToWorld(); }
     else if (c == "weather" || c == "season" || c == "flood") {
         // "season rainy flood 0.6" and "flood 0.6" are shorthands for the same weather settings
@@ -575,7 +636,12 @@ Json Session::stationCommand(const std::string& cmdLine, const std::string& c, s
             if (v.wheels()[i].blownOut) bw.push(static_cast<int>(i));
         }
         f["punctured"] = pw; f["blown_out"] = bw;
+        f["battery_flat"] = v.faults().batteryFlat; f["lights_failed"] = v.faults().lightsFailed;
+        f["indicators_failed"] = v.faults().indicatorsFailed; f["horn_failed"] = v.faults().hornFailed;
+        f["fuel_starved"] = v.fuelStarved(); f["fuel_airlock"] = v.fuelAirlocked();
         r["faults"] = f;
+        r["fuel_l"] = std::round(v.fuelLitres() * 10) / 10; r["tank_l"] = v.fuelTankLitres(); r["fuel_rate"] = v.fuelRate();
+        if (slot == 0 && predrive.enabled()) r["predrive"] = predrive.status(world);
         if (v.trailer()) {
             const HitchState& h = v.hitch();
             Json tj = Json::object();
@@ -970,7 +1036,7 @@ void Session::pollNetwork() {
 
 std::uint64_t Session::stateHash() const {
     if (world.vehicles.empty()) return 0;
-    if (world.vehicles.size() == 1 && !traffic.enabled() && env.isDefault() && hazards.empty() && !world.recovery.enabled()) return world.vehicles[0]->stateHash();
+    if (world.vehicles.size() == 1 && !traffic.enabled() && env.isDefault() && hazards.empty() && !world.recovery.enabled() && !predrive.active()) return world.vehicles[0]->stateHash();
     std::uint64_t h = 1469598103934665603ULL;
     auto mix = [&](std::uint64_t u) { for (int i = 0; i < 8; ++i) { h ^= (u >> (i * 8)) & 0xFF; h *= 1099511628211ULL; } };
     for (auto& v : world.vehicles) mix(v->stateHash());
@@ -979,6 +1045,7 @@ std::uint64_t Session::stateHash() const {
     if (!hazards.empty()) mix(hazards.stateHash());
     if (!env.isDefault()) mix(env.hash());
     if (world.recovery.enabled()) mix(world.recovery.stateHash());
+    if (predrive.active()) mix(predrive.stateHash());
     return h;
 }
 

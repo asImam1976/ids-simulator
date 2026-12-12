@@ -18,7 +18,12 @@ Start a station with `--instructor-port N` (the viewer uses 9100 by default). Se
 | `fault puncture <wheel>` | deflates a tyre (wheel 0 = front left, 1 = front right, 2 = rear left, ...) | yes |
 | `fault assist_loss` / `fault abs_failure` | removes power steering assist / disables ABS | yes |
 | `fault oil_warning` / `fault overheat` | dashboard warning lamps | yes |
-| `clear_faults` | repairs all faults | yes |
+| `clear_faults` | repairs all faults and every planted pre-drive defect (fuel stays as it is) | yes |
+| `predrive start [required]` / `stop` / `drill POWDER\|FLOWER` | first parade check (see [PREDRIVE.md](PREDRIVE.md)) | yes |
+| `predrive defect <item> [state]` / `predrive repair <item>\|all` | plants or repairs a defect, e.g. `predrive defect engine_oil low`, `predrive defect tyre_1 cut` | yes |
+| `check inspect\|ok\|defect\|topup <item>` / `check done` | the trainee's actions on the check (the driver station sends them); a refusal carries `refused` | yes |
+| `predrive status` / `check status` | the check's items, states and marks, fuel | no |
+| `fuel <litres>\|<N>%\|full` / `fuel rate <k>` / `fuel bleed` | fuel in the tank, fuel use speeded up k times for drills, bleed a diesel that ran dry | yes |
 | `wet on` / `wet off` | wet surface everywhere (same as `weather wet` / `weather dry`) | yes |
 | `weather <settings>` | time of day, rain, fog, harmattan haze and road wetness, e.g. `weather night rain`, `weather time 21:30 fog 120` (see [WEATHER.md](WEATHER.md) §3); also `season dry/rainy/none` and `flood M`; the reply carries `environment` | yes |
 | `season dry` / `season rainy` / `season none` [`flood M`] | dry season (sand on sandy soil) or rainy season (soaked ground, mud); optional flood stage in metres above the river water line (see [SEASONS.md](SEASONS.md)) | yes |

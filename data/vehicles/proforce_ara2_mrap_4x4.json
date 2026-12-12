@@ -84,7 +84,7 @@
   ],
   "steering": {
     "lock_to_lock_deg": 1620,
-    "max_road_wheel_deg": 34,
+    "max_road_wheel_deg": 30.3,
     "ackermann": 0.8,
     "assist": 0.85,
     "caster_trail": 0.04,
@@ -156,7 +156,7 @@
     "downshift_rpm": 1090.0,
     "converter_k": 0.0243,
     "converter_stall_ratio": 2.2,
-    "ratios_status": "PROVISIONAL - driveline not published for the Ara 2; Ara driveline assumed (Allison 6-speed automatic), final drive chosen to give 96 km/h."
+    "ratios_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): Allison 3000-series close-ratio values (Ara driveline); final drive set to give 96 km/h."
   },
   "brakes": {
     "abs": true,
@@ -165,6 +165,7 @@
     "handbrake_torque": 22000.0
   },
   "driver": {
+    "eye_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): MRAP V-hull cab: floor raised for blast clearance, seat H-point 0.45 m above the floor plus 0.75 m seated eye height, eye about 0.25 m below the windscreen top, left-hand drive, so the driver sits left of centre.",
     "eye": [
       0.95,
       0.55,
@@ -250,12 +251,16 @@
       "engine, gearbox and top speed (Ara figures assumed)",
       "kerb mass (13,500 kg estimate)",
       "wheelbase (3.9 m estimate)",
-      "turning circle"
+      "turning circle (class standard used)"
     ],
     "sources": [
       "https://armyrecognition.com/archives/archives-land-defense/land-defense-2019/increasing-success-for-nigerian-proforce-ara-2-mine-resistant-ambush-protected-mrap-vehicle (7.1 m long, 3.3 m high, 15 t gross)",
       "https://www.military.africa/2018/12/proforce-unveils-ara-2-mrap-begins-production-of-30-units-for-the-nigerian-army (442 mm ground clearance, central tyre inflation, 12 occupants)",
-      "https://www.army-technology.com/projects/proforce-ara-mrap/ (Ara driveline used for the Ara 2)"
-    ]
+      "https://www.army-technology.com/projects/proforce-ara-mrap/ (Ara driveline used for the Ara 2)",
+      "https://militaryvehiclesdata.com/specsheets/land-vehicles/wheeled-armored/4-wheel-armored-vehicles/denel-omc-rg31-family/ (RG-31 Mk3 turning radius 8 m, Mk5 about 9 m)"
+    ],
+    "kerb_to_kerb_m": 18.0,
+    "turning_note": "No turning circle published for this vehicle. Class standard adopted (user rule, 12 Dec 2026): RG-31 Mk5 (turning radius about 9 m); STREIT Typhoon 4x4 9.1 m, doubled to a 18 m diameter and compared as kerb-to-kerb. Steering lock set to match.",
+    "turning_convention_status": "STANDARD-BASED (comparable 4x4 MRAP of similar wheelbase); measure on the vehicle."
   }
 }

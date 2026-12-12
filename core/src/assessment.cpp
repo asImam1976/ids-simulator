@@ -60,6 +60,8 @@ Lesson Lesson::loadFile(const std::string& path, const std::string& dataDir) {
         L.finishUsesTrailer = j["finish"].getBool("trailer", false);
     }
     L.recovery = j["recovery"];
+    L.predrive = j["predrive"];
+    L.fuel = j["fuel"];
     if (j.has("trailer")) {
         const Json& t = j["trailer"];
         L.trailer.present = true;
@@ -368,7 +370,7 @@ void Assessor::update(const World& world, const std::vector<SimEvent>& simEvents
                 if (r.has("max_decel_g") && !(s.flags & 1u) && speed > 1.0 && decel > r.get("max_decel_g", 0.5) * kGravity) {
                     s.timer += dt;
                     if (s.timer > 0.3) { s.flags |= 1u; add(t, name, "braked too hard after the fault", r.get("penalty_harsh", 10.0), false); }
-                } else s.timer = 0;
+                } else s.timer = std::max(0.0, s.timer - dt);   // leaky: ABS release dips of a tick or two don't reset a stamp on the brake
                 bool hb = !r.getBool("handbrake", false) || in.handbrake > 0.5 || ps.springBrakesApplied;
                 bool ign = !r.getBool("ignition_off", false) || !in.ignition;
                 if (still && in.hazard && hb && ign) {

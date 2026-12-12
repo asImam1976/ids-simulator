@@ -181,7 +181,7 @@
     "downshift_rpm": 1200,
     "converter_k": 0.025,
     "converter_stall_ratio": 2.2,
-    "ratios_status": "PROVISIONAL - generic 6-speed automatic; ratios chosen to give the published 85 km/h."
+    "ratios_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): Allison MD3066 (3000 series, wide ratio) published ratios 4.59/2.25/1.54/1.00/0.75/0.65; final drive set to give the published 85 km/h."
   },
   "brakes": {
     "abs": false,
@@ -190,6 +190,7 @@
     "handbrake_torque": 12000
   },
   "driver": {
+    "eye_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): Wheeled APC: driver front-left under a hatch. The closed-down eye is at the vision-block line; eye_hatch_up is head-out, about 0.45 m higher.",
     "eye": [
       2.6,
       0.55,

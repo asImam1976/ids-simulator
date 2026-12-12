@@ -300,10 +300,13 @@ DriverInputs AutoDriver::update(const Vehicle& v, double dt) {
             out_.throttle = cmd > 0 ? clamp(cmd, 0.0, 0.85) : 0;
             out_.brake = cmd < -0.05 ? clamp(-cmd * 0.8, 0.0, 1.0) : 0;
             if (stopDist < 0.6 && speed < 1.5) { out_.brake = std::max(out_.brake, 0.5); out_.throttle = 0; }
-            {   // ease off when the driven wheels spin (sand, mud, wet grass), as a driver feels it
-                double spin = 0; int nd = 0;
-                for (const auto& w : v.wheels()) if (w.driven) { spin += w.omega * w.tyre.radius; ++nd; }
-                if (nd > 0 && spin / nd - speed > std::max(1.5, 0.3 * speed)) out_.throttle *= 0.6;
+            {   // soft ground (sand, mud): ease off when the driven wheels spin, as a driver feels it
+                double spin = 0; int nd = 0; bool softGround = false;
+                for (const auto& w : v.wheels()) if (w.driven) {
+                    spin += w.omega * w.tyre.radius; ++nd;
+                    if (surfaceProps(w.surface).sinkage >= 0.05) softGround = true;
+                }
+                if (softGround && nd > 0 && spin / nd - speed > std::max(1.5, 0.3 * speed)) out_.throttle *= 0.6;
             }
             if (manual) {
                 double idle = v.profile().engine.idleRpm, red = v.profile().engine.redlineRpm;

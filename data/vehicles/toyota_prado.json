@@ -2,7 +2,7 @@
   "id": "toyota_prado_27p_txl_6at",
   "name": "Toyota Land Cruiser Prado 2.7 TX-L petrol 6AT (full-time 4x4)",
   "category": "basic",
-  "validation_status": "FLEET REFERENCE (dimensions per Nigeria listing, masses, engine, tyres from IDS Reference Vehicle Data annex (Dec 2026)). Turning circle not published: measure on vehicle. Gear/final-drive ratios, axle masses, CG and suspension are NOT in the annex and remain estimates: measure on the reference vehicle (annex section 4).",
+  "validation_status": "FLEET REFERENCE (dimensions per Nigeria listing, masses, engine, tyres from IDS Reference Vehicle Data annex (Dec 2026)). Turning circle from the Japanese-market 5.8 m radius (see reference). Gear/final-drive ratios, axle masses, CG and suspension are NOT in the annex and remain estimates: measure on the reference vehicle (annex section 4).",
   "notes": "Full-time 4x4 as all wheels driven through open differentials. Ventilated discs all round, electric parking brake. 245/70 R18. CFAO regional sheet gives 4,930 mm length.",
   "dimensions": {
     "length": 4.925,
@@ -76,6 +76,7 @@
     "assist": 0.85,
     "caster_trail": 0.025
   },
+  "fuel": {"tank_l": 87, "status": "PROVISIONAL: Toyota published figure for the Prado 150 2.7 petrol (single main tank), not checked on the Army fleet"},
   "engine": {
     "diesel": false,
     "idle_rpm": 700,
@@ -155,6 +156,7 @@
     "handbrake_torque": 1600
   },
   "driver": {
+    "eye_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): SUV: seat H-point about 0.83 m above ground plus 0.75 m seated eye height, left-hand drive, so the driver sits left of centre.",
     "eye": [
       -0.15,
       0.4,
@@ -181,9 +183,9 @@
   "reference": {
     "kerb_mass_kg": 2320,
     "gross_mass_kg": 3000,
-    "kerb_to_kerb_m": 0,
+    "kerb_to_kerb_m": 11.6,
     "wall_to_wall_m": 0,
-    "turning_note": "Annex: not published. No Toyota annex figure is confirmed as wall-to-wall. Published radii are doubled to diameters. IDS convention: kerb_to_kerb_m = outer tyre path diameter; wall_to_wall_m = outer body clearance diameter.",
-    "turning_convention_status": "NOT PUBLISHED: measure on the reference vehicle."
+    "turning_note": "Japanese-market spec for the 2.7 TX-L (2TR-FE): minimum turning radius 5.8 m (tc-v.com and carfromjapan.com listings of the J150 2.7 TX L), doubled to 11.6 m. Japanese catalogues measure to the outer front tyre, so it is compared as kerb-to-kerb. Annex: not published. No Toyota annex figure is confirmed as wall-to-wall. Published radii are doubled to diameters. IDS convention: kerb_to_kerb_m = outer tyre path diameter; wall_to_wall_m = outer body clearance diameter.",
+    "turning_convention_status": "PUBLISHED radius (Japanese market, 5.8 m); confirm on the Nigerian vehicle."
   }
 }

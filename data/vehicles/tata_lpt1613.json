@@ -89,6 +89,7 @@
     "caster_trail": 0.04,
     "rate_deg_per_sec": 600
   },
+  "fuel": {"tank_l": 160, "status": "PROVISIONAL: comparable-vehicle figure (Tata 13-16 t rigid trucks list 160 to 200 L), not a published LPT 1613 figure"},
   "engine": {
     "diesel": true,
     "idle_rpm": 650,
@@ -155,6 +156,7 @@
     "handbrake_torque": 9000
   },
   "driver": {
+    "eye_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): Cab-over truck: seat H-point about 1.6 m above ground plus a 0.75 m seated eye height (50th-percentile male, SAE J941 eyellipse centroid), left-hand drive, so the driver sits left of centre.",
     "eye": [
       3.35,
       0.55,
