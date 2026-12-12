@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=IDS Calibrate wheel and pedals
+Comment=Guided set-up: turn the wheel and press each pedal when asked, then save
+Exec=ids_viewer --devices data/devices/station.json --calibrate
+Icon=input-gaming
+Terminal=false
+Categories=Education;Simulation;

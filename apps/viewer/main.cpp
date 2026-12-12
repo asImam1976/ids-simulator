@@ -28,6 +28,8 @@
 #include "ids/licence.h"
 #include "ids/autodriver.h"
 #include "ids/beamng.h"
+#include "ids/calib_wizard.h"
+#include <fstream>
 #include "ids/session.h"
 #include "ids/station_net.h"
 #include "raylib.h"
@@ -393,6 +395,7 @@ int main(int argc, char** argv) {
     std::string displayPath;     // --display: monitor / triple-screen / VR rig file (docs/DISPLAYS.md)
     bool vrArg = false, sizeGiven = false;
     std::string langArg;         // --lang ha|yo|ig|en: on-screen language (docs/LANGUAGES.md)
+    bool startCalibrate = false; // --calibrate: open the wheel/pedal calibration at the start (Shift+F1 any time)
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -406,6 +409,7 @@ int main(int argc, char** argv) {
         else if (a == "--display") displayPath = next();
         else if (a == "--vr") vrArg = true;
         else if (a == "--list-devices") listDevices = true;
+        else if (a == "--calibrate") startCalibrate = true;
         else if (a == "--auto") autoDrive = true;
         else if (a == "--camera") startCam = std::atoi(next().c_str());
         else if (a == "--debug-beams") startDebug = true;
@@ -427,7 +431,7 @@ int main(int argc, char** argv) {
         else if (a == "--quality") { std::string q = next(); quality = q == "low" ? 0 : (q == "medium" ? 1 : 2); }
         else if (a == "--orbit") { startOrbit[0] = static_cast<float>(std::atof(next().c_str())); startOrbit[1] = static_cast<float>(std::atof(next().c_str())); startOrbit[2] = static_cast<float>(std::atof(next().c_str())); }
         else { std::printf("usage: ids_viewer [--lesson FILE] [--data DIR] [--devices CAL.json] [--telemetry HOST:PORT]\n"
-                           "                  [--instructor-port N] [--fullscreen] [--size W H] [--list-devices] [--auto]\n"
+                           "                  [--instructor-port N] [--fullscreen] [--size W H] [--list-devices] [--calibrate] [--auto]\n"
                            "                  [--others-parked] [--quality low|medium|high] [--orbit YAW PITCH DIST] [--no-hud]\n"
                            "                  [--bench FRAMES] [--beamng BRIDGE.json] [--display RIG.json] [--vr]\n"
                            "                  [--motion PLATFORM.json] [--lang en|ha|yo|ig]\n"
@@ -444,6 +448,8 @@ int main(int argc, char** argv) {
                            "  --vr: drive in a VR headset through the active OpenXR runtime (same as a display file with mode vr).\n"
                            "  --motion: drive a motion platform (washout cueing + UDP output, docs/MOTION.md;\n"
                            "          example data/motion/generic_6dof.json). Repeatable.\n"
+                           "  --calibrate: open the guided wheel, pedal, handbrake and shifter calibration (also Shift+F1\n"
+                           "          while driving); it saves to the --devices file, else data/devices/station.json.\n"
                            "  --lang: on-screen language: en English, ha Hausa, yo Yoruba, ig Igbo (F12 changes it while\n"
                            "          driving). Default: IDS_LANG, else data/lang/station.txt, else English.\n"); return 0; }
     }
@@ -709,6 +715,23 @@ int main(int argc, char** argv) {
     std::string recoveryMsg; double recoveryMsgUntil = 0;   // last winch / tow action or refusal (recovery lessons)
     bool checkOpen = false; int checkSel = 0;            // first parade check panel (- key; docs/PREDRIVE.md)
     std::string checkMsg; double checkMsgUntil = 0;
+    // guided calibration (Shift+F1 / --calibrate) and the "controls look pressed at rest" check
+    std::unique_ptr<CalibrationWizard> calib;
+    bool calibPaused = false;
+    std::string calibMsg; double calibMsgUntil = 0;
+    std::vector<std::string> restWarn;          // controls that read pressed with nobody touching them
+    double restClock = 0, restSuspectT = 0, restCleanT = 0;
+    const std::string calibPath = devicesPath.empty() ? dataDir + "/devices/station.json" : devicesPath;
+    auto openCalibration = [&]() {
+        calib.reset(new CalibrationWizard(cal));
+        if (!joined && !s.paused) { s.command("pause"); calibPaused = true; }
+    };
+    auto closeCalibration = [&]() {
+        calib.reset();
+        if (calibPaused && s.paused) s.command("resume");
+        calibPaused = false;
+    };
+    if (startCalibrate) openCalibration();
     double accumulator = 0;
     double lookYaw = 0;
     std::deque<std::string> recentLog;
@@ -728,6 +751,32 @@ int main(int argc, char** argv) {
         }
         double frameDt = std::min(0.1, static_cast<double>(GetFrameTime()));
         devices.poll();
+        const DriverInputs kbBeforeKeys = kb;   // the calibration screen keeps the driving keys out
+        if (calib) {
+            calib->update(devices.states(), frameDt);
+            if (IsKeyPressed(KEY_ESCAPE)) closeCalibration();
+            else if (IsKeyPressed(KEY_BACKSPACE)) calib->restart();
+            else if (IsKeyPressed(KEY_S) && calib->canSkip()) calib->skip();
+            else if (calib->done() && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))) {
+                CalibrationProfile res = calib->result();
+                std::time_t now = std::time(nullptr);
+                char when[40]; std::strftime(when, sizeof when, "%Y-%m-%d %H:%M", std::localtime(&now));
+                res.name = std::string("Calibrated on this station ") + when;
+                std::error_code ec;
+                if (std::filesystem::exists(calibPath)) std::filesystem::copy_file(calibPath, calibPath + ".bak", std::filesystem::copy_options::overwrite_existing, ec);
+                std::ofstream f(calibPath, std::ios::binary | std::ios::trunc);
+                f << res.toJson().dump(2) << "\n";
+                f.close();
+                if (f) {
+                    cal = res; haveCal = true; rigPedalsSeen = false;
+                    restWarn.clear(); restClock = restSuspectT = restCleanT = 0;
+                    calibMsg = L.trf("calib.saved", {calibPath});
+                    std::printf("calibration saved to %s\n", calibPath.c_str());
+                } else calibMsg = L.trf("calib.save_failed", {calibPath});
+                calibMsgUntil = GetTime() + 8;
+                closeCalibration();
+            }
+        } else if (IsKeyPressed(KEY_F1) && (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT))) openCalibration();
 
         // ---- keyboard input (also used alongside devices for buttons)
         // first parade check panel: - opens and closes it; while open the keys work the panel
@@ -821,7 +870,7 @@ int main(int argc, char** argv) {
 
         // ---- instructor / station keys
         if (IsKeyPressed(KEY_C) && !checkOpen) camMode = (camMode + 1) % 4;
-        if (IsKeyPressed(KEY_F1)) help = !help;
+        if (IsKeyPressed(KEY_F1) && !IsKeyDown(KEY_LEFT_SHIFT) && !IsKeyDown(KEY_RIGHT_SHIFT)) help = !help;
         if (IsKeyPressed(KEY_F12)) {   // next language found in data/lang
             auto langs = Lang::available(dataDir);
             if (!langs.empty()) {
@@ -872,6 +921,7 @@ int main(int argc, char** argv) {
         if (IsKeyPressed(KEY_F10)) { autoDrive = !autoDrive; if (autoDrive) loadLegs(); }
 
         // ---- compose inputs
+        if (calib) kb = kbBeforeKeys;
         DriverInputs in = kb;
         bool pedalsLost = false;
         DriverInputs dev;
@@ -908,6 +958,21 @@ int main(int argc, char** argv) {
             if (dev.handbrake < 0.01) dev.handbrake = kb.handbrake;
             in = dev;
             if (!joined) s.setInputFault(own, pedalsLost);
+            // Wheel at full lock or pedals pressed in the first seconds, when nobody is driving yet,
+            // means the calibration file does not fit this rig (wrong device, axis or direction).
+            if (!calib) {
+                auto bad = suspiciousRestReadings(dev, cal.wheelRotationDeg);
+                restClock += frameDt;
+                if (bad.empty()) { restSuspectT = 0; restCleanT += frameDt; if (restCleanT > 2.0) restWarn.clear(); }
+                else {
+                    restCleanT = 0; restSuspectT += frameDt;
+                    if ((restClock < 6.0 && restSuspectT > 1.0) || !restWarn.empty()) restWarn = bad;
+                }
+            }
+        }
+        if (calib) {   // calibrating: the vehicle stands still whatever the controls do
+            in.throttle = 0; in.brake = 1; in.clutch = 0; in.steeringWheelDeg = kb.steeringWheelDeg;
+            in.starter = false; in.handbrake = 1;
         }
         if (autoDrive && !legs.empty() && !joined) in = ownAuto();
         else if (beamng && beamng->inputsFromBeamng()) {
@@ -1414,10 +1479,10 @@ int main(int argc, char** argv) {
 
         if (help && !checkOpen) {
             int hw = 470;
-            for (int k = 1; k <= 18; ++k) hw = std::max(hw, ids_ui::measureText(L.tr("help." + std::to_string(k)), 17) + 20);
-            DrawRectangle(10, 10, hw, 570, Fade(BLACK, 0.55f));
+            for (int k = 1; k <= 19; ++k) hw = std::max(hw, ids_ui::measureText(L.tr("help." + std::to_string(k)), 17) + 20);
+            DrawRectangle(10, 10, hw, 600, Fade(BLACK, 0.55f));
             int hy = 20;
-            for (int k = 1; k <= 18; ++k) { ids_ui::drawText(L.tr("help." + std::to_string(k)), 20, hy, 17, RAYWHITE); hy += 30; }
+            for (int k = 1; k <= 19; ++k) { ids_ui::drawText(L.tr("help." + std::to_string(k)), 20, hy, 17, RAYWHITE); hy += 30; }
         }
         DrawFPS(W - 90, H - 140);
         if (GetTime() < langToastUntil) {   // after F12: which language is now on screen
@@ -1437,12 +1502,80 @@ int main(int argc, char** argv) {
             std::string m = L.tr("lang.review_note");
             ids_ui::drawText(m, W - ids_ui::measureText(m, 14) - 10, H - 160, 14, Fade(ORANGE, 0.85f));
         }
+        if (!restWarn.empty() && !calib) {   // the controls read pressed with nobody touching them
+            std::string what;
+            for (std::size_t k = 0; k < restWarn.size(); ++k) what += (k ? ", " : "") + L.tr("calib.ctl." + restWarn[k]);
+            std::string m = ids_ui::fit(L.trf("calib.warn", {what}), 20, W - 60);
+            int mw = ids_ui::measureText(m, 20) + 24;
+            DrawRectangle(W / 2 - mw / 2, H / 2 - 150, mw, 36, Fade(MAROON, 0.9f));
+            ids_ui::drawText(m, W / 2 - mw / 2 + 12, H / 2 - 142, 20, RAYWHITE);
+        }
+        if (GetTime() < calibMsgUntil && !calib) {
+            std::string m = ids_ui::fit(calibMsg, 20, W - 60);
+            int mw = ids_ui::measureText(m, 20) + 24;
+            DrawRectangle(W / 2 - mw / 2, H / 2 - 150, mw, 36, Fade(DARKGREEN, 0.9f));
+            ids_ui::drawText(m, W / 2 - mw / 2 + 12, H / 2 - 142, 20, RAYWHITE);
+        }
+        if (calib) {   // guided calibration panel
+            const int pw = std::min(W - 40, 900), ph = 470, x0 = (W - pw) / 2, y0 = std::max(10, (H - ph) / 2 - 40);
+            DrawRectangle(x0, y0, pw, ph, Fade(BLACK, 0.95f));
+            int y = y0 + 14;
+            auto wrapText = [&](const std::string& text, int size, Color c) {   // word-wrapped lines
+                std::string line, word;
+                auto flush = [&]() { if (!line.empty()) { ids_ui::drawText(line, x0 + 16, y, size, c); y += size + 8; line.clear(); } };
+                for (std::size_t k = 0; k <= text.size(); ++k) {
+                    if (k == text.size() || text[k] == ' ') {
+                        std::string trial = line.empty() ? word : line + " " + word;
+                        if (!line.empty() && ids_ui::measureText(trial, size) > pw - 32) { flush(); line = word; }
+                        else line = trial;
+                        word.clear();
+                    } else word += text[k];
+                }
+                flush();
+            };
+            DrawRectangleLines(x0, y0, pw, ph, SKYBLUE);
+            ids_ui::drawText(L.tr("calib.title"), x0 + 16, y, 26, RAYWHITE);
+            if (!calib->done()) {
+                std::string n = L.trf("calib.step", {std::to_string(calib->stepNumber()), std::to_string(CalibrationWizard::stepCount())});
+                ids_ui::drawText(n, x0 + pw - 16 - ids_ui::measureText(n, 18), y + 6, 18, LIGHTGRAY);
+            }
+            y += 46;
+            if (calib->noDevices()) {
+                wrapText(L.tr("calib.no_devices"), 20, ORANGE);
+            } else if (calib->done()) {
+                wrapText(L.tr("calib.done"), 20, GREEN);
+                y += 8;
+                for (auto& line : calib->summary()) {
+                    if (y > y0 + ph - 60) break;
+                    ids_ui::drawText(ids_ui::fit(line, 16, pw - 32), x0 + 16, y, 16, RAYWHITE);
+                    y += 22;
+                }
+            } else {
+                wrapText(L.tr("calib." + calib->stepKey()), 24, YELLOW);
+                y += 12;
+                float prog = static_cast<float>(calib->holdProgress());
+                DrawRectangle(x0 + 16, y, pw - 32, 16, Fade(DARKGRAY, 0.9f));
+                DrawRectangle(x0 + 16, y, static_cast<int>((pw - 32) * prog), 16, calib->waitingForRelease() ? GREEN : SKYBLUE);
+                y += 28;
+                if (calib->waitingForRelease()) ids_ui::drawText(L.tr("calib.let_go"), x0 + 16, y, 20, GREEN);
+                else if (!calib->live().empty()) ids_ui::drawText(ids_ui::fit(L.trf("calib.seeing", {calib->live()}), 18, pw - 32), x0 + 16, y, 18, LIGHTGRAY);
+                else if (calib->step() != CalibrationWizard::Step::Release) ids_ui::drawText(L.tr("calib.none_moving"), x0 + 16, y, 18, GRAY);
+                y += 34;
+                auto lines = calib->summary();
+                std::size_t first = lines.size() > 8 ? lines.size() - 8 : 0;
+                for (std::size_t k = first; k < lines.size(); ++k) {
+                    ids_ui::drawText(ids_ui::fit(lines[k], 15, pw - 32), x0 + 16, y, 15, Fade(RAYWHITE, 0.8f));
+                    y += 20;
+                }
+            }
+            ids_ui::drawText(ids_ui::fit(L.tr(calib->done() ? "calib.keys_done" : "calib.keys"), 16, pw - 32), x0 + 16, y0 + ph - 30, 16, SKYBLUE);
+        }
         }
         rlPopMatrix();
         EndDrawing();
         camMode = camModeSaved;
 
-        if (screenshotAt >= 0 && shownTime >= screenshotAt) { TakeScreenshot(screenshotPath.c_str()); break; }
+        if (screenshotAt >= 0 && (calib ? GetTime() : shownTime) >= screenshotAt) { TakeScreenshot(screenshotPath.c_str()); break; }
         if (benchFrames > 0) {
             double t = GetTime();
             if (benchLast > 0) benchTimes.push_back((t - benchLast) * 1000.0);
