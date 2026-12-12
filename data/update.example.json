@@ -1,0 +1,9 @@
+{
+  "_comment": "Copy to data/update.json to change the update check (docs/UPDATES.md). Without the file the defaults below apply.",
+  "enabled": true,
+  "repo": "asImam1976/ids-simulator",
+  "check_interval_hours": 24,
+  "allow_prerelease": false,
+  "offline_folder": "",
+  "timeout_s": 6
+}

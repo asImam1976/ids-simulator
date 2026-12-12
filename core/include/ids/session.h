@@ -52,6 +52,9 @@ struct TelemetryPacketV1 {
 class Session {
 public:
     static constexpr const char* kVersion = "ids-engine 0.1.0";
+    // Station facts the app adds to the "info" reply under "station" (licence state, station ID,
+    // on-screen language), for the instructor's station register. Not part of the simulation.
+    Json stationInfo;
 
     bool load(const std::string& lessonPath, const std::string& dataDir, std::string* error = nullptr);
     void reset();

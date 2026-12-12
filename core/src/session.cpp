@@ -495,6 +495,7 @@ Json Session::stationCommand(const std::string& cmdLine, const std::string& c, s
     const Assessor& as = assessorOf(slot);
     if (c == "info") {
         r["engine"] = kVersion;
+        if (stationInfo.isObject()) r["station"] = stationInfo;
         r["generation"] = static_cast<double>(generation_);
         r["lesson"] = L.id; r["title"] = L.title; r["level"] = L.level;
         r["lesson_file"] = shared ? driverLessonPath(L.id, dataDir) : lessonPath;

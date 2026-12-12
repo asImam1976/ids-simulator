@@ -59,13 +59,14 @@ C="$STAGE/pkg-common"; mkdir -p "$C/DEBIAN" "$C/opt/ids-simulator/bin" "$C/usr/b
   "$C/etc/ufw/applications.d" "$C/usr/share/doc/ids-simulator-common"
 cp -a "$STAGE/core/data" "$STAGE/core/docs" "$STAGE/core/README.md" "$C/opt/ids-simulator/"
 cp -a "$STAGE/roadtools/bin/." "$C/opt/ids-simulator/bin/"
+cp -a "$STAGE/core/bin/." "$C/opt/ids-simulator/bin/"   # ids_update, ids_licence
 cp -a "$STAGE/roadtools/tools" "$C/opt/ids-simulator/"
 install -m755 "$PKG/ids-launch" "$C/opt/ids-simulator/ids-launch"
 install -m755 "$PKG/ids-instructor-start" "$C/usr/bin/ids-instructor-start"
 install -m644 "$PKG/stations.txt" "$C/opt/ids-simulator/stations.txt.default"
 install -m644 "$PKG/shared_drive.txt" "$C/opt/ids-simulator/shared_drive.txt.default"
 install -m755 "$PKG/ids-shared" "$C/usr/bin/ids-shared"
-for p in ids_viewer ids_headless ids_instructor ids_records ids_records_server ids_roadimport ids_roadstudio; do
+for p in ids_viewer ids_headless ids_instructor ids_records ids_records_server ids_roadimport ids_roadstudio ids_scenario ids_update ids_licence; do
   ln -s ../../opt/ids-simulator/ids-launch "$C/usr/bin/$p"
 done
 install -m644 "$PKG/ids-simulator.svg" "$C/usr/share/icons/hicolor/scalable/apps/"
@@ -76,7 +77,7 @@ echo /etc/ufw/applications.d/ids-simulator > "$C/DEBIAN/conffiles"
 install -m755 "$PKG/postinst" "$PKG/postrm" "$C/DEBIAN/"
 control ids-simulator-common "$(shlibs "$C"/opt/ids-simulator/bin/*), $GLDEPS, udev" \
   "IDS driving simulator - shared data, guides and road tools" \
-  "Vehicles, lessons, Kaduna roads and elevation, device profiles and guides for the Indigenous Driving Simulator, plus Road Studio and ids_roadimport, launchers, wheel udev rules and a ufw profile. Install ids-simulator-station on rig PCs and ids-simulator-instructor on the instructor PC." \
+  "Vehicles, lessons, Kaduna roads and elevation, device profiles, screen languages and guides for the Indigenous Driving Simulator, plus Road Studio and ids_roadimport, ids_update (update check) and ids_licence (offline licences), launchers, wheel udev rules and a ufw profile. Install ids-simulator-station on rig PCs and ids-simulator-instructor on the instructor PC." \
   > "$C/DEBIAN/control"
 
 role() {  # package, description-short, description-long, component, desktop files...
@@ -94,8 +95,8 @@ role ids-simulator-station "IDS driving simulator - driver station" \
   station ids-driver-station ids-driver-station-fullscreen ids-driver-station-low ids-device-check ids-network-station \
   ids-shared-join ids-shared-host ids-edit-shared ids-traffic-drive ids-night-rain-drive
 role ids-simulator-instructor "IDS driving simulator - instructor station" \
-  "ids_instructor (watch and control several driver stations, replay, assessment), ids_records (trainee records with PDF/HTML/CSV export) and ids_records_server (shared records for several instructor stations)." \
-  instructor ids-instructor-station ids-edit-stations
+  "ids_instructor (watch and control several driver stations, replay, assessment), ids_scenario (Scenario Editor: hazards, faults, traffic, weather and triggers on any map, saved as lessons), ids_records (trainee records with PDF/HTML/CSV export) and ids_records_server (shared records for several instructor stations)." \
+  instructor ids-instructor-station ids-edit-stations ids-scenario-editor
 
 # ---- bundle ----
 B="$STAGE/ids-simulator-$VERSION-$DISTRO-$ARCH"; rm -rf "$B"; mkdir -p "$B"

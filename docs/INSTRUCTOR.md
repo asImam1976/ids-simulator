@@ -45,6 +45,8 @@ Allow UDP 9100 inbound on driver PCs and UDP 9200–9250 inbound on the instruct
 
 The coloured dot on each station tab shows its state: green means commands and telemetry are flowing, amber means commands work but no telemetry is arriving (usually a firewall), and red means the station is not answering.
 
+**Building your own scenarios.** The Scenario Editor (`ids_scenario`, Start menu **IDS Scenario Editor**) lets you place obstacles, mud and water, hazards, vehicle faults, traffic, weather and triggers on any map and save the result as a lesson that appears in the lesson list here. See [SCENARIOS.md](SCENARIOS.md).
+
 ## 2. Live view
 
 **Session.** Choose the trainee from the list (it is sent to the station and written into the recording), pick a lesson and press **Load lesson**. **Restart** starts the same lesson again. The station loads only lessons from its own `data/lessons` folder.
