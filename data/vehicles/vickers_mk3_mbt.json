@@ -223,7 +223,7 @@
     "reverse": -7.0,
     "final_drive": 8.08,
     "clutch_max_torque": 4600.0,
-    "ratios_status": "PROVISIONAL - TN12 6-speed automatic per source; ratios generic, final drive chosen to give 50 km/h with a 0.32 m sprocket.",
+    "ratios_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): David Brown TN12 6-forward automatic spacing; overall ratios set to give the published 50 km/h.",
     "upshift_rpm": 2420.0,
     "downshift_rpm": 1370.0,
     "converter_k": 0.0564,
@@ -236,6 +236,7 @@
     "handbrake_torque": 58000.0
   },
   "driver": {
+    "eye_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): MBT: driver on the hull centre-line. The closed-down eye is at the periscope line about 0.2 m below the glacis top; eye_hatch_up is head-out.",
     "eye": [
       2.15,
       0.0,

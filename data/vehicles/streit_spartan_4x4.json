@@ -156,7 +156,7 @@
     "downshift_rpm": 1380.0,
     "converter_k": 0.0217,
     "converter_stall_ratio": 2.0,
-    "ratios_status": "PROVISIONAL - Ford 6-speed automatic assumed; ratios generic, final drive chosen to give the published 110 km/h."
+    "ratios_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): Ford 6R140 TorqShift 6-speed (F-550 chassis) published ratios; final drive set to give the published 110 km/h."
   },
   "brakes": {
     "abs": true,
@@ -165,6 +165,7 @@
     "handbrake_torque": 5000.0
   },
   "driver": {
+    "eye_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): Armoured light vehicle on a commercial or light-tactical chassis: base-vehicle seat height raised by the armoured floor, plus 0.75 m seated eye height, left-hand drive, so the driver sits left of centre.",
     "eye": [
       -0.05,
       0.5,

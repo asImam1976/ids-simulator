@@ -151,7 +151,7 @@
     "reverse": -4.74,
     "final_drive": 3.909,
     "clutch_max_torque": 900.0,
-    "ratios_status": "STANDARD-BASED (user rule 12 Dec 2026: no Vanquisher data published, so the Land Cruiser 79 standard is used). Final drive 3.909 is the published LC79 V8 diff ratio (Toyota Gulf spec sheet; CarExpert LC79 GXL). Gear ratios are Toyota R151F 5-speed values as a stand-in: the LC79 V8's own manual ratios were not found. Confirm on the vehicle."
+    "ratios_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): Toyota R151F 5-speed as a stand-in for the LC79 V8 manual; final drive 3.909 is the published LC79 value."
   },
   "brakes": {
     "abs": true,
@@ -160,6 +160,7 @@
     "handbrake_torque": 3800.0
   },
   "driver": {
+    "eye_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): Armoured light vehicle on a commercial or light-tactical chassis: base-vehicle seat height raised by the armoured floor, plus 0.75 m seated eye height, left-hand drive, so the driver sits left of centre.",
     "eye": [
       0.15,
       0.42,

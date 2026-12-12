@@ -223,7 +223,7 @@
     "reverse": -6.0,
     "final_drive": 6.12,
     "clutch_max_torque": 8400.0,
-    "ratios_status": "PROVISIONAL - Ch1000B 6-speed automatic per source; ratios generic, final drive chosen to give the published 70 km/h with a 0.33 m sprocket.",
+    "ratios_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): Ch1000B 6-forward automatic spacing (the published VT-4 gearbox); overall ratios set to give the published 70 km/h.",
     "upshift_rpm": 2220.0,
     "downshift_rpm": 1260.0,
     "converter_k": 0.1022,
@@ -236,6 +236,7 @@
     "handbrake_torque": 75000.0
   },
   "driver": {
+    "eye_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): MBT: driver on the hull centre-line. The closed-down eye is at the periscope line about 0.2 m below the glacis top; eye_hatch_up is head-out.",
     "eye": [
       2.0,
       0.0,

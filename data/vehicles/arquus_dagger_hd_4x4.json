@@ -1,0 +1,258 @@
+{
+  "id": "arquus_dagger_hd_4x4",
+  "name": "Arquus Dagger HD 4x4 light armoured vehicle, 7.6 t, 5-door (generic driver-training profile)",
+  "category": "protected",
+  "class": "light_armoured_4x4",
+  "validation_status": "PROVISIONAL - generic driver-training figures assembled from public open sources (listed in reference.sources). Not manufacturer data. Figures the sources do not give are estimates and are listed in reference.not_published. Verify against the vehicle documentation of the user's fleet before use for assessment.",
+  "notes": "Heavy-duty Dagger (PVP HD family) as reported for the Nigerian Army: 7.6 t gross, 2 t payload, rare 5-door body, C-130 transportable. Only the gross mass, payload and door layout are reported. Everything else is an engineering estimate scaled from the 5.5 t Dagger: longer 2.9 m wheelbase and 4.9 m body for the 5-door cab, same 170 hp driveline with a lower final drive for the extra mass, heavier springs and brakes. Two Dagger profiles exist: arquus_dagger_4x4 (5.5 t) and this one. Pick the one that matches the fleet vehicle.",
+  "dimensions": {
+    "length": 4.9,
+    "width": 2.3,
+    "height": 2.25,
+    "frame_height": 0.7
+  },
+  "body_sections": [
+    {
+      "x_from": -2.45,
+      "x_to": 1.35,
+      "top": 2.25
+    },
+    {
+      "x_from": 1.35,
+      "x_to": 2.45,
+      "top": 1.6
+    }
+  ],
+  "mass": {
+    "curb": 5600,
+    "cg_height": 1.1,
+    "cg_x": 0.3,
+    "payload_max": 2000,
+    "payload_region": [
+      -1.9,
+      0.4
+    ]
+  },
+  "aero": {
+    "cd": 0.75,
+    "frontal_area": 4.5
+  },
+  "tyre_default": {
+    "radius": 0.5,
+    "width": 0.3,
+    "vertical_stiffness": 640000.0,
+    "vertical_damping": 2300.0,
+    "mu": 0.9,
+    "nominal_load": 17500.0,
+    "peak_slip_ratio": 0.12,
+    "peak_slip_angle_deg": 7.5,
+    "relax_long": 0.3,
+    "relax_lat": 0.7,
+    "run_flat": true
+  },
+  "axles": [
+    {
+      "x": 1.45,
+      "track": 1.85,
+      "steer": true,
+      "driven": true,
+      "ride_frequency_hz": 1.5,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 256,
+      "brake_torque": 5805,
+      "bump_travel": 0.14,
+      "droop_travel": 0.16,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 12
+    },
+    {
+      "x": -1.45,
+      "track": 1.85,
+      "steer": false,
+      "driven": true,
+      "ride_frequency_hz": 1.5,
+      "damping_ratio": 0.35,
+      "unsprung_mass": 296,
+      "brake_torque": 5265,
+      "bump_travel": 0.14,
+      "droop_travel": 0.16,
+      "arm_length": 0.6,
+      "spring_length": 0.6,
+      "wheel_inertia": 12
+    }
+  ],
+  "steering": {
+    "lock_to_lock_deg": 1200,
+    "max_road_wheel_deg": 32,
+    "ackermann": 0.8,
+    "assist": 0.8,
+    "caster_trail": 0.035,
+    "rate_deg_per_sec": 600
+  },
+  "engine": {
+    "diesel": true,
+    "idle_rpm": 700,
+    "stall_rpm": 350,
+    "redline_rpm": 3956,
+    "limiter_rpm": 4106,
+    "inertia": 0.53,
+    "friction_torque": 21,
+    "engine_brake_torque": 50,
+    "starter_torque": 104,
+    "torque_curve": [
+      [
+        0,
+        0
+      ],
+      [
+        546,
+        186.5
+      ],
+      [
+        700,
+        248.7
+      ],
+      [
+        1662,
+        373.0
+      ],
+      [
+        2235,
+        414.5
+      ],
+      [
+        2927,
+        373.0
+      ],
+      [
+        3600,
+        331.6
+      ],
+      [
+        3956,
+        281.8
+      ],
+      [
+        4470,
+        99.5
+      ]
+    ]
+  },
+  "gearbox": {
+    "type": "automatic",
+    "ratios": [
+      3.69,
+      2.02,
+      1.38,
+      1.0,
+      0.71
+    ],
+    "reverse": -3.5,
+    "final_drive": 10.9,
+    "clutch_max_torque": 900.0,
+    "upshift_rpm": 3400.0,
+    "downshift_rpm": 1780.0,
+    "converter_k": 0.0083,
+    "converter_stall_ratio": 2.0,
+    "ratios_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): generic 5-speed automatic as the 5.5 t Dagger; final drive lowered about 10 % for the 7.6 t mass, about 100 km/h."
+  },
+  "brakes": {
+    "abs": true,
+    "air_brakes": false,
+    "lag_time": 0.12,
+    "handbrake_torque": 6200.0
+  },
+  "driver": {
+    "eye_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): Armoured light vehicle on a commercial or light-tactical chassis: base-vehicle seat height raised by the armoured floor, plus 0.75 m seated eye height, left-hand drive, so the driver sits left of centre.",
+    "eye": [
+      0.45,
+      0.5,
+      1.9
+    ],
+    "mirrors": [
+      [
+        1.45,
+        1.3,
+        1.8
+      ],
+      [
+        1.45,
+        -1.3,
+        1.8
+      ]
+    ],
+    "vision": [
+      {
+        "face": "front",
+        "x": 1.35,
+        "y": 0.5,
+        "z": 1.87,
+        "w": 0.7,
+        "h": 0.36
+      },
+      {
+        "face": "front",
+        "x": 1.35,
+        "y": -0.5,
+        "z": 1.87,
+        "w": 0.7,
+        "h": 0.36
+      },
+      {
+        "face": "left",
+        "x": 0.6,
+        "y": 1.05,
+        "z": 1.87,
+        "w": 0.48,
+        "h": 0.29
+      },
+      {
+        "face": "right",
+        "x": 0.6,
+        "y": -1.05,
+        "z": 1.87,
+        "w": 0.48,
+        "h": 0.29
+      }
+    ]
+  },
+  "limits": {
+    "gradient_percent": 60,
+    "side_slope_percent": 30,
+    "limits_status": "PROVISIONAL generic class limits (not found in the sources used)."
+  },
+  "render": {
+    "style": "armoured",
+    "hull": "light",
+    "colour": [
+      176,
+      160,
+      120
+    ],
+    "matte": 0.8,
+    "roof": "hatch",
+    "nose_length": 0.55,
+    "windscreen_rake": 0.32,
+    "side_taper": 0.25,
+    "side_windows": 2,
+    "spare_wheel": true
+  },
+  "reference": {
+    "gross_mass_kg": 7600,
+    "payload_kg": 2000,
+    "top_speed_kph": 100,
+    "power_kw": 125,
+    "not_published": [
+      "kerb mass (5,600 kg = 7.6 t gross less 2 t payload)",
+      "dimensions and wheelbase (4.9 m long, 2.9 m wheelbase: estimates for the 5-door body)",
+      "engine, gearbox and top speed (5.5 t Dagger driveline assumed; 100 km/h estimate)",
+      "turning circle"
+    ],
+    "sources": [
+      "https://www.military.africa/2026/03/nigerian-army-receives-dicon-vanquisher-and-arquus-dagger-light-tactical-vehicles/ (Nigerian Army Dagger HD: 7.6 t, 2 t payload, 5-door variant, C-130 transportable)",
+      "https://www.armyrecognition.com/military-products/army/armoured-personnel-carriers/wheeled-vehicles/pvp-a4-avl-french-uk (PVP family includes an HD version)",
+      "https://www.army-technology.com/projects/dagger-light-armoured-vehicle/ (Dagger: 170 hp, automatic, 105 km/h)"
+    ]
+  }
+}

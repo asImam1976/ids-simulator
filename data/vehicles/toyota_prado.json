@@ -155,6 +155,7 @@
     "handbrake_torque": 1600
   },
   "driver": {
+    "eye_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): SUV: seat H-point about 0.83 m above ground plus 0.75 m seated eye height, left-hand drive, so the driver sits left of centre.",
     "eye": [
       -0.15,
       0.4,

@@ -37,7 +37,7 @@
     "ratios_status": "Final drive PUBLISHED (RA-110 LD, RAR 6.83, trucksbuses.com). Individual G750 gear ratios are NOT published for this model: typical G750-class ratios kept as PROVISIONAL. Read them from the gearbox plate or the Tata workshop manual."
   },
   "brakes": { "abs": false, "air_brakes": true, "lag_time": 0.35, "handbrake_torque": 12000 },
-  "driver": { "eye": [2.21, 0.55, 2.4], "mirrors": [[2.66, 1.35, 2.25], [2.66, -1.35, 2.25]] },
+  "driver": { "eye_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): Cab-over tractor: seat H-point about 1.65 m above ground plus a 0.75 m seated eye height (SAE J941 eyellipse centroid), left-hand drive, so the driver sits left of centre.", "eye": [2.21, 0.55, 2.4], "mirrors": [[2.66, 1.35, 2.25], [2.66, -1.35, 2.25]] },
   "coupling": {
     "fifth_wheel": { "x": -1.44, "height": 1.25, "mass": 150 },
     "max_articulation_deg": 85,
