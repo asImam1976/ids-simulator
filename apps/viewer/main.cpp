@@ -470,6 +470,7 @@ int main(int argc, char** argv) {
     }
     CalibrationProfile cal;
     bool haveCal = false;
+    bool rigPedalsSeen = false;   // the calibrated pedals have answered at least once in this run
     if (!devicesPath.empty()) { cal = CalibrationProfile::fromJson(Json::loadFile(devicesPath)); haveCal = true; }
 
     Session s;
@@ -866,8 +867,15 @@ int main(int argc, char** argv) {
         // ---- compose inputs
         DriverInputs in = kb;
         bool pedalsLost = false;
+        DriverInputs dev;
         if (haveCal && devices.available()) {
-            DriverInputs dev = mapInputs(cal, devices.states(), kb, &pedalsLost);
+            dev = mapInputs(cal, devices.states(), kb, &pedalsLost);
+            // A station with no wheel and pedals plugged in drives on the keyboard. Only pedals that
+            // worked earlier in this run and then went missing count as a lost device (controlled stop).
+            if (!pedalsLost) rigPedalsSeen = true;
+            else if (!rigPedalsSeen) pedalsLost = false;
+        }
+        if (haveCal && devices.available() && rigPedalsSeen) {
             // keyboard toggles remain usable for procedure items on rigs without those buttons
             dev.seatbelt = kb.seatbelt; dev.ignition = kb.ignition; dev.starter = dev.starter || kb.starter;
             dev.hazard = kb.hazard;
