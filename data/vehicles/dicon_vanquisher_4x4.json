@@ -84,7 +84,7 @@
   ],
   "steering": {
     "lock_to_lock_deg": 1200,
-    "max_road_wheel_deg": 33,
+    "max_road_wheel_deg": 35.5,
     "ackermann": 0.8,
     "assist": 0.8,
     "caster_trail": 0.035,
@@ -149,9 +149,9 @@
       0.84
     ],
     "reverse": -4.74,
-    "final_drive": 5.56,
+    "final_drive": 3.909,
     "clutch_max_torque": 900.0,
-    "ratios_status": "PROVISIONAL - Land Cruiser 79 5-speed manual assumed (base vehicle not confirmed); final drive chosen for an estimated 125 km/h with armour."
+    "ratios_status": "STANDARD-BASED (user rule 12 Dec 2026: no Vanquisher data published, so the Land Cruiser 79 standard is used). Final drive 3.909 is the published LC79 V8 diff ratio (Toyota Gulf spec sheet; CarExpert LC79 GXL). Gear ratios are Toyota R151F 5-speed values as a stand-in: the LC79 V8's own manual ratios were not found. Confirm on the vehicle."
   },
   "brakes": {
     "abs": true,
@@ -243,12 +243,20 @@
     "not_published": [
       "everything specific to the Vanquisher: mass, dimensions, engine, gearbox and top speed",
       "base vehicle (Land Cruiser 70-series) is a press observation, not an official statement",
-      "3,900 kg kerb and 125 km/h are estimates"
+      "3,900 kg kerb and 125 km/h are estimates",
+      "LC79 V8 individual gear ratios (R151F values used as a stand-in)"
     ],
     "sources": [
       "https://www.military.africa/2026/03/nigerian-army-receives-dicon-vanquisher-and-arquus-dagger-light-tactical-vehicles/ (appears to be an armoured Toyota Land Cruiser 4x4 with an overhead turret; run-flat tyres)",
       "https://prnigeria.com/2026/03/05/nigerian-army-inducts/ (15 Vanquisher light APCs, DICON / Vanquish Industries / CED, 4 March 2026)",
-      "https://70seriesstore.com/blogs/information/79-series-specs-complete-toyota-landcruiser-specifications-guide (LC79 double cab: 3,180 mm wheelbase, 5,235 mm, GVM 3,510 kg, 1VD-FTV 151 kW / 430 Nm)"
-    ]
+      "https://70seriesstore.com/blogs/information/79-series-specs-complete-toyota-landcruiser-specifications-guide (LC79 double cab: 3,180 mm wheelbase, 5,235 mm, GVM 3,510 kg, 1VD-FTV 151 kW / 430 Nm)",
+      "https://www.toyotazambia.co.zm/wp-content/uploads/2024/07/June-2024-LC79-DC-Spec.pdf (LC79 double cab turning radius 6.3 m tyre / 6.6 m body; seen in search results)",
+      "https://carexpert.com.au/toyota/landcruiser/2024-lc79-gxl-d22641c6 (LC79 final drive 3.909)"
+    ],
+    "kerb_to_kerb_m": 12.6,
+    "wall_to_wall_m": 13.2,
+    "turning_note": "Toyota Zambia LC79 double-cab spec sheet: turning radius 6.3 m (tyre) and 6.6 m (body) for the double cab, doubled to diameters. Standard for the base chassis, not measured on the Vanquisher.",
+    "turning_convention_status": "STANDARD-BASED (LC79 double cab, tyre and body radii published by Toyota Zambia).",
+    "standard_basis": "Toyota Land Cruiser 79 double cab (3,180 mm WB, 1VD-FTV V8, 5-speed manual, 3.909 diff), adopted per user instruction of 12 Dec 2026 for Nigerian-built vehicles without published data."
   }
 }

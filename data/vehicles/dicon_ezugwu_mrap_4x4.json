@@ -84,7 +84,7 @@
   ],
   "steering": {
     "lock_to_lock_deg": 1620,
-    "max_road_wheel_deg": 33,
+    "max_road_wheel_deg": 30.9,
     "ackermann": 0.8,
     "assist": 0.85,
     "caster_trail": 0.04,
@@ -245,13 +245,17 @@
       "gearbox",
       "top speed (90 km/h estimate)",
       "wheelbase and track",
-      "turning circle"
+      "turning circle (class standard used)"
     ],
     "sources": [
       "https://en.topwar.ru/164085-nigerija-sozdala-bronemashinu-ezugwu-klassa-mrap.html (brochure dimensions 6,070 x 2,380 x 2,630 mm)",
       "https://www.armyrecognition.com/defense_news_january_2021_global_security_army_industry/nigerian_army_orders_52_additional_ezugwu_mrap_vehicles.html (WD615 turbodiesel, front-mounted, 4x4 with independent suspension)",
       "https://www.military.africa/2019/09/defence-industries-corporation-of-nigeria-dicon-unveils-ezugwu-mrap/ (believed to use a Tatra 4x4 chassis; double enclosed turret)",
-      "https://en.wikipedia.org/wiki/Ezugwu_MRAP (12 occupants; 2021 version is 6x6)"
-    ]
+      "https://en.wikipedia.org/wiki/Ezugwu_MRAP (12 occupants; 2021 version is 6x6)",
+      "https://militaryvehiclesdata.com/specsheets/land-vehicles/wheeled-armored/4-wheel-armored-vehicles/denel-omc-rg31-family/ (RG-31 Mk3 turning radius 8 m, Mk5 about 9 m)"
+    ],
+    "kerb_to_kerb_m": 16.0,
+    "turning_note": "No turning circle published for this vehicle. Class standard adopted (user rule, 12 Dec 2026): RG-31 Mk3 (turning radius 8 m), doubled to a 16 m diameter and compared as kerb-to-kerb. Steering lock set to match.",
+    "turning_convention_status": "STANDARD-BASED (comparable 4x4 MRAP of similar wheelbase); measure on the vehicle."
   }
 }

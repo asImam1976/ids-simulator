@@ -84,7 +84,7 @@
   ],
   "steering": {
     "lock_to_lock_deg": 1620,
-    "max_road_wheel_deg": 34,
+    "max_road_wheel_deg": 31.2,
     "ackermann": 0.8,
     "assist": 0.85,
     "caster_trail": 0.04,
@@ -247,13 +247,17 @@
     "not_published": [
       "kerb mass (16,000 kg = 19 t gross less 3 t payload)",
       "gear ratios",
-      "turning circle",
+      "turning circle (class standard used)",
       "centre of gravity"
     ],
     "sources": [
       "https://www.army-technology.com/projects/proforce-ara-mrap/ (6.8 x 2.5 x 2.5 m, wheelbase 3.5 m, 19 t gross, 3,000 kg payload, Cummins 300 hp, Allison 6-speed automatic, 96 km/h)",
       "https://www.armyrecognition.com/archives/archives-land-defense/land-defense-2018/aad-2018-mrap-4x4-vehicle-ara-manufactured-by-proforce-from-nigeria (19,000 kg gross; reports 218 hp at 2,200 rpm)",
-      "https://www.armedconflicts.com/-t204561 (track 2,072 mm, width about 2,500 mm, Cummins ISLe 375)"
-    ]
+      "https://www.armedconflicts.com/-t204561 (track 2,072 mm, width about 2,500 mm, Cummins ISLe 375)",
+      "https://militaryvehiclesdata.com/specsheets/land-vehicles/wheeled-armored/4-wheel-armored-vehicles/denel-omc-rg31-family/ (RG-31 Mk3 turning radius 8 m, Mk5 about 9 m)"
+    ],
+    "kerb_to_kerb_m": 16.0,
+    "turning_note": "No turning circle published for this vehicle. Class standard adopted (user rule, 12 Dec 2026): RG-31 Mk3 (turning radius 8 m), doubled to a 16 m diameter and compared as kerb-to-kerb. Steering lock set to match.",
+    "turning_convention_status": "STANDARD-BASED (comparable 4x4 MRAP of similar wheelbase); measure on the vehicle."
   }
 }

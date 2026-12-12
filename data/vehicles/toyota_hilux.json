@@ -150,7 +150,7 @@
     "reverse": -3.8,
     "final_drive": 4.3,
     "clutch_max_torque": 420,
-    "ratios_status": "PROVISIONAL - verify gearbox ratios, final-drive ratio and tyre rolling circumference for the exact fleet variant before using speed-per-gear or top speed for assessment."
+    "ratios_status": "PROVISIONAL - the ratios are Toyota's R150 2WD 5-speed (3.830, 2.062, 1.436, 1.000, 0.838, reverse 4.22; https://en.wikipedia.org/wiki/Toyota_R_transmission). A 4x4 Hilux may have the R151F (4.313, 2.330, 1.436, 1.000, 0.838) or R155F (3.95, 2.06, 1.44, 1.00, 0.81) instead. Final drive 4.3 is NOT published for the current 2.7 petrol (the earlier 2.7 4x4 used 4.556 per a South African owners forum). Read the gearbox and axle codes from the VIN plate."
   },
   "brakes": {
     "abs": true,
