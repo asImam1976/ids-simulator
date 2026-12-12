@@ -207,7 +207,7 @@
     "reverse": -5.4,
     "final_drive": 5.25,
     "clutch_max_torque": 2200,
-    "ratios_status": "PROVISIONAL - generic 5-speed manual and final drive chosen to give the published 65 km/h with a 0.29 m sprocket."
+    "ratios_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): 5-forward manual typical of 1980s Chinese tracked APCs; overall ratios set to give the published 65 km/h."
   },
   "brakes": {
     "abs": false,
@@ -216,6 +216,7 @@
     "handbrake_torque": 20000
   },
   "driver": {
+    "eye_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): Tracked APC: driver front-left. The closed-down eye is at the periscope line; eye_hatch_up is head-out.",
     "eye": [
       1.65,
       0.75,

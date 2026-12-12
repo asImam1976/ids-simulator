@@ -145,6 +145,7 @@
     "handbrake_torque": 4000
   },
   "driver": {
+    "eye_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): Forward-control bus: seat H-point about 1.2 m above ground plus 0.75 m seated eye height, left-hand drive, so the driver sits left of centre.",
     "eye": [
       2.9,
       0.55,

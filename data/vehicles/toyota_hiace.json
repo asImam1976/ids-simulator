@@ -149,10 +149,11 @@
     "handbrake_torque": 1300
   },
   "driver": {
+    "eye_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): Cab-over van: seat H-point about 0.97 m above ground plus 0.75 m seated eye height, left-hand drive, so the driver sits left of centre.",
     "eye": [
       1.55,
       0.42,
-      1.62
+      1.72
     ],
     "mirrors": [
       [
