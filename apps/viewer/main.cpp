@@ -986,6 +986,19 @@ int main(int argc, char** argv) {
             if (!cal.buttons.count("wipers_normal") && !cal.buttons.count("wipers_fast") && !cal.buttons.count("wipers_intermittent")) dev.wipers = kb.wipers;
             dev.mirrorCheckLeft = kb.mirrorCheckLeft; dev.mirrorCheckRight = kb.mirrorCheckRight; dev.mirrorCheckCentre = kb.mirrorCheckCentre;
             if (dev.handbrake < 0.01) dev.handbrake = kb.handbrake;
+            // The keyboard keeps working next to the rig: pedal keys add to the pedals (so Q is a clutch
+            // even when the clutch pedal is unmapped or not working), and a gear key selects that gear
+            // until the gear lever is moved.
+            dev.throttle = std::max(dev.throttle, kb.throttle);
+            dev.brake = std::max(dev.brake, kb.brake);
+            dev.clutch = std::max(dev.clutch, kb.clutch);
+            {
+                static int prevKbGear = 0, prevLeverGear = 0; static bool kbGearOwns = false;
+                if (kb.gear != prevKbGear) kbGearOwns = true;          // 1-6, R or N pressed on the keyboard
+                if (dev.gear != prevLeverGear) kbGearOwns = false;    // the lever moved: it takes over again
+                prevKbGear = kb.gear; prevLeverGear = dev.gear;
+                if (kbGearOwns) dev.gear = kb.gear;
+            }
             in = dev;
             if (!joined) s.setInputFault(own, pedalsLost);
             // Wheel at full lock or pedals pressed in the first seconds, when nobody is driving yet,
