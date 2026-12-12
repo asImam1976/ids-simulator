@@ -34,8 +34,8 @@ ids_headless --lesson data/lessons/basic_moveoff_stop.json --auto --serve
 | `--data DIR` | `data` | lessons, maps and vehicles, used to draw maps and to re-simulate replays |
 | `--telemetry-port N` | `9200` | where this PC receives live telemetry (station 2 uses N+10, and so on) |
 | `--user NAME` | | fills in the user name on the log-in screen |
-| `--replay FILE` | | open a replay recording straight away |
-| `--view V` | `live` | start on `live`, `replay`, `trainees`, `reports` or `accounts` |
+| `--replay FILE` | | open a replay recording straight away; a saved session id opens that session for debrief (§12) |
+| `--view V` | `live` | start on `live`, `class` (class dashboard, §13), `replay`, `trainees`, `reports` or `accounts` |
 | `--select ID` | | select a trainee (on the TRAINEES tab and for the trainee dashboard) |
 | `--course NAME` | | open the course report for this course on the REPORTS tab (`--view reports`) |
 
@@ -74,7 +74,7 @@ The centre map shows the lesson area from above: lanes, surfaces, the hill, cone
 Open a saved session, replay the station's current run, or drop any `*_replay.json` file (for example from a station's `sessions/` folder) onto the window. The replay is **re-simulated** from the recorded inputs and instructor commands rather than played back from stored positions. This gives three benefits:
 
 * You can scrub the timeline as soon as the first seconds are re-simulated.
-* Scoring events appear as marks on the timeline and the map. Click one to jump to two seconds before it.
+* Faults appear as numbered marks on the timeline and the map, with the instructor's notes. Click one to jump to two seconds before it. See §12 for the debrief tools (next / previous fault, stop at each fault, typed and voice notes, PDF handout).
 * When re-simulation finishes, the station's recorded final state hash is compared with the replayed one. **VERIFIED** means the replay, score and event log are exactly what the station produced (spec §4.5, assessment integrity). **MISMATCH** means the recording was made with a different engine build or different data files, or has been altered. The result is stored with the session and printed on the trainee record.
 
 Speeds run from ×0.25 to ×8. Space plays and pauses.
@@ -105,6 +105,7 @@ records/
   sessions/<session id>.json    one per assessed session: report, events, metrics, notes, remarks, instructor, station
   replays/<session id>.json     the replay recording for that session
   tests/<attempt id>.json       one per driving test attempt: parts driven, examiner, frozen result (docs/DRIVING_TEST.md)
+  debrief/<session id>/<n>.wav  voice notes recorded during a debrief (§12); the notes themselves are in the session file
   exports/                      PDF, HTML and CSV exports
 ```
 
@@ -297,4 +298,48 @@ ids_records --user musa course-report --level basic --unit "NASST Ojo"     # oth
 `course-report` needs a chief instructor or administrator log-in (`--user`). With a shared records server, add `--db ids://HOST:9300` as usual.
 
 **Limits.** Course reports are refused to instructor accounts on the station and in `ids_records`, but an instructor station that is connected to the records already holds every session, so this is a matter of keeping the screens tidy, not of secrecy. The fault labels are made from the rule names in the lesson files (`lane_position` becomes *Lane position*).
+
+## 12. Session debrief
+
+![Debrief in the replay view](images/instructor_debrief.png)
+
+Open a saved session on the REPLAY tab (or start the station with `--replay SESSION_ID`) and go through it with the trainee:
+
+* **Numbered faults.** Every penalty and critical error is numbered in time order (#1, #2 ...) and shown with that number on the map, as an orange (red if critical) mark on the timeline and in the **DEBRIEF** list. Notes typed during the run and debrief notes are listed and drawn in purple (N1, N2 ...). Zero-point advisories are shown faintly and not numbered.
+* **Next fault / Prev fault** (keys **N** and **P**) jump to two seconds before the next or previous fault. Tick **Stop at faults** and press Play: the replay pauses at each fault, so you can talk it through and press Play again.
+* **FAULTS BY RULE** (left) groups the faults: critical errors first, then the rules that cost most points.
+* **Typed notes.** Type in the box and press **Add at m:ss** to pin the note to the playhead time.
+* **Voice notes.** Press **Record voice**, speak, then press **Stop + save**. The note is pinned to the time where recording started and any text in the box is saved with it. A level meter shows the microphone is picking you up. Recordings are 16 kHz mono WAV, two minutes at most. Select a `[voice]` note in the list and press **Play voice** to hear it through the speakers. The station uses the default Windows microphone; if there is none, it says so and nothing is recorded.
+* **Delete note** removes a debrief note. Only its author or a chief instructor can remove it. Notes typed during the run belong to the assessed session and cannot be removed here.
+* **Export debrief PDF** writes a handout to the exports folder: the driven route with the numbered faults and notes, a speed trace with the faults marked, the debrief points, faults by rule, the instructor's remarks and signature lines for the trainee and instructor.
+
+![Debrief PDF](images/debrief_pdf.png)
+
+Debrief notes never change the score, the replay or its integrity check, so they can be added after a chief instructor has signed the session off. Each one is recorded in the audit log, travels to the other instructor stations through the shared records server, and appears in the debrief PDF.
+
+A run that has not been saved (**Replay the station's current run**) shows the numbered faults and can be exported, but notes need a saved session.
+
+From the command line:
+
+```bash
+ids_records debrief 20261211_091402_NA-23-4471_route_kaduna_ali_akilu                   # numbered faults and notes
+ids_records debrief 20261211_091402_NA-23-4471_route_kaduna_ali_akilu --pdf debrief.pdf # handout (re-simulates for the route)
+ids_records --user okafor debrief-note SESSION_ID 33.5 "Mirror, signal, mirror, move" [--wav note.wav]
+ids_records --user okafor debrief-remove SESSION_ID n2
+```
+
+## 13. Class dashboard
+
+![Class dashboard](images/instructor_class.png)
+
+The **CLASS** tab shows every driver station on one screen, so one instructor can watch a whole class. Each tile shows the trainee, lesson and vehicle, the live score against the pass mark, speed, gear and lesson time, the latest scoring event or instructor action, and a small map that follows the vehicle (wheel to zoom, drag to pan). The state in the tile header is **DRIVING**, **PAUSED**, **E-STOP**, **FINISHED - PASS / FAIL**, **NO LESSON**, **WAITING** (no telemetry yet) or **STATION LOST**.
+
+A tile gets a flashing red border when the station needs attention: a critical error in the last 12 seconds, an emergency stop, an input fault (wheel or pedals disconnected) or a station that stopped answering. The summary line counts the stations online, driving, paused and finished, and gives the class average score.
+
+* **Pause** / **Resume** and **E-STOP** on each tile act on that station.
+* **Pause all**, **Resume all** and **E-STOP ALL** (with a confirmation; F12 on this tab asks for it too) act on every station that is answering.
+* **Open** switches to that station's LIVE view for lessons, faults, weather and assessment.
+* **Auto-save runs** is the same setting as on the LIVE view. Finished runs are now saved from every station whichever tab is showing, not only from the station on screen.
+
+The grid picks the layout that gives the largest tiles, so 2 stations sit side by side, 4 make a 2 × 2 grid and 9 a 3 × 3. Start the station with `--view class` to open on this tab.
 

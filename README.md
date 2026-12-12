@@ -6,7 +6,7 @@ This is an original soft-body driving simulation engine for the NDA/NASST Indige
 
 * Design and spec coverage: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 * Interfaces (instructor commands, telemetry, schemas, calibration): [docs/INTERFACES.md](docs/INTERFACES.md)
-* Instructor station and trainee records: [docs/INSTRUCTOR.md](docs/INSTRUCTOR.md)
+* Instructor station and trainee records, session debrief with voice notes, class dashboard: [docs/INSTRUCTOR.md](docs/INSTRUCTOR.md)
 * Scenario Editor: instructors place obstacles, mud and water, hazards, faults, traffic, weather and triggers on any map and save the scenario as a lesson, without code: [docs/SCENARIOS.md](docs/SCENARIOS.md)
 * Windows installer, rig PC setup and building the installer: [docs/WINDOWS_INSTALL.md](docs/WINDOWS_INSTALL.md)
 * Ubuntu packages (.deb) and rig PC setup on Linux: [docs/UBUNTU_INSTALL.md](docs/UBUNTU_INSTALL.md)

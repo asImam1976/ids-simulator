@@ -5,10 +5,13 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 #include "ids/analytics.h"
+#include "ids/debrief.h"
 #include "ids/records.h"
 #include "ids/replay_player.h"
 #ifdef _WIN32
@@ -74,6 +77,12 @@ static void usage() {
         "  export-events FILE [--trainee ID]       every scoring event and instructor note\n"
         "  export-html ID FILE                     printable trainee record\n"
         "  export-pdf ID FILE                      trainee record as PDF\n"
+        "\n"
+        "Session debrief (docs/INSTRUCTOR.md §12):\n"
+        "  debrief SESSION_ID [--pdf FILE]         numbered faults and notes (re-simulates the replay for\n"
+        "                          positions); --pdf writes the handout with the route map\n"
+        "  debrief-note SESSION_ID SECONDS [TEXT] [--wav FILE]   pin a text and/or voice note (16-bit PCM WAV)\n"
+        "  debrief-remove SESSION_ID NOTE_ID       remove a debrief note (its author or a chief instructor)\n"
         "\n"
         "Accounts (roles: instructor, chief_instructor, admin):\n"
         "  add-user NAME --role R [--rank R] [--name N]   the first account must be an admin (no --user needed)\n"
@@ -410,6 +419,41 @@ int main(int argc, char** argv) {
                 bad += !ok;
             }
             return bad ? 1 : 0;
+        } else if (cmd == "debrief" && args.size() >= 2) {
+            const SessionRecord* s = db.findSession(args[1]);
+            if (!s) return fail("no such session " + args[1]);
+            std::vector<ReplaySample> path;
+            Json rec = db.loadRecording(*s);
+            ReplayPlayer p;
+            if (rec.isObject() && p.load(rec, dataDir, &err)) { while (p.step(2000)) {} path = p.samples(); }
+            else std::fprintf(stderr, "note: %s; no positions\n", rec.isObject() ? ("cannot replay: " + err).c_str() : "no replay stored");
+            Debrief d = buildDebrief(*s, path.empty() ? nullptr : &path);
+            std::printf("%s  %s  score %.1f %s\n%d faults (%d critical, %.0f points), %d notes\n", s->id.c_str(), s->traineeId.c_str(), s->score,
+                        s->passed ? "PASS" : "FAIL", d.faultCount, d.criticalCount, d.penaltyTotal, d.noteCount);
+            for (auto& it : d.items) {
+                std::string no = it.number ? std::to_string(it.number) : it.noteId;
+                std::printf("  %-4s %7.1f s  %-13s %s%s%s\n", no.c_str(), it.t, it.kindLabel(), it.text.c_str(),
+                            it.hasAudio ? "  [voice]" : "", it.havePos ? "" : "  (no position)");
+            }
+            std::string pdf = opt("--pdf");
+            if (!pdf.empty()) {
+                if (!exportDebriefPdf(*s, d, path, db.findTrainee(s->traineeId), pdf)) return fail("cannot write " + pdf);
+                std::printf("wrote %s\n", pdf.c_str());
+            }
+        } else if (cmd == "debrief-note" && args.size() >= 3) {
+            std::string wavFile = opt("--wav"), text, wav;
+            if (args.size() >= 4 && args[3] != "--wav") text = args[3];
+            if (!wavFile.empty()) {
+                std::ifstream f(wavFile, std::ios::binary);
+                if (!f) return fail("cannot read " + wavFile);
+                std::ostringstream o; o << f.rdbuf(); wav = o.str();
+            }
+            std::string id = db.addDebriefNote(args[1], std::atof(args[2].c_str()), text, wav, &err);
+            if (id.empty()) return fail(err);
+            std::printf("added debrief note %s\n", id.c_str());
+        } else if (cmd == "debrief-remove" && args.size() >= 3) {
+            if (!db.removeDebriefNote(args[1], args[2], &err)) return fail(err);
+            std::printf("removed %s\n", args[2].c_str());
         } else if (cmd == "export-csv" && args.size() >= 2) {
             if (!db.exportCsv(args[1], opt("--trainee"))) { std::fprintf(stderr, "error: cannot write %s\n", args[1].c_str()); return 1; }
             std::printf("wrote %s\n", args[1].c_str());
