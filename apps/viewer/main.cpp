@@ -29,7 +29,10 @@
 #include "ids/autodriver.h"
 #include "ids/beamng.h"
 #include "ids/calib_wizard.h"
+#include <chrono>
 #include <fstream>
+#include <map>
+#include <thread>
 #include "ids/session.h"
 #include "ids/station_net.h"
 #include "raylib.h"
@@ -459,18 +462,40 @@ int main(int argc, char** argv) {
     if (listDevices) {
         devices.poll();
         std::printf("%s", devices.describe().c_str());
-        std::printf("\nLive raw values (Ctrl+C to stop):\n");
-        for (int k = 0; k < 100000; ++k) {
+        // Live values: a line is printed whenever an axis moves or a button changes, so each control
+        // shows up as you move it. (raylib's WaitTime busy-waits on GetTime(), which stays at 0 with no
+        // window open, so this loop sleeps with the standard library instead.)
+        std::printf("\nRest values (nothing touched):\n");
+        std::map<std::string, std::vector<double>> lastAxes;
+        std::map<std::string, std::vector<bool>> lastButtons;
+        for (auto& d : devices.states()) {
+            std::printf("  %s:", d.name.c_str());
+            for (std::size_t a = 0; a < d.axes.size(); ++a) std::printf(" a%zu=%.0f", a, d.axes[a]);
+            std::printf("\n");
+            lastAxes[d.guid] = d.axes; lastButtons[d.guid] = d.buttons;
+        }
+        std::printf("\nNow move one control at a time; each change is listed below (Ctrl+C to stop).\n"
+                    "Note: some pedals read 0 until they are first pressed.\n\n");
+        std::fflush(stdout);
+        for (;;) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
             devices.poll();
             for (auto& d : devices.states()) {
-                std::printf("%s:", d.name.substr(0, 20).c_str());
-                for (std::size_t a = 0; a < d.axes.size(); ++a) std::printf(" a%zu=%6.0f", a, d.axes[a]);
-                std::printf("  buttons:");
-                for (std::size_t b = 0; b < d.buttons.size(); ++b) if (d.buttons[b]) std::printf(" %zu", b);
-                std::printf("   ");
+                auto& la = lastAxes[d.guid];
+                auto& lb = lastButtons[d.guid];
+                la.resize(d.axes.size(), 0.0); lb.resize(d.buttons.size(), false);
+                for (std::size_t a = 0; a < d.axes.size(); ++a)
+                    if (std::fabs(d.axes[a] - la[a]) > 3000) {
+                        std::printf("%-32s axis %zu = %6.0f\n", d.name.substr(0, 32).c_str(), a, d.axes[a]);
+                        la[a] = d.axes[a];
+                    }
+                for (std::size_t b = 0; b < d.buttons.size(); ++b)
+                    if (d.buttons[b] != lb[b]) {
+                        std::printf("%-32s button %zu %s\n", d.name.substr(0, 32).c_str(), b, d.buttons[b] ? "pressed" : "released");
+                        lb[b] = d.buttons[b];
+                    }
             }
-            std::printf("\r"); std::fflush(stdout);
-            WaitTime(0.05);
+            std::fflush(stdout);
         }
         return 0;
     }
