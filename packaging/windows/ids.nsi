@@ -1,7 +1,7 @@
 ; Indigenous Driving Simulator (IDS) - Windows installer
 ;
 ; Build (after `cmake --install <build> --prefix <stage>`):
-;   makensis /DVERSION=0.1.1 /DSTAGE=<stage> /DOUTFILE=<out.exe> packaging/windows/ids.nsi
+;   makensis /DVERSION=0.1.2 /DSTAGE=<stage> /DOUTFILE=<out.exe> packaging/windows/ids.nsi
 ; or simply run packaging/windows/build_installer.ps1 (Windows) / build_installer.sh (Linux cross).
 ;
 ; Install types: Driver station, Instructor station, Full (both on one PC, for demos/testing).

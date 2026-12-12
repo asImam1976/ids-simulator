@@ -173,19 +173,20 @@ static void testReleaseParsing() {
 }
 
 static void testOfflineFolder() {
+    // offline files use version 90.x so they stay newer than this build after every version bump
     std::printf("offline update folder\n");
     fs::path dir = tempDir("updates");
     auto put = [&](const std::string& n, const std::string& body) { std::ofstream(dir / n, std::ios::binary) << body; };
     put("IDS-Simulator-0.1.1-win64-setup.exe", "old installer");
-    put("IDS-Simulator-0.1.3-win64-setup.exe", "new installer");
-    put("IDS-Simulator-0.1.3-win64-setup.exe.sha256", toHex(sha256("new installer")) + "  IDS-Simulator-0.1.3-win64-setup.exe\n");
-    put("ids-simulator-0.1.2-ubuntu24.04-amd64.tar.gz", "bundle");
-    put("SHA256SUMS-ubuntu24.04.txt", toHex(sha256("bundle")) + "  ids-simulator-0.1.2-ubuntu24.04-amd64.tar.gz\n");
-    put("IDS-Simulator-0.1.2-macos-universal.dmg", "disk image");
+    put("IDS-Simulator-90.0.3-win64-setup.exe", "new installer");
+    put("IDS-Simulator-90.0.3-win64-setup.exe.sha256", toHex(sha256("new installer")) + "  IDS-Simulator-90.0.3-win64-setup.exe\n");
+    put("ids-simulator-90.0.2-ubuntu24.04-amd64.tar.gz", "bundle");
+    put("SHA256SUMS-ubuntu24.04.txt", toHex(sha256("bundle")) + "  ids-simulator-90.0.2-ubuntu24.04-amd64.tar.gz\n");
+    put("IDS-Simulator-90.0.2-macos-universal.dmg", "disk image");
     put("notes.txt", "x");
     ReleaseInfo w, u;
     CHECK(scanOfflineFolder(dir.string(), "windows", w), "windows installer found");
-    CHECK(w.version.str() == "0.1.3" && w.assets.size() == 1, "newest: %s", w.version.str().c_str());
+    CHECK(w.version.str() == "90.0.3" && w.assets.size() == 1, "newest: %s", w.version.str().c_str());
     CHECK(!w.assets.empty() && w.assets[0].sha256 == toHex(sha256("new installer")), "sidecar .sha256 read");
     CHECK(!w.assets.empty() && sha256File(w.assets[0].url) == w.assets[0].sha256, "file matches its checksum");
     CHECK(scanOfflineFolder(dir.string(), "ubuntu24.04", u) && !u.assets.empty() && u.assets[0].sha256 == toHex(sha256("bundle")), "SHA256SUMS file read");
@@ -199,9 +200,9 @@ static void testOfflineFolder() {
     cfg.timeoutSeconds = 2;
     ReleaseInfo got;
     UpdateStatus st = checkForUpdate(cfg, &got);
-    // whether or not this machine is online, the newest offline installer (0.1.3) is newer than this build
-    if (thisPlatform() == "windows") CHECK(st.state == "available" && st.latest == "0.1.3", "%s %s", st.state.c_str(), st.message.c_str());
-    else CHECK(st.state == "available" && st.latest == "0.1.2", "%s %s", st.state.c_str(), st.message.c_str());
+    // whether or not this machine is online, the newest offline installer (90.0.3) is newer than this build
+    if (thisPlatform() == "windows") CHECK(st.state == "available" && st.latest == "90.0.3", "%s %s", st.state.c_str(), st.message.c_str());
+    else CHECK(st.state == "available" && st.latest == "90.0.2", "%s %s", st.state.c_str(), st.message.c_str());
     UpdateConfig off;
     off.repo = "invalid/does-not-exist"; off.timeoutSeconds = 2;
     UpdateStatus so = checkForUpdate(off);
