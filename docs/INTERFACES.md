@@ -19,7 +19,7 @@ Start a station with `--instructor-port N` (the viewer uses 9100 by default). Se
 | `fault assist_loss` / `fault abs_failure` | removes power steering assist / disables ABS | yes |
 | `fault oil_warning` / `fault overheat` | dashboard warning lamps | yes |
 | `clear_faults` | repairs all faults and every planted pre-drive defect (fuel stays as it is) | yes |
-| `predrive start [required]` / `stop` / `drill POWDER\|FLOWER` | first parade check (see [PREDRIVE.md](PREDRIVE.md)) | yes |
+| `predrive start [required]` / `stop` | six-stage First Parade check (see [PREDRIVE.md](PREDRIVE.md)) | yes |
 | `predrive defect <item> [state]` / `predrive repair <item>\|all` | plants or repairs a defect, e.g. `predrive defect engine_oil low`, `predrive defect tyre_1 cut` | yes |
 | `check inspect\|ok\|defect\|topup <item>` / `check done` | the trainee's actions on the check (the driver station sends them); a refusal carries `refused` | yes |
 | `predrive status` / `check status` | the check's items, states and marks, fuel | no |

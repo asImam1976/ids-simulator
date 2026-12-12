@@ -2,7 +2,7 @@
   "id": "predrive_check_and_drive_hilux",
   "title": "Pre-drive 3: Check, top up and drive (Hilux)",
   "level": "basic",
-  "description": "Do the first parade check, top up and inflate what needs it, declare the check complete, then drive along the main road to the far end and stop at the finish box with the handbrake on. Fuel use is speeded up for this drill: a vehicle that leaves with almost no fuel will run dry. If the engine stops, stop safely at the side with the hazard lights on.",
+  "description": "Do the First Parade, top up and inflate what needs it, declare the check complete, then drive along the main road to the far end and stop at the finish box with the handbrake on. Fuel use is speeded up for this drill: a vehicle that leaves with almost no fuel will run dry. If the engine stops, stop safely at the side with the hazard lights on.",
   "map": "maps/training_ground.json",
   "vehicle": "vehicles/toyota_hilux.json",
   "start": {
@@ -19,7 +19,6 @@
   },
   "predrive": {
     "required": true,
-    "drill": "POWDER",
     "defects": [
       {
         "item": "fuel_level",

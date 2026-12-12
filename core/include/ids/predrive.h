@@ -1,4 +1,4 @@
-// IDS Engine - pre-drive vehicle check ("first parade", POWDER / FLOWER drills; docs/PREDRIVE.md).
+// IDS Engine - pre-drive vehicle check ("first parade", six-stage First Parade; docs/PREDRIVE.md).
 //
 // Before driving, the trainee walks round the vehicle and checks fuel, oil, water, damage,
 // electrics and rubber. The instructor (or the lesson, or a Scenario Editor item) plants defects:
@@ -30,7 +30,8 @@ struct CheckState { std::string id, severity, label; };
 struct CheckItemDef {
     std::string id, group, label;  // group: fuel, oil, water, damage, electrics, rubber
     std::string where;             // engine, cab, front, rear, under, wheel, body, track_left, track_right
-    std::string needs;             // "" | engine_off | ignition_on
+    std::string needs;             // "" | engine_off | ignition_on | engine_running | seatbelt | rolling (walking pace)
+    bool airBrakesOnly = false;
     double timeS = 5;              // inspection time
     double underX = 0;             // body x of a leak puddle ("under" items)
     int wheel = -1;                // tyre items
@@ -44,6 +45,8 @@ struct PreDriveScoring {           // PROVISIONAL training values (docs/PREDRIVE
     double missed = 10, missedUnfit = 15; bool missedUnfitCritical = true;
     double falseReport = 3, notTopped = 5;
     double droveUnfit = 25; bool droveUnfitCritical = true;
+    double startedEarly = 5;               // engine started before the cold-engine checks
+    double moveOffKph = 12, moveOffM = 25;   // beyond the walking-pace test: the vehicle has moved off
     static PreDriveScoring fromJson(const Json& j, const PreDriveScoring& base);
 };
 
@@ -59,7 +62,7 @@ public:
     const std::string& drill() const { return drill_; }
 
     // Commands (session.cpp passes the text after the command word).
-    //   predrive start [required] | stop | defect ITEM STATE | repair ITEM|all | status | drill POWDER|FLOWER
+    //   predrive start [required] | stop | defect ITEM STATE | repair ITEM|all | status
     //   check inspect ITEM | ok ITEM | defect ITEM | topup ITEM | done
     // `log` gets a line for the session log ("" = nothing to log, a status query).
     bool command(const std::string& word, const std::string& args, World& world, Assessor& as, Json& reply, std::string& log);
@@ -79,11 +82,13 @@ public:
         int mark = 0;                 // 0 none, 1 serviceable, 2 defect
         bool rectified = false;       // topped up / inflated by the trainee
         double planted = 0;           // time the defect was planted
+        double rollS = 0;             // walking-pace tests: seconds rolled during the inspection
+        bool rolled = false;
     };
     const std::vector<CheckItemDef>& items() const { return items_; }
     const std::vector<ItemState>& itemStates() const { return st_; }
     int findItem(const std::string& id) const;
-    // Group letter of an item under the current drill (P O W D E R or F L O W E R).
+    // Stage number of an item (1 before starting ... 6 test before departure).
     std::string letter(const CheckItemDef& d) const;
     bool evaluated() const { return evaluated_; }
     double inspectProgress(int i, double now) const;   // 0..1 of the inspection time
@@ -93,14 +98,15 @@ private:
     void applyEffects(World& world, double dt, std::vector<std::string>& log);
     void evaluate(World& world, Assessor& as, const std::string& why, std::vector<std::string>& log);
     std::string refuse(const CheckItemDef& d, const World& world) const;
+    std::string effState(std::size_t i, const World& world) const;
 
     std::vector<CheckItemDef> items_;
     Json drills_;                      // drill letters from the item file
     std::vector<ItemState> st_;
     PreDriveScoring scoring_;
-    std::string drill_ = "POWDER";
+    std::string drill_ = "FIRST_PARADE";
     bool active_ = false, required_ = false, evaluated_ = false, finishOnDone_ = false, done_ = false;
-    bool movedOff_ = false, droveUnfitScored_ = false;
+    bool movedOff_ = false, droveUnfitScored_ = false, prevRunning_ = true, startedEarlyScored_ = false;
     double startTime_ = -1, doneTime_ = -1, lastT_ = 0;
     // running state of defect effects (seconds of engine running / distance driven with the defect)
     double oilRunS_ = 0, coolRunS_ = 0, brakeRunS_ = 0;
