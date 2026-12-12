@@ -16,6 +16,7 @@ CheckItemDef itemFromJson(const Json& j) {
     d.id = j.get("id", ""); d.group = j.get("group", ""); d.label = j.get("label", d.id.c_str());
     d.where = j.get("where", "body"); d.needs = j.get("needs", "");
     d.timeS = j.get("time_s", 5.0); d.underX = j.get("under_x", 0.0);
+    d.airBrakesOnly = j.getBool("air_brakes_only", false);
     for (auto& s : j["states"].items()) d.states.push_back({s.get("id", "ok"), s.get("severity", "ok"), s.get("label", s.get("id", "ok").c_str())});
     if (d.states.empty() || d.states[0].id != "ok") d.states.insert(d.states.begin(), CheckState{"ok", "ok", "ok"});
     return d;
@@ -47,6 +48,8 @@ PreDriveScoring PreDriveScoring::fromJson(const Json& j, const PreDriveScoring& 
     s.missedUnfitCritical = j.getBool("missed_unfit_critical", b.missedUnfitCritical);
     s.falseReport = j.get("false_report", b.falseReport); s.notTopped = j.get("not_topped_up", b.notTopped);
     s.droveUnfit = j.get("drove_unfit", b.droveUnfit); s.droveUnfitCritical = j.getBool("drove_unfit_critical", b.droveUnfitCritical);
+    s.startedEarly = j.get("started_early", b.startedEarly);
+    s.moveOffKph = j.get("move_off_speed_kph", b.moveOffKph); s.moveOffM = j.get("move_off_distance_m", b.moveOffM);
     return s;
 }
 
@@ -91,14 +94,15 @@ bool PreDriveCheck::setup(const Json& block, World& world, const std::string& da
     }
     // a lesson may leave items out ("skip": ["washer", ...]) or check only some ("only": [...])
     auto listed = [](const Json& a, const std::string& id) { for (auto& x : a.items()) if (x.str() == id || x.str() == base(id)) return true; return false; };
-    drill_ = block.get("drill", "POWDER");
-    if (!drills_.has(drill_)) drill_ = "POWDER";
+    drill_ = block.get("drill", "");
+    if (!drills_.has(drill_)) drill_ = drills_.members().empty() ? std::string("FIRST_PARADE") : drills_.members().begin()->first;
     // order by drill letter, then file order
     std::vector<std::string> order;
     for (auto& l : drills_[drill_].items()) for (auto& g : l["groups"].items()) order.push_back(g.str());
     auto rank = [&](const CheckItemDef& d) { for (std::size_t k = 0; k < order.size(); ++k) if (order[k] == d.group) return static_cast<int>(k); return 99; };
     std::stable_sort(all.begin(), all.end(), [&](const CheckItemDef& a, const CheckItemDef& b) { return rank(a) < rank(b); });
     for (auto& d : all) {
+        if (d.airBrakesOnly && !v.profile().brakes.airBrakes) continue;
         if (block["skip"].isArray() && listed(block["skip"], d.id)) continue;
         if (block["only"].isArray() && !listed(block["only"], d.id)) continue;
         items_.push_back(d);
@@ -110,6 +114,7 @@ bool PreDriveCheck::setup(const Json& block, World& world, const std::string& da
     finishOnDone_ = block.getBool("finish_on_done", false);
     active_ = required_;
     startPos_ = v.position();
+    prevRunning_ = v.powertrain().state().running;
     // defects the lesson plants: "defects": [{"item": "engine_oil", "state": "low"}, ...]
     for (auto& d : block["defects"].items()) {
         int i = findItem(d.get("item", ""));
@@ -142,15 +147,38 @@ void PreDriveCheck::plant(World& world, int i, const std::string& state) {
     if (d.id == "engine_oil") { oilRunS_ = 0; seized_ = false; }
     if (d.id == "coolant" || d.id == "fan_belt") { coolRunS_ = 0; cooked_ = false; }
     if (d.id == "brake_fluid") brakeRunS_ = 0;
+    if (d.id == "steering_test" && state == "ok") v.faults().steeringAssistLoss = false;
+}
+
+// What the driver would find: the fuel gauge reads the real tank, and the look under the vehicle
+// finds any fresh leak (fuel, oil, coolant or brake fluid).
+std::string PreDriveCheck::effState(std::size_t i, const World& world) const {
+    const CheckItemDef& d = items_[i];
+    const Vehicle& v = *world.vehicles[0];
+    if (d.id == "fuel_level") return v.fuelLitres() < 0.25 * v.fuelTankLitres() ? "low" : "ok";
+    if (d.id == "fuel_leak") for (auto& s : st_) if (s.state == "leak") return "leak";
+    return st_[i].state;
 }
 
 std::string PreDriveCheck::refuse(const CheckItemDef& d, const World& world) const {
     const Vehicle& v = *world.vehicles[0];
     const DriverInputs& in = v.lastInputs();
+    const bool running = v.powertrain().state().running;
+    if (d.needs == "rolling") {   // brake and steering test at walking pace in a safe area
+        if (!running) return "engine_running";
+        if (v.telemetry().speed > 3.5) return "too_fast";
+        return "";
+    }
     if (v.telemetry().speed > 0.3) return "moving";
     if (d.where != "cab" && in.handbrake < 0.5) return "handbrake";
-    if (d.needs == "engine_off" && v.powertrain().state().running) return "engine_off";
+    if (d.needs == "engine_off" && running) return "engine_off";
     if (d.needs == "ignition_on" && !in.ignition) return "ignition_on";
+    if (d.needs == "engine_running" && !running) {
+        // a flat battery is found by trying to start: the lamps dim and the starter only clicks
+        const bool flat = d.id == "battery" && v.faults().batteryFlat;
+        if (!(flat && in.ignition)) return "engine_running";
+    }
+    if (d.needs == "seatbelt" && !in.seatbelt) return "seatbelt";
     return "";
 }
 
@@ -164,6 +192,9 @@ static const char* refuseText(const std::string& k) {
     if (k == "not_needed") return "nothing to top up";
     if (k == "fitter") return "a driver cannot fix this: report it and do not drive the vehicle";
     if (k == "not_marked") return "mark the item as a defect first";
+    if (k == "engine_running") return "start the engine to check this";
+    if (k == "seatbelt") return "adjust the seat and mirrors and fasten the seat belt first";
+    if (k == "too_fast") return "test the brakes and steering at walking pace";
     return k.c_str();
 }
 
@@ -172,6 +203,7 @@ double PreDriveCheck::inspectProgress(int i, double now) const {
     const ItemState& s = st_[static_cast<std::size_t>(i)];
     if (s.inspected) return 1;
     if (s.inspectStart < 0) return 0;
+    if (items_[static_cast<std::size_t>(i)].needs == "rolling") return std::clamp(s.rollS / std::max(0.1, items_[static_cast<std::size_t>(i)].timeS), 0.0, 0.99);
     return std::clamp((now - s.inspectStart) / std::max(0.1, items_[static_cast<std::size_t>(i)].timeS), 0.0, 1.0);
 }
 
@@ -190,7 +222,7 @@ bool PreDriveCheck::command(const std::string& word, const std::string& args, Wo
         }
         if (a == "stop") { active_ = false; required_ = false; log = "first parade check stopped by the instructor"; return true; }
         if (a == "drill") {
-            if (!drills_.has(b)) { r["error"] = "drill POWDER|FLOWER"; return false; }
+            if (!drills_.has(b)) { r["error"] = "no drill '" + b + "' in the item file"; return false; }
             drill_ = b; log = "drill " + b; return true;
         }
         if (a == "defect") {
@@ -217,7 +249,7 @@ bool PreDriveCheck::command(const std::string& word, const std::string& args, Wo
             log = items_[static_cast<std::size_t>(i)].label + " repaired by the fitter";
             return true;
         }
-        r["error"] = "predrive start [required]|stop|status|drill POWDER|FLOWER|defect ITEM [STATE]|repair ITEM|all";
+        r["error"] = "predrive start [required]|stop|status|defect ITEM [STATE]|repair ITEM|all";
         return false;
     }
     // trainee actions: check inspect|ok|defect|topup ITEM, check done
@@ -240,7 +272,7 @@ bool PreDriveCheck::command(const std::string& word, const std::string& args, Wo
         std::string why = refuse(d, world);
         if (!why.empty()) return no(why);
         for (auto& o : st_) if (!o.inspected) o.inspectStart = -1;   // one item at a time
-        s.inspectStart = t;
+        s.inspectStart = t; s.rollS = 0; s.rolled = false;
         log = "check: inspecting " + d.label;
         return true;
     }
@@ -254,10 +286,8 @@ bool PreDriveCheck::command(const std::string& word, const std::string& args, Wo
     if (a == "topup") {
         if (!s.inspected) return no("not_inspected");
         if (s.mark != 2) return no("not_marked");
-        const CheckState* cs = d.state(s.state);
-        std::string state = s.state;
-        if (d.id == "fuel_level") state = v.fuelLitres() < 0.25 * v.fuelTankLitres() ? "low" : "ok";
-        cs = d.state(state);
+        std::string state = effState(static_cast<std::size_t>(i), world);
+        const CheckState* cs = d.state(state);
         if (!cs || cs->severity == "ok") return no("not_needed");
         if (cs->severity != "topup") return no("fitter");
         if (d.id == "fuel_level") v.setFuel(v.fuelTankLitres());
@@ -281,8 +311,8 @@ void PreDriveCheck::applyEffects(World& world, double dt, std::vector<std::strin
     const bool running = v.powertrain().state().running;
     const double speed = v.telemetry().speed;
     // the flags only pre-drive defects set are worked out afresh every tick
-    F.batteryFlat = F.lightsFailed = F.indicatorsFailed = F.hornFailed = F.wipersFailed = false;
-    F.brakeFluidFactor = 1.0;
+    F.batteryFlat = F.lightsFailed = F.indicatorsFailed = F.hornFailed = F.wipersFailed = F.chargingFault = false;
+    F.brakeFluidFactor = 1.0; F.handbrakeFactor = 1.0;
     auto has = [&](const char* id, const char* state) { int i = findItem(id); return i >= 0 && st_[static_cast<std::size_t>(i)].state == state; };
     // engine oil: warning lamp, then the engine seizes
     bool oilLow = has("engine_oil", "low"), oilLeak = has("engine_oil", "leak");
@@ -317,6 +347,10 @@ void PreDriveCheck::applyEffects(World& world, double dt, std::vector<std::strin
     }
     if (has("fuel_leak", "leak")) v.drainFuel(kLeakFuelLps * dt);
     if (has("battery", "flat")) F.batteryFlat = true;
+    if (has("battery", "charging")) F.chargingFault = true;
+    if (has("brake_test", "pulls")) F.brakeFluidFactor = std::min(F.brakeFluidFactor, 0.6);
+    if (has("steering_test", "heavy")) F.steeringAssistLoss = true;
+    if (has("parking_brake", "weak")) F.handbrakeFactor = 0.25;
     if (has("lights", "failed")) F.lightsFailed = true;
     if (has("indicators", "failed")) F.indicatorsFailed = true;
     if (has("horn", "failed")) F.hornFailed = true;
@@ -344,12 +378,31 @@ void PreDriveCheck::step(World& world, Assessor& as, std::vector<std::string>& l
     for (std::size_t i = 0; i < items_.size(); ++i) {
         ItemState& s = st_[i];
         if (s.inspected || s.inspectStart < 0) continue;
-        if (v.telemetry().speed > 0.3) { s.inspectStart = -1; continue; }
+        const double sp = v.telemetry().speed;
+        if (items_[i].needs == "rolling") {
+            // walking pace for the test time, then a stop: brakes stop promptly and evenly, steering answers
+            if (sp > 3.5) { s.inspectStart = -1; continue; }
+            if (sp > 0.4) s.rollS += dt;
+            if (s.rollS >= items_[i].timeS && sp < 0.2) s.inspected = true;
+            continue;
+        }
+        if (sp > 0.3) { s.inspectStart = -1; continue; }
         if (t - s.inspectStart >= items_[i].timeS) s.inspected = true;
     }
     applyEffects(world, dt, log);
+    // the engine started before the checks made with the engine off and cold (stage 3)
+    const bool running = v.powertrain().state().running;
+    if (running && !prevRunning_ && !startedEarlyScored_ && !evaluated_ && (active_ || required_)) {
+        std::string list;
+        for (std::size_t i = 0; i < items_.size(); ++i) if (items_[i].needs == "engine_off" && !st_[i].inspected) list += (list.empty() ? "" : ", ") + items_[i].label;
+        if (!list.empty()) {
+            startedEarlyScored_ = true;
+            as.addEvent(t, "predrive", "engine started before the cold-engine checks (" + list + ")", scoring_.startedEarly, false);
+        }
+    }
+    prevRunning_ = running;
     // move-off: the check is scored if it was running, required, or defects were planted
-    if (!movedOff_ && (v.telemetry().speed > 1.0 || (v.position() - startPos_).length() > 2.0)) {
+    if (!movedOff_ && (v.telemetry().speed > scoring_.moveOffKph / 3.6 || (v.position() - startPos_).length() > scoring_.moveOffM)) {
         movedOff_ = true;
         bool planted = false;
         for (auto& s : st_) planted = planted || s.state != "ok";
@@ -372,14 +425,18 @@ void PreDriveCheck::evaluate(World& world, Assessor& as, const std::string& why,
     if (evaluated_) return;
     evaluated_ = true;
     const double t = world.time();
-    const Vehicle& v = *world.vehicles[0];
     int inspected = 0, notInspected = 0, found = 0, missed = 0, falseReports = 0, notTopped = 0, defects = 0;
     std::string missedList;
     for (std::size_t i = 0; i < items_.size(); ++i) {
         const CheckItemDef& d = items_[i];
         const ItemState& s = st_[i];
-        std::string state = s.state;
-        if (d.id == "fuel_level") state = v.fuelLitres() < 0.25 * v.fuelTankLitres() ? "low" : "ok";
+        std::string state = effState(i, world);
+        // a fresh leak under the vehicle that comes from another item (oil, coolant, brake fluid) is scored on that item;
+        // spotting it here is right, never a false report, and missing it is not penalised twice
+        if (d.id == "fuel_leak" && s.state == "ok" && state != "ok") {
+            if (s.inspected) ++inspected; else ++notInspected;
+            continue;
+        }
         const CheckState* cs = d.state(state);
         std::string sev = cs ? cs->severity : "ok";
         bool defect = sev != "ok" || s.rectified;   // a topped-up item was a defect the trainee found
@@ -432,8 +489,7 @@ Json PreDriveCheck::status(const World& world) const {
         const CheckItemDef& d = items_[i];
         const ItemState& s = st_[i];
         Json o = Json::object();
-        std::string state = s.state;
-        if (d.id == "fuel_level") state = v.fuelLitres() < 0.25 * v.fuelTankLitres() ? "low" : "ok";
+        std::string state = effState(i, world);
         const CheckState* cs = d.state(state);
         o["id"] = d.id; o["label"] = d.label; o["letter"] = letter(d); o["group"] = d.group; o["where"] = d.where;
         o["state"] = state; o["severity"] = cs ? cs->severity : "ok"; o["state_label"] = cs ? cs->label : state;
@@ -460,7 +516,8 @@ std::pair<std::string, std::vector<std::string>> PreDriveCheck::reading(const st
     if (i < 0 || world.vehicles.empty()) return {"", {}};
     const CheckItemDef& d = items_[static_cast<std::size_t>(i)];
     const Vehicle& v = *world.vehicles[0];
-    std::string state = st_[static_cast<std::size_t>(i)].state;
+    std::string state = effState(static_cast<std::size_t>(i), world);
+    if (d.id == "fuel_leak" && state == "leak" && st_[static_cast<std::size_t>(i)].state != "leak") return {"check.read.fuel_leak.fluid", {}};
     char a[32], b2[32], c[32];
     if (d.id == "fuel_level") {
         double f = v.fuelLitres() / std::max(1.0, v.fuelTankLitres());

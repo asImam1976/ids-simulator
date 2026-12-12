@@ -178,7 +178,7 @@ void Vehicle::physicsStepTracked(double dt, const Terrain& t) {
     pt_.setAuxLoad(std::max(0.0, steerPower) / std::max(30.0, ps.engineOmega));
 
     bool parkLock = prof_.gearbox.type == TransmissionType::Automatic && ps.autoMode == 'P';
-    double hbIn = std::max(in_.handbrake, ps.springBrakesApplied ? 1.0 : 0.0);
+    double hbIn = std::max(in_.handbrake * clamp(faults_.handbrakeFactor, 0.0, 1.0), ps.springBrakesApplied ? 1.0 : 0.0);
     for (int si = 0; si < 2; ++si) {
         double tb = ps.brakePressure * T.brakeTorqueSide * water_.brakeFactor() + hbIn * prof_.brakes.handbrakeTorque + (parkLock ? T.brakeTorqueSide : 0.0);
         double tNet = 0.5 * driveTotal + (si == 0 ? ts : -ts) - track_.thrust[si] * Rs;

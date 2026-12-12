@@ -1238,7 +1238,7 @@ static void drawLive(App& app, int W, int H) {
             DrawRectangleRec(box, Fade(Color{20, 22, 28, 255}, 0.9f));
             DrawRectangleLinesEx(box, 1, kDim);
             float x = box.x + 8, y = box.y + 6;
-            std::string head = "FIRST PARADE CHECK (" + pd.get("drill", "POWDER") + ")";
+            std::string head = "FIRST PARADE (6 stages)";
             head += pd.getBool("evaluated", false) ? "  scored" : pd.getBool("active", false) ? (pd.getBool("required", false) ? "  required, running" : "  running") : "  not started";
             T(x, y, 15, kAccent, "%s", head.c_str()); y += 20;
             int insp = 0, found = 0, planted = 0;
@@ -1289,7 +1289,6 @@ static void drawLive(App& app, int W, int H) {
             if (button({x + 98, ry, 92, 24}, "Repair all", {40, 90, 60, 255})) rq("predrive repair all");
             bool act = pd.getBool("active", false);
             if (button({x + 196, ry, 92, 24}, act ? "Stop check" : "Start check", act ? BLANK : Color{40, 80, 130, 255})) rq(act ? "predrive stop" : "predrive start required");
-            if (button({x + 294, ry, 90, 24}, pd.get("drill", "POWDER") == "POWDER" ? "Use FLOWER" : "Use POWDER")) rq(std::string("predrive drill ") + (pd.get("drill", "POWDER") == "POWDER" ? "FLOWER" : "POWDER"));
             ry += 29;
             T(x, ry + 5, 13, kDim, "Fuel %%");
             numbox({x + 48, ry, 60, 24}, app.fuelPct, 0, 100);
