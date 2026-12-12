@@ -18,6 +18,8 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <thread>
 #include <string>
 #include <vector>
 
@@ -30,6 +32,7 @@
 #include "ids/records.h"
 #include "ids/replay_player.h"
 #include "ids/session.h"
+#include "ids/update.h"
 #include "station_link.h"
 #include "voice.h"
 
@@ -478,6 +481,7 @@ struct App {
     int confirmAll = 0;   // class dashboard: 1 = asking to e-stop every station
     Field instructor;
     std::string toast; double toastUntil = 0; Color toastColor = kText;
+    std::string updateNote;     // "Update 0.1.2 available" in the status bar (docs/UPDATES.md)
 
     // live panel
     int traineeSel = 0; bool traineeDrop = false;
@@ -684,6 +688,7 @@ static void drawStatusBar(App& app, int W, int H) {
     T(10, static_cast<float>(H) - 21, 14, app.syncError.empty() ? kDim : kBad, "records: %s%s   data: %s   telemetry port %d   packets lost %u",
       app.db.dir().c_str(), app.db.isRemote() ? (app.syncError.empty() ? " (shared)" : " (SERVER NOT REACHABLE)") : "", gDataDir.c_str(),
       s.telemetryPort(), s.lostPackets());
+    if (!app.updateNote.empty()) T(static_cast<float>(W) - TW(app.updateNote, 14) - 12, static_cast<float>(H) - 21, 14, kWarn, "%s", app.updateNote.c_str());
     if (GetTime() < app.toastUntil) T(static_cast<float>(W) * 0.45f, static_cast<float>(H) - 21, 15, app.toastColor, "%s", app.toast.c_str());
 }
 
@@ -783,6 +788,15 @@ static void drawLive(App& app, int W, int H) {
         }
     }
     T(c.x, c.y, 14, kDim, "%s", clip(info.isNull() ? std::string("(no reply from station)") : info.get("lesson", "") + "  |  " + info.get("vehicle_name", ""), 14, c.w).c_str()); c.y += 18;
+    if (info["station"].isObject()) {   // station register: ID, licence and screen language (docs/LICENSING.md)
+        const Json& sj = info["station"];
+        std::string state = sj.get("state", "");
+        std::string line = "Station " + sj.get("station_id", "?") + (sj.has("host") ? " (" + sj.get("host", "") + ")" : std::string()) +
+                           "  |  licence: " + (state == "not_configured" ? std::string("not set up") : state + (sj.get("expires", "").empty() ? "" : " to " + sj.get("expires", ""))) +
+                           (sj.has("language") ? "  |  screen language: " + sj.get("language", "") : std::string());
+        bool bad = state != "valid" && state != "not_configured";
+        T(c.x, c.y, 13, bad ? (state == "grace" ? kWarn : kBad) : kDim, "%s", clip(line, 13, c.w).c_str()); c.y += 17;
+    }
 
     sectionTitle(c, "CONTROL");
     {
@@ -2486,9 +2500,46 @@ int main(int argc, char** argv) {
         app.pendingSeek = seekTo;
     }
 
+    // Optional update check in the background (data/update.json; no internet = nothing shown).
+    struct UpdateCheck { std::mutex m; bool done = false; UpdateStatus st; };
+    auto upd = std::make_shared<UpdateCheck>();
+    {
+        UpdateConfig ucfg = UpdateConfig::load(gDataDir);
+        const std::string statusPath = updateStatusPath();
+        if (checkDue(ucfg, statusPath)) {
+            std::thread([upd, ucfg, statusPath]() {
+                UpdateStatus st = checkForUpdate(ucfg);
+                std::error_code ec;
+                fs::create_directories(fs::path(statusPath).parent_path(), ec);
+                try { st.toJson().saveFile(statusPath); } catch (...) {}
+                std::lock_guard<std::mutex> l(upd->m);
+                upd->st = st; upd->done = true;
+            }).detach();
+        } else if (ucfg.enabled) {
+            try {   // last result, if it found something newer than what is installed now
+                UpdateStatus last = UpdateStatus::fromJson(Json::loadFile(statusPath));
+                if (last.state == "available" && compareVersions(Version::parse(last.latest), Version::parse(currentVersion())) > 0) {
+                    std::lock_guard<std::mutex> l(upd->m);
+                    upd->st = last; upd->done = true;
+                }
+            } catch (...) {}
+        }
+    }
+
     double startTime = GetTime();
     while (!WindowShouldClose()) {
         double now = GetTime();
+        if (upd) {
+            bool done = false; UpdateStatus st;
+            { std::lock_guard<std::mutex> l(upd->m); done = upd->done; if (done) st = upd->st; }
+            if (done) {
+                if (st.state == "available") {
+                    app.updateNote = "Update " + st.latest + " available (ids_update install)";
+                    app.say(st.message + " - see docs/UPDATES.md", kWarn);
+                }
+                upd.reset();   // the worker thread holds its own reference until it ends
+            }
+        }
         for (auto& s : app.stations) s->update(now);
         if (!app.needLogin()) for (std::size_t i = 0; i < app.stations.size(); ++i) stationHousekeeping(app, i);
         if (app.db.isRemote() && now >= app.nextSync) {   // pick up what other instructor stations changed

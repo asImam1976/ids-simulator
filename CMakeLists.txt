@@ -28,10 +28,17 @@ else()
 endif()
 
 file(GLOB IDS_CORE_SRC CONFIGURE_DEPENDS core/src/*.cpp)
+# Monocypher (public domain / BSD-2): EdDSA signatures for offline licences (docs/LICENSING.md)
+add_library(monocypher STATIC third_party/monocypher/monocypher.c)
+target_include_directories(monocypher PUBLIC third_party/monocypher)
+set_target_properties(monocypher PROPERTIES POSITION_INDEPENDENT_CODE ON)
 add_library(idscore STATIC ${IDS_CORE_SRC})
 target_include_directories(idscore PUBLIC core/include)
+target_link_libraries(idscore PRIVATE monocypher)
+target_compile_definitions(idscore PRIVATE IDS_VERSION_STRING="${PROJECT_VERSION}")
 if(WIN32)
-  target_link_libraries(idscore PUBLIC ws2_32)
+  # winhttp: update check (docs/UPDATES.md); advapi32: station ID from the Windows machine GUID
+  target_link_libraries(idscore PUBLIC ws2_32 winhttp advapi32)
 endif()
 
 add_executable(ids_headless apps/headless/main.cpp)
@@ -39,6 +46,16 @@ target_link_libraries(ids_headless PRIVATE idscore)
 
 add_executable(ids_roadimport apps/roadimport/main.cpp)
 target_link_libraries(ids_roadimport PRIVATE idscore)
+
+# update check / download / offline update folder (docs/UPDATES.md)
+add_executable(ids_update apps/update/main.cpp)
+target_link_libraries(ids_update PRIVATE idscore)
+if(WIN32)
+  target_link_libraries(ids_update PRIVATE shell32)   # starts the installer
+endif()
+# offline licences and station register (docs/LICENSING.md)
+add_executable(ids_licence apps/licence/main.cpp)
+target_link_libraries(ids_licence PRIVATE idscore)
 
 if(IDS_BUILD_TESTS)
   enable_testing()
@@ -115,7 +132,17 @@ if(IDS_BUILD_TESTS)
   target_link_libraries(ids_drivetest_tests PRIVATE idscore Threads::Threads)
   target_compile_definitions(ids_drivetest_tests PRIVATE IDS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
   add_test(NAME ids_drivetest_tests COMMAND ids_drivetest_tests)
+  # instructor scenarios: catalogue, compilation into lessons, triggers (docs/SCENARIOS.md)
+  add_executable(ids_scenario_tests tests/test_scenario.cpp)
+  target_link_libraries(ids_scenario_tests PRIVATE idscore)
+  target_compile_definitions(ids_scenario_tests PRIVATE IDS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+  add_test(NAME ids_scenario_tests COMMAND ids_scenario_tests)
   # motion platform cueing and UDP output (no platform needed)
+  # on-screen languages, update check and offline licences
+  add_executable(ids_deploy_tests tests/test_deploy.cpp)
+  target_link_libraries(ids_deploy_tests PRIVATE idscore monocypher)
+  target_compile_definitions(ids_deploy_tests PRIVATE IDS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+  add_test(NAME ids_deploy_tests COMMAND ids_deploy_tests)
   add_executable(ids_motion_tests tests/test_motion.cpp)
   target_link_libraries(ids_motion_tests PRIVATE idscore)
   target_compile_definitions(ids_motion_tests PRIVATE IDS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
@@ -140,7 +167,8 @@ if(IDS_BUILD_VIEWER)
   FetchContent_MakeAvailable(raylib)
   add_executable(ids_viewer apps/viewer/main.cpp apps/viewer/devices.cpp apps/viewer/roads_render.cpp
                             apps/viewer/render_fx.cpp apps/viewer/vehicle_model.cpp apps/viewer/weather_fx.cpp
-                            apps/viewer/nightvision_fx.cpp apps/viewer/display_views.cpp apps/viewer/vr_openxr.cpp)
+                            apps/viewer/nightvision_fx.cpp apps/viewer/display_views.cpp apps/viewer/vr_openxr.cpp
+                            apps/viewer/ui_text.cpp)
   target_link_libraries(ids_viewer PRIVATE idscore raylib)
   # Optional VR headsets through OpenXR (docs/DISPLAYS.md). The Khronos loader is built in statically,
   # so stations need only the headset's own OpenXR runtime (SteamVR, Meta Link, Mixed Reality ...).
@@ -238,7 +266,8 @@ if(IDS_BUILD_VIEWER)
     target_include_directories(ids_instructor SYSTEM PRIVATE ${raygui_SOURCE_DIR}/src)
     # debrief voice notes use the miniaudio that raylib builds in (src/external/miniaudio.h)
     target_include_directories(ids_instructor SYSTEM PRIVATE ${raylib_SOURCE_DIR}/src)
-    target_link_libraries(ids_instructor PRIVATE idscore raylib)
+    find_package(Threads REQUIRED)
+    target_link_libraries(ids_instructor PRIVATE idscore raylib Threads::Threads)
   endif()
 
   # Road Studio: import/draw roads, build maps, create route lessons (uses raygui too)
@@ -256,6 +285,23 @@ if(IDS_BUILD_VIEWER)
     target_include_directories(ids_roadstudio SYSTEM PRIVATE ${raygui_SOURCE_DIR}/src)
     target_link_libraries(ids_roadstudio PRIVATE idscore raylib)
   endif()
+
+  # Scenario Editor: instructors place hazards, faults, traffic, weather and triggers on any map
+  # and save the scenario as a lesson (docs/SCENARIOS.md). Uses raygui too.
+  option(IDS_BUILD_SCENARIO "Build the Scenario Editor (fetches raygui)" ON)
+  if(IDS_BUILD_SCENARIO)
+    FetchContent_Declare(raygui
+      GIT_REPOSITORY https://github.com/raysan5/raygui.git
+      GIT_TAG 4.0
+      GIT_SHALLOW TRUE)
+    FetchContent_GetProperties(raygui)
+    if(NOT raygui_POPULATED)
+      FetchContent_Populate(raygui)
+    endif()
+    add_executable(ids_scenario apps/scenario/main.cpp)
+    target_include_directories(ids_scenario SYSTEM PRIVATE ${raygui_SOURCE_DIR}/src)
+    target_link_libraries(ids_scenario PRIVATE idscore raylib)
+  endif()
 endif()
 
 # ---------------------------------------------------------------------------------------------
@@ -267,6 +313,7 @@ install(DIRECTORY data/ DESTINATION data COMPONENT core)
 install(DIRECTORY docs/ DESTINATION docs COMPONENT core)
 install(FILES README.md DESTINATION . COMPONENT core)
 install(TARGETS ids_headless RUNTIME DESTINATION ${IDS_INSTALL_BINDIR} COMPONENT station)
+install(TARGETS ids_update ids_licence RUNTIME DESTINATION ${IDS_INSTALL_BINDIR} COMPONENT core)
 if(WIN32)
   install(FILES packaging/windows/ids_shared.cmd packaging/windows/shared_drive.txt
           DESTINATION ${IDS_INSTALL_BINDIR} COMPONENT station)
@@ -285,5 +332,8 @@ if(TARGET ids_instructor)
 endif()
 if(TARGET ids_roadstudio)
   install(TARGETS ids_roadstudio RUNTIME DESTINATION ${IDS_INSTALL_BINDIR} COMPONENT roadtools)
+endif()
+if(TARGET ids_scenario)
+  install(TARGETS ids_scenario RUNTIME DESTINATION ${IDS_INSTALL_BINDIR} COMPONENT instructor)
 endif()
 install(DIRECTORY tools/ DESTINATION tools COMPONENT roadtools)

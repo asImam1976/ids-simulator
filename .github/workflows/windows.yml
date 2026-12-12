@@ -25,16 +25,26 @@ jobs:
       - name: Build, test and package (MSVC)
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File packaging\windows\build_installer.ps1
+      - name: Checksums (for ids_update, docs/UPDATES.md)
+        shell: pwsh
+        run: |
+          Get-ChildItem dist\*.exe | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name } |
+            Set-Content -Encoding ascii dist\SHA256SUMS-windows.txt
+          Get-Content dist\SHA256SUMS-windows.txt
       - uses: actions/upload-artifact@v4
         with:
           name: IDS-Simulator-win64-setup-msvc
-          path: dist/*.exe
+          path: |
+            dist/*.exe
+            dist/SHA256SUMS-windows.txt
           if-no-files-found: error
       - name: Attach installer to the GitHub release (tag builds only)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.exe
+          files: |
+            dist/*.exe
+            dist/SHA256SUMS-windows.txt
           body_path: .github/release-notes/${{ github.ref_name }}.md
 
   mingw-cross:

@@ -1,0 +1,261 @@
+{
+  "format": "ids-scenario-catalog-1",
+  "about": "What instructors can place in the Scenario Editor (ids_scenario). Add an entry here to offer a new hazard, fault or command; no code change is needed. See docs/SCENARIOS.md for the template rules.",
+  "items": [
+    {
+      "type": "cone_row", "label": "Row of cones", "category": "Obstacles", "shape": "line", "default_length_m": 14,
+      "help": "Traffic cones from one end to the other. Click the start, then drag the end handle.",
+      "params": [{"name": "spacing", "label": "Spacing (m)", "default": 2.0, "min": 0.8, "max": 10, "step": 0.1}],
+      "map": {"cone_rows": {"id": "{id}", "from": ["{x}", "{y}"], "to": ["{x2}", "{y2}"], "spacing": "{spacing}"}}
+    },
+    {
+      "type": "cone", "label": "Single cone", "category": "Obstacles",
+      "map": {"obstacles": {"id": "{id}", "kind": "cone", "center": ["{x}", "{y}"]}}
+    },
+    {
+      "type": "barrier", "label": "Barrier / road block", "category": "Obstacles",
+      "help": "A solid barrier (drums, concrete blocks or a pole). It lies across the arrow, so placed on a lane it blocks the road.",
+      "params": [
+        {"name": "length", "label": "Length (m)", "default": 6.0, "min": 1, "max": 30, "step": 0.5},
+        {"name": "height", "label": "Height (m)", "default": 1.0, "min": 0.3, "max": 3, "step": 0.1}
+      ],
+      "map": {"obstacles": {"id": "{id}", "kind": "box", "center": ["{x}", "{y}"], "length": 0.6, "width": "{length}", "height": "{height}", "heading_deg": "{heading}"}}
+    },
+    {
+      "type": "parked_car", "label": "Parked car", "category": "Obstacles",
+      "help": "A stationary car-sized block, for example parked on the carriageway or broken down.",
+      "map": {"obstacles": {"id": "{id}", "kind": "box", "center": ["{x}", "{y}"], "length": 4.6, "width": 1.8, "height": 1.5, "heading_deg": "{heading}"}}
+    },
+    {
+      "type": "broken_down_truck", "label": "Broken-down truck", "category": "Obstacles",
+      "map": {"obstacles": {"id": "{id}", "kind": "box", "center": ["{x}", "{y}"], "length": 9.5, "width": 2.5, "height": 3.2, "heading_deg": "{heading}"}}
+    },
+
+    {
+      "type": "mud_patch", "label": "Mud patch", "category": "Ground",
+      "help": "Soft mud over the area (low grip, high rolling resistance). Replaces the road surface there.",
+      "params": [
+        {"name": "length", "label": "Length (m)", "default": 20, "min": 2, "max": 300, "step": 1},
+        {"name": "width", "label": "Width (m)", "default": 8, "min": 2, "max": 100, "step": 1}
+      ],
+      "map": {"surface_zones": {"surface": "mud", "center": ["{x}", "{y}"], "length": "{length}", "width": "{width}", "heading_deg": "{heading}"}}
+    },
+    {
+      "type": "gravel_patch", "label": "Gravel / loose surface", "category": "Ground",
+      "params": [
+        {"name": "length", "label": "Length (m)", "default": 30, "min": 2, "max": 300, "step": 1},
+        {"name": "width", "label": "Width (m)", "default": 8, "min": 2, "max": 100, "step": 1}
+      ],
+      "map": {"surface_zones": {"surface": "gravel", "center": ["{x}", "{y}"], "length": "{length}", "width": "{width}", "heading_deg": "{heading}"}}
+    },
+    {
+      "type": "wet_patch", "label": "Wet / slippery patch", "category": "Ground",
+      "help": "Standing water or a spill on asphalt: wet grip on this patch only.",
+      "params": [
+        {"name": "length", "label": "Length (m)", "default": 25, "min": 2, "max": 300, "step": 1},
+        {"name": "width", "label": "Width (m)", "default": 8, "min": 2, "max": 100, "step": 1}
+      ],
+      "map": {"surface_zones": {"surface": "asphalt", "wet": true, "center": ["{x}", "{y}"], "length": "{length}", "width": "{width}", "heading_deg": "{heading}"}}
+    },
+    {
+      "type": "sand_patch", "label": "Sand", "category": "Ground", "requires": "road hazards and terrain",
+      "params": [
+        {"name": "length", "label": "Length (m)", "default": 30, "min": 2, "max": 300, "step": 1},
+        {"name": "width", "label": "Width (m)", "default": 10, "min": 2, "max": 100, "step": 1}
+      ],
+      "map": {"surface_zones": {"surface": "sand", "center": ["{x}", "{y}"], "length": "{length}", "width": "{width}", "heading_deg": "{heading}"}}
+    },
+    {
+      "type": "water_crossing", "label": "Water crossing (ford)", "category": "Ground", "requires": "road hazards and terrain",
+      "help": "A ford dug into the ground. Point the arrow in the direction of travel across it.",
+      "params": [
+        {"name": "length", "label": "Length (m)", "default": 20, "min": 4, "max": 100, "step": 1},
+        {"name": "width", "label": "Width (m)", "default": 8, "min": 3, "max": 60, "step": 1},
+        {"name": "depth", "label": "Depth (m)", "default": 0.6, "min": 0.1, "max": 2.0, "step": 0.05},
+        {"name": "bank", "label": "Bank length (m)", "default": 4, "min": 1, "max": 20, "step": 0.5},
+        {"name": "bed", "label": "Bed", "kind": "choice", "options": ["mud", "gravel", "dirt", "sand"], "default": "mud"}
+      ],
+      "map": {"water": {"id": "{id}", "center": ["{x}", "{y}"], "heading_deg": "{heading}", "length": "{length}", "width": "{width}", "depth_m": "{depth}", "bank_m": "{bank}", "bed": "{bed}"}}
+    },
+
+    {
+      "type": "pedestrian", "label": "Pedestrian steps out", "category": "Hazards", "requires": "road hazards and terrain",
+      "help": "Place on the road where the pedestrian crosses, arrow in the trainee's direction of travel.",
+      "params": [
+        {"name": "side", "label": "Steps out from", "kind": "choice", "options": ["right", "left"], "default": "right"},
+        {"name": "trigger_s", "label": "Steps out (s before trainee arrives)", "default": 3.0, "min": 0.5, "max": 10, "step": 0.1},
+        {"name": "trigger_m", "label": "Or within (m)", "default": 30, "min": 5, "max": 150, "step": 1},
+        {"name": "speed", "label": "Walking speed (m/s)", "default": 1.4, "min": 0.5, "max": 4, "step": 0.1}
+      ],
+      "lesson": {"hazards": {"type": "pedestrian", "id": "{id}", "position": ["{x}", "{y}"], "heading_deg": "{heading}", "side": "{side}", "trigger_s": "{trigger_s}", "trigger_m": "{trigger_m}", "speed_mps": "{speed}"}}
+    },
+    {
+      "type": "goats", "label": "Goats on the road", "category": "Hazards", "requires": "road hazards and terrain",
+      "params": [
+        {"name": "count", "label": "Number", "default": 4, "min": 1, "max": 20, "step": 1},
+        {"name": "trigger_s", "label": "Appear (s before trainee arrives)", "default": 4.0, "min": 0.5, "max": 15, "step": 0.1},
+        {"name": "trigger_m", "label": "Or within (m)", "default": 40, "min": 5, "max": 200, "step": 1},
+        {"name": "hold_s", "label": "Stay on the road (s)", "default": 6, "min": 0, "max": 60, "step": 1}
+      ],
+      "lesson": {"hazards": {"type": "goats", "id": "{id}", "position": ["{x}", "{y}"], "heading_deg": "{heading}", "count": "{count}", "trigger_s": "{trigger_s}", "trigger_m": "{trigger_m}", "hold_s": "{hold_s}"}}
+    },
+    {
+      "type": "cattle", "label": "Cattle crossing", "category": "Hazards", "requires": "road hazards and terrain",
+      "params": [
+        {"name": "count", "label": "Number", "default": 5, "min": 1, "max": 30, "step": 1},
+        {"name": "trigger_s", "label": "Appear (s before trainee arrives)", "default": 4.0, "min": 0.5, "max": 15, "step": 0.1},
+        {"name": "trigger_m", "label": "Or within (m)", "default": 40, "min": 5, "max": 200, "step": 1},
+        {"name": "hold_s", "label": "Stay on the road (s)", "default": 8, "min": 0, "max": 90, "step": 1}
+      ],
+      "lesson": {"hazards": {"type": "cattle", "id": "{id}", "position": ["{x}", "{y}"], "heading_deg": "{heading}", "count": "{count}", "trigger_s": "{trigger_s}", "trigger_m": "{trigger_m}", "hold_s": "{hold_s}"}}
+    },
+    {
+      "type": "pothole", "label": "Pothole", "category": "Hazards", "requires": "road hazards and terrain",
+      "params": [
+        {"name": "radius", "label": "Radius (m)", "default": 0.45, "min": 0.15, "max": 2.0, "step": 0.05},
+        {"name": "depth", "label": "Depth (m)", "default": 0.12, "min": 0.03, "max": 0.5, "step": 0.01}
+      ],
+      "lesson": {"hazards": {"type": "pothole", "id": "{id}", "position": ["{x}", "{y}"], "heading_deg": "{heading}", "radius_m": "{radius}", "depth_m": "{depth}"}}
+    },
+    {
+      "type": "checkpoint", "label": "Police / military checkpoint", "category": "Hazards", "requires": "road hazards and terrain",
+      "help": "Approach slowly, stop at the checkpoint, wait, then drive through slowly.",
+      "params": [
+        {"name": "approach_kph", "label": "Approach speed (km/h)", "default": 20, "min": 5, "max": 60, "step": 1},
+        {"name": "hold_s", "label": "Stop for (s)", "default": 5, "min": 1, "max": 120, "step": 1},
+        {"name": "through_kph", "label": "Drive through at (km/h)", "default": 10, "min": 3, "max": 40, "step": 1}
+      ],
+      "lesson": {"hazards": {"type": "checkpoint", "id": "{id}", "position": ["{x}", "{y}"], "heading_deg": "{heading}", "approach_kph": "{approach_kph}", "hold_s": "{hold_s}", "through_kph": "{through_kph}"}}
+    },
+
+    {
+      "type": "fault_brake_fade", "label": "Brake fade", "category": "Faults", "trigger": "area", "trigger_ahead_m": 0,
+      "help": "Fires when the trainee drives into the trigger box. Scored: stop safely with hazard lights on within the response time.",
+      "params": [
+        {"name": "severity", "label": "Brake loss (0 to 1)", "default": 0.35, "min": 0.05, "max": 1, "step": 0.05},
+        {"name": "response_s", "label": "Response time allowed (s)", "default": 45, "min": 5, "max": 300, "step": 5}
+      ],
+      "command": "fault brake_fade {severity}",
+      "lesson": {"rules": {"type": "fault_response", "name": "{id}_response", "event": "{event}", "max_s": "{response_s}", "penalty": 30, "critical": true}}
+    },
+    {
+      "type": "fault_engine_stall", "label": "Engine stall", "category": "Faults", "trigger": "area",
+      "params": [{"name": "response_s", "label": "Response time allowed (s)", "default": 30, "min": 5, "max": 300, "step": 5}],
+      "command": "fault engine_stall",
+      "lesson": {"rules": {"type": "fault_response", "name": "{id}_response", "event": "{event}", "max_s": "{response_s}", "penalty": 30, "critical": true}}
+    },
+    {
+      "type": "fault_puncture", "label": "Puncture", "category": "Faults", "trigger": "area",
+      "params": [
+        {"name": "wheel", "label": "Wheel (0 FL, 1 FR, 2 RL, 3 RR ...)", "default": 0, "min": 0, "max": 15, "step": 1},
+        {"name": "response_s", "label": "Response time allowed (s)", "default": 45, "min": 5, "max": 300, "step": 5}
+      ],
+      "command": "fault puncture {wheel}",
+      "lesson": {"rules": {"type": "fault_response", "name": "{id}_response", "event": "{event}", "max_s": "{response_s}", "penalty": 30, "critical": true}}
+    },
+    {
+      "type": "fault_assist_loss", "label": "Power steering failure", "category": "Faults", "trigger": "area",
+      "params": [{"name": "response_s", "label": "Response time allowed (s)", "default": 45, "min": 5, "max": 300, "step": 5}],
+      "command": "fault assist_loss",
+      "lesson": {"rules": {"type": "fault_response", "name": "{id}_response", "event": "{event}", "max_s": "{response_s}", "penalty": 30, "critical": true}}
+    },
+    {
+      "type": "fault_abs_failure", "label": "ABS failure", "category": "Faults", "trigger": "area",
+      "params": [{"name": "response_s", "label": "Response time allowed (s)", "default": 60, "min": 5, "max": 300, "step": 5}],
+      "command": "fault abs_failure",
+      "lesson": {"rules": {"type": "fault_response", "name": "{id}_response", "event": "{event}", "max_s": "{response_s}", "penalty": 30, "critical": true}}
+    },
+    {
+      "type": "fault_oil_warning", "label": "Oil pressure warning", "category": "Faults", "trigger": "area",
+      "params": [{"name": "response_s", "label": "Response time allowed (s)", "default": 60, "min": 5, "max": 300, "step": 5}],
+      "command": "fault oil_warning",
+      "lesson": {"rules": {"type": "fault_response", "name": "{id}_response", "event": "{event}", "max_s": "{response_s}", "penalty": 30, "critical": true}}
+    },
+    {
+      "type": "fault_overheat", "label": "Engine overheating warning", "category": "Faults", "trigger": "area",
+      "params": [{"name": "response_s", "label": "Response time allowed (s)", "default": 60, "min": 5, "max": 300, "step": 5}],
+      "command": "fault overheat",
+      "lesson": {"rules": {"type": "fault_response", "name": "{id}_response", "event": "{event}", "max_s": "{response_s}", "penalty": 30, "critical": true}}
+    },
+    {
+      "type": "fault_blowout", "label": "Tyre blowout", "category": "Faults", "trigger": "area", "requires": "vehicle faults and recovery",
+      "params": [
+        {"name": "wheel", "label": "Wheel (0 FL, 1 FR, 2 RL, 3 RR ...)", "default": 1, "min": 0, "max": 15, "step": 1},
+        {"name": "response_s", "label": "Response time allowed (s)", "default": 45, "min": 5, "max": 300, "step": 5}
+      ],
+      "command": "fault blowout {wheel}",
+      "lesson": {"rules": {"type": "fault_response", "name": "{id}_response", "event": "{event}", "max_s": "{response_s}", "penalty": 30, "critical": true}}
+    },
+    {
+      "type": "fault_engine_failure", "label": "Engine failure", "category": "Faults", "trigger": "area", "requires": "vehicle faults and recovery",
+      "help": "The engine dies and will not restart; steering assist and brake servo go with it.",
+      "params": [{"name": "response_s", "label": "Response time allowed (s)", "default": 30, "min": 5, "max": 300, "step": 5}],
+      "command": "fault engine_failure",
+      "lesson": {"rules": {"type": "fault_response", "name": "{id}_response", "event": "{event}", "max_s": "{response_s}", "penalty": 30, "critical": true}}
+    },
+    {
+      "type": "fault_stuck_throttle", "label": "Stuck throttle", "category": "Faults", "trigger": "area", "requires": "vehicle faults and recovery",
+      "params": [
+        {"name": "fraction", "label": "Throttle stuck at (0 to 1)", "default": 0.5, "min": 0.05, "max": 1, "step": 0.05},
+        {"name": "response_s", "label": "Response time allowed (s)", "default": 30, "min": 5, "max": 300, "step": 5}
+      ],
+      "command": "fault stuck_throttle {fraction}",
+      "lesson": {"rules": {"type": "fault_response", "name": "{id}_response", "event": "{event}", "max_s": "{response_s}", "penalty": 30, "critical": true}}
+    },
+    {
+      "type": "fault_power_loss", "label": "Power loss (limp mode)", "category": "Faults", "trigger": "area", "requires": "vehicle faults and recovery",
+      "params": [
+        {"name": "fraction", "label": "Power left (0 to 1)", "default": 0.4, "min": 0, "max": 1, "step": 0.05},
+        {"name": "response_s", "label": "Response time allowed (s)", "default": 60, "min": 5, "max": 300, "step": 5}
+      ],
+      "command": "fault power_loss {fraction}",
+      "lesson": {"rules": {"type": "fault_response", "name": "{id}_response", "event": "{event}", "max_s": "{response_s}", "penalty": 30, "critical": true}}
+    },
+    {
+      "type": "fault_brake_failure", "label": "Brake failure", "category": "Faults", "trigger": "area", "requires": "vehicle faults and recovery",
+      "help": "Service brakes almost gone; the handbrake still works.",
+      "params": [{"name": "response_s", "label": "Response time allowed (s)", "default": 45, "min": 5, "max": 300, "step": 5}],
+      "command": "fault brake_failure",
+      "lesson": {"rules": {"type": "fault_response", "name": "{id}_response", "event": "{event}", "max_s": "{response_s}", "penalty": 30, "critical": true}}
+    },
+    {
+      "type": "clear_faults", "label": "Clear all faults", "category": "Faults", "trigger": "time", "shape": "none",
+      "help": "Repairs the vehicle (for example after the trainee has stopped safely).",
+      "command": "clear_faults"
+    },
+
+    {
+      "type": "weather_change", "label": "Weather changes", "category": "Weather and events", "trigger": "area",
+      "help": "Rain starting, fog rolling in, harmattan haze ... when the trainee reaches the trigger box or at a time.",
+      "params": [{"name": "weather", "label": "Weather", "kind": "choice",
+                  "options": ["clear", "drizzle", "rain", "storm", "fog", "dense_fog", "harmattan", "dense_harmattan", "wet", "dry"], "default": "rain"}],
+      "command": "weather {weather}"
+    },
+    {
+      "type": "time_change", "label": "Time of day jumps", "category": "Weather and events", "trigger": "time", "shape": "none",
+      "params": [{"name": "time", "label": "New time (HH:MM)", "kind": "text", "default": "18:30"}],
+      "command": "weather time {time}"
+    },
+    {
+      "type": "signal_failure", "label": "Traffic signals fail", "category": "Weather and events", "trigger": "area",
+      "help": "Every traffic signal goes dark or flashes amber (treat the junction as unmarked / give way).",
+      "params": [{"name": "mode", "label": "Signals", "kind": "choice", "options": ["off", "flashing", "auto"], "default": "off"}],
+      "command": "signals {mode}"
+    },
+    {
+      "type": "instructor_note", "label": "Note in the log", "category": "Weather and events", "trigger": "area",
+      "help": "Writes a line in the session log when the trainee gets here (a marker for the debrief).",
+      "params": [{"name": "text", "label": "Note", "kind": "text", "default": "Checkpoint reached"}],
+      "command": "note {text}"
+    },
+    {
+      "type": "penalty_zone", "label": "Penalty if entered", "category": "Weather and events", "trigger": "area",
+      "help": "Deducts points when the trainee drives into the box (a no-go area, the wrong exit ...).",
+      "params": [
+        {"name": "points", "label": "Penalty points", "default": 10, "min": 1, "max": 100, "step": 1},
+        {"name": "reason", "label": "Reason", "kind": "text", "default": "entered a no-go area"}
+      ],
+      "command": "penalty {points} {reason}"
+    }
+  ]
+}
