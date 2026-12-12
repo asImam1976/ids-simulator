@@ -84,6 +84,8 @@
     "check.not_joined": "Ana yin Binciken Farko a tashar mai masaukin baki",
     "check.none": "Babu Binciken Farko ga wannan mota",
     "hud.ignition_first": "Wuta a kashe take: danna I don kunna ta, sannan ka riƙe Enter don tayar da inji",
+    "hud.paused_banner": "An dakata: danna F3 don ci gaba",
+    "hud.lesson_over": "Darasi ya ƙare ({0}): danna F4 don sake farawa",
     "check.left": "hagu",
     "check.right": "dama",
     "check.status.none": "ba a duba ba",

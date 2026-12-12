@@ -83,6 +83,8 @@
     "check.not_joined": "The First Parade is done at the host station",
     "check.none": "No First Parade for this vehicle",
     "hud.ignition_first": "Ignition is off: press I to switch it on, then hold Enter to start the engine",
+    "hud.paused_banner": "Paused: press F3 to carry on",
+    "hud.lesson_over": "Lesson over ({0}): press F4 to start it again",
     "check.left": "left",
     "check.right": "right",
     "check.status.none": "not checked",

@@ -84,6 +84,8 @@
     "check.not_joined": "Ibùdó agbàlejò ni a ti ń ṣe Àyẹ̀wò Àkọ́kọ́",
     "check.none": "Kò sí Àyẹ̀wò Àkọ́kọ́ fún ọkọ̀ yìí",
     "hud.ignition_first": "Ìtanná ti wà ní pípa: tẹ I láti tàn án, lẹ́yìn náà di Enter mú láti bẹ̀rẹ̀ ẹ̀rọ",
+    "hud.paused_banner": "Ó ti dádúró: tẹ F3 láti tẹ̀síwájú",
+    "hud.lesson_over": "Ẹ̀kọ́ ti parí ({0}): tẹ F4 láti tún bẹ̀rẹ̀",
     "check.left": "òsì",
     "check.right": "ọ̀tún",
     "check.status.none": "a kò tíì wò",

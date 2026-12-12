@@ -84,6 +84,8 @@
     "check.not_joined": "A na-eme Nlele Mbụ n'ọdụ onye nnabata",
     "check.none": "Enweghị Nlele Mbụ maka ụgbọala a",
     "hud.ignition_first": "Mgbanye ọkụ gbanyụrụ: pịa I ka ịgbanye ya, wee jide Enter ka ịmalite injin",
+    "hud.paused_banner": "Kwụsịtụrụ: pịa F3 ka ịga n'ihu",
+    "hud.lesson_over": "Ihe ọmụmụ agwụla ({0}): pịa F4 ka ịmalitegharịa ya",
     "check.left": "aka ekpe",
     "check.right": "aka nri",
     "check.status.none": "elebeghị",

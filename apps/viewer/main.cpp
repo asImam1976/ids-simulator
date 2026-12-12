@@ -1530,6 +1530,14 @@ int main(int argc, char** argv) {
             std::string m = L.tr("lang.review_note");
             ids_ui::drawText(m, W - ids_ui::measureText(m, 14) - 10, H - 160, 14, Fade(ORANGE, 0.85f));
         }
+        if (!joined && !calib && (ownFinished || s.paused)) {   // the simulation is not running: say why and how to go on
+            std::string m = s.paused ? L.tr("hud.paused_banner")
+                                     : L.trf("hud.lesson_over", {L.tr(ownPassed ? "panel.passed" : "panel.not_passed")});
+            m = ids_ui::fit(m, 22, W - 60);
+            int mw = ids_ui::measureText(m, 22) + 28;
+            DrawRectangle(W / 2 - mw / 2, H / 2 - 200, mw, 40, Fade(BLACK, 0.8f));
+            ids_ui::drawText(m, W / 2 - mw / 2 + 14, H / 2 - 191, 22, s.paused ? SKYBLUE : (ownPassed ? GREEN : ORANGE));
+        }
         if (!restWarn.empty() && !calib) {   // the controls read pressed with nobody touching them
             std::string what;
             for (std::size_t k = 0; k < restWarn.size(); ++k) what += (k ? ", " : "") + L.tr("calib.ctl." + restWarn[k]);
