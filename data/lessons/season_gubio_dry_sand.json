@@ -1,6 +1,7 @@
 {
  "autodriver": [
   {
+   "transfer": "4H",
    "corner_lat_accel": 1.5,
    "cruise_kph": 25,
    "path": [
@@ -1079,7 +1080,8 @@
    ]
   }
  ],
- "description": "Dry-season drive through Gubio on the Sahel sand: the town's unpaved streets (OpenStreetMap) are loose sand on this map's sandy soil. Pull away gently, keep a low gear and steady momentum, do not stop or spin the wheels in the sand, and stop in the finish box with the handbrake on. Harmattan haze cuts visibility. The instructor can lower the tyre pressure ('tyres 180'). Scored: wheelspin and bogging (soft ground), speed, lane discipline, stalls.",
+ "description": "Dry-season drive through Gubio on the Sahel sand: the town's unpaved streets (OpenStreetMap) are loose sand on this map's sandy soil. Select 4H before moving off (4L if it bogs down: stop, clutch down, then change), pull away gently, keep a low gear and steady momentum, do not stop or spin the wheels in the sand, and stop in the finish box with the handbrake on. Harmattan haze cuts visibility. The instructor can lower the tyre pressure ('tyres 180'). Scored: wheelspin and bogging (soft ground), driving the sand in 2H, speed, lane discipline, stalls.",
+ "four_wd": {"start": "2H", "soft_ground_2wd": {"penalty": 3, "grace_s": 10}},
  "finish": {
   "center": [
    291.348,

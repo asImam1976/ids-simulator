@@ -63,6 +63,7 @@ struct Lesson {
     TrailerSetup trailer;
     Json predrive;                     // "predrive" block: first parade check (predrive.h, docs/PREDRIVE.md)
     Json fuel;                         // "fuel" block: {"fraction" | "litres", "rate"} at the start
+    Json fourWd;                       // "four_wd" block: 4x4 selector start position and scoring (fourwd.h, docs/FOURWD.md)
     Json recovery;                     // "recovery" block: casualty, tow line, winch, anchors (recovery.h)
 
     static Lesson loadFile(const std::string& path, const std::string& dataDir);

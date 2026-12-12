@@ -19,6 +19,7 @@ struct AxleSpec {
     double x = 0;                 // longitudinal position from body centre [m], forward positive
     double track = 1.6;
     bool steer = false, driven = false;
+    bool selectable = false;      // part-time 4x4: driven only while the transfer case engages the front axle (4H, 4L)
     double rideFrequencyHz = 1.4, dampingRatio = 0.35;
     double bumpTravel = 0.09, droopTravel = 0.12;
     double unsprungMass = 50;
@@ -35,6 +36,40 @@ struct SteeringSpec {
     double assist = 0.75;         // 0 none, 1 fully assisted
     double casterTrail = 0.025;   // mechanical trail [m]
     double rateDegPerSec = 720;   // steering wheel rate limit of the rack/assist
+};
+
+// Two-speed transfer case (docs/FOURWD.md). Part-time (Hilux, Land Cruiser 70, Ford Super Duty):
+// 2H drives the rear axle only; 4H locks the front propeller shaft to the rear (no centre
+// differential, so it winds up on grippy roads); 4L does the same through the low-range gears.
+// Full-time (Prado): the centre differential is always there; H4L locks it, L4L locks it in low
+// range. A rear differential lock, where fitted, locks the rear wheels together.
+// Figures come from the "transfer_case" block of the vehicle file; see its "status" for sources.
+struct TransferSpec {
+    bool present = false;
+    bool fullTime = false;
+    double lowRatio = 2.5;              // low-range reduction (high range is 1:1)
+    double highShiftMaxKph = 100;       // 2H<->4H (part-time) or centre lock (full-time) on the move below this
+    double rangeShiftMaxKph = 2;        // H<->L only at (nearly) a standstill, clutch down or selector in N
+    bool rearDiffLock = false;          // rear differential lock fitted
+    bool diffLockLowOnly = false;       // the rear lock works only in low range (Toyota part-time)
+    double diffLockMaxKph = 8;          // the lock engages only below this
+    int startMode = 0;                  // mode at the start of a lesson
+    std::string status;
+    // 0: 2H (part-time) / H4 (full-time), 1: 4H / H4L, 2: 4L / L4L
+    const char* modeName(int m) const;
+    int modeFromName(const std::string& n) const;   // -1 if not a mode of this transfer case
+};
+
+struct TransferState {
+    int mode = 0;                       // engaged mode (TransferSpec::modeName)
+    int requested = 0;                  // where the driver put the selector
+    bool low = false;                   // low range engaged
+    bool frontDriven = false;           // front axle driven (part-time 4H/4L; always for full-time)
+    bool centreLocked = false;          // front and rear propeller shafts turn together (part-time 4H/4L, full-time H4L/L4L)
+    bool rearLocked = false, rearLockRequested = false;
+    bool pending = false;               // the selector was moved but the transfer case has not engaged yet
+    bool refused = false;               // set for one control tick when a change is refused (moving, clutch up)
+    std::string refusedWhy;
 };
 
 // Articulation (docs/ARTICULATED.md). A tractor unit carries a fifth wheel; a semi-trailer carries
@@ -89,6 +124,7 @@ struct VehicleProfile {
     // PLACEHOLDER tank sized from the kerb mass.
     double fuelTankL = 80;
     std::string fuelStatus;
+    TransferSpec transfer;             // two-speed transfer case (4x4 selector), docs/FOURWD.md
     Json raw;
 
     static VehicleProfile fromJson(const Json& j);
@@ -229,6 +265,13 @@ public:
     bool fuelStarved() const { return fuelL_ <= 0.0 || airlock_; }
     double fuelUsedLitres() const { return fuelUsed_; }
     const WaterState& water() const { return water_; }
+    // Four-wheel-drive selector (docs/FOURWD.md). setTransferMode engages a mode at once (lesson
+    // start, instructor); the driver's selector goes through DriverInputs::transfer and only
+    // engages when the rules allow (low range only when stopped with the clutch down).
+    const TransferState& transfer() const { return xfer_; }
+    bool setTransferMode(int mode);
+    void setRearDiffLock(bool on);
+    void setRemoteTransfer(int mode, bool rearLocked);   // driver-station display of a host's vehicle
 
     const VehicleProfile& profile() const { return prof_; }
     SoftBody& body() { return body_; }
@@ -305,6 +348,14 @@ private:
     void physicsStepTracked(double dt, const Terrain& t);  // tracks.cpp
     TrackState track_;
     WaterState water_;
+    TransferState xfer_;
+    int lastSelector_ = -1;
+    bool lastDiffSwitch_ = false;
+    std::vector<int> frontDrive_, rearDrive_;                // driven wheels ahead of / behind the body centre
+    std::vector<std::array<int, 2>> rearPairs_;             // left/right wheels of each rear driven axle
+    void transferControl(double dt, const DriverInputs& in, double fwdSpeed);
+    void applyTransferState();
+    void lockWheels(const std::vector<int>& a, const std::vector<int>& b, double capNm, double dt);
     void waterForces(const Terrain& t);                    // water.cpp: buoyancy, drag, depth, wet brakes
     void waterControl(double dt);                          // water.cpp: hydrolock, brake drying (100 Hz)
     VehicleProfile prof_;

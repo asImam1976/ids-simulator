@@ -794,6 +794,13 @@ int main(int argc, char** argv) {
             if (IsKeyPressed(KEY_SEMICOLON)) kb.wipers = (kb.wipers + 1) % 4;
             // military light discipline: ' blackout lights (headlamps stay dark), / night-vision goggles or periscope
             if (IsKeyPressed(KEY_APOSTROPHE)) kb.blackout = !kb.blackout;
+            // four-wheel drive (docs/FOURWD.md): [ steps the selector towards 4L, ] back towards 2H, = rear diff lock
+            if (const Vehicle& ov = *s.world.vehicles[static_cast<std::size_t>(own)]; ov.profile().transfer.present) {
+                int base = kb.transfer >= 0 ? kb.transfer : ov.transfer().requested;
+                if (IsKeyPressed(KEY_LEFT_BRACKET)) kb.transfer = std::min(2, base + 1);
+                if (IsKeyPressed(KEY_RIGHT_BRACKET)) kb.transfer = std::max(0, base - 1);
+                if (IsKeyPressed(KEY_EQUAL)) kb.diffLock = !kb.diffLock;
+            }
             if (IsKeyPressed(KEY_SLASH)) kb.nightVision = !kb.nightVision;
             if (IsKeyPressed(KEY_BACKSLASH)) nv.setWhitePhosphor(!nv.whitePhosphor());
         }
@@ -876,6 +883,18 @@ int main(int argc, char** argv) {
             if (!cal.buttons.count("fog_lights")) dev.fogLights = kb.fogLights;
             if (!cal.buttons.count("blackout")) dev.blackout = kb.blackout;
             if (!cal.buttons.count("night_vision")) dev.nightVision = kb.nightVision;
+            {   // four-wheel drive: held selector positions come from mapInputs; press-to-step buttons step the keyboard state
+                static bool prevUp = false, prevDn = false, prevLk = false;
+                bool up = bindingDown(cal, devices.states(), "transfer_down"), dn = bindingDown(cal, devices.states(), "transfer_up");
+                bool lk = bindingDown(cal, devices.states(), "diff_lock_toggle");
+                int base = kb.transfer >= 0 ? kb.transfer : s.world.vehicles[static_cast<std::size_t>(own)]->transfer().requested;
+                if (up && !prevUp) kb.transfer = std::min(2, base + 1);   // "transfer_down": down a range, towards 4L
+                if (dn && !prevDn) kb.transfer = std::max(0, base - 1);   // "transfer_up": towards 2H
+                if (lk && !prevLk) kb.diffLock = !kb.diffLock;
+                prevUp = up; prevDn = dn; prevLk = lk;
+                if (!cal.buttons.count("transfer_2h") && !cal.buttons.count("transfer_4h") && !cal.buttons.count("transfer_4l")) dev.transfer = kb.transfer;
+                if (!cal.buttons.count("diff_lock")) dev.diffLock = kb.diffLock;
+            }
             if (!cal.buttons.count("wipers_normal") && !cal.buttons.count("wipers_fast") && !cal.buttons.count("wipers_intermittent")) dev.wipers = kb.wipers;
             dev.mirrorCheckLeft = kb.mirrorCheckLeft; dev.mirrorCheckRight = kb.mirrorCheckRight; dev.mirrorCheckCentre = kb.mirrorCheckCentre;
             if (dev.handbrake < 0.01) dev.handbrake = kb.handbrake;
@@ -886,7 +905,7 @@ int main(int argc, char** argv) {
         else if (beamng && beamng->inputsFromBeamng()) {
             // the trainee drives in BeamNG; procedure items BeamNG has no input for stay on this station's keys
             DriverInputs b = beamng->driverInputs(own);
-            b.blackout = in.blackout; b.nightVision = in.nightVision;
+            b.blackout = in.blackout; b.nightVision = in.nightVision; b.transfer = in.transfer; b.diffLock = in.diffLock;
             b.seatbelt = in.seatbelt; b.mirrorCheckLeft = in.mirrorCheckLeft; b.mirrorCheckRight = in.mirrorCheckRight; b.mirrorCheckCentre = in.mirrorCheckCentre;
             in = b;
         }
@@ -1209,6 +1228,19 @@ int main(int argc, char** argv) {
         lamp("hud.main_beam", li.headlights && li.highBeam, SKYBLUE);
         lamp("hud.fog", li.fogLights, GREEN);
         { static const char* wl[4] = {"hud.wipers", "hud.wipers_int", "hud.wipers", "hud.wipers_fast"}; lamp(wl[std::clamp(li.wipers, 0, 3)], li.wipers > 0, GREEN); }
+        if (veh.profile().transfer.present) {   // four-wheel drive selector on a strip above the rev counter
+            const TransferSpec& T = veh.profile().transfer; const TransferState& x = veh.transfer();
+            int sx = lx, sr = lrow; lx = 270; lrow = dy - 32;
+            const std::string modeText = L.trf("hud.4wd_mode", {T.modeName(x.mode)});
+            int tw = ids_ui::measureText(modeText, 16) + 12;
+            DrawRectangle(lx - 6, lrow - 3, tw + (T.rearDiffLock ? ids_ui::measureText(L.tr("hud.diff_lock"), 16) + 26 : 6), 32, Fade(BLACK, 0.55f));
+            bool blink = x.pending && std::fmod(GetTime(), 0.8) < 0.4;   // selector moved, not engaged yet
+            Color c = x.low ? ORANGE : (x.centreLocked || T.fullTime) ? GREEN : LIGHTGRAY;
+            ids_ui::drawText(modeText, lx + 4, lrow + 5, 16, blink ? YELLOW : c);
+            lx += tw;
+            if (T.rearDiffLock) lamp("hud.diff_lock", x.rearLocked || (x.rearLockRequested && blink), ORANGE);
+            lx = sx; lrow = sr;
+        }
         if (li.blackout || li.nightVision) {   // light discipline lamps on a strip above the speedometer
             int sx = lx, sr = lrow; lx = 30; lrow = dy - 32;
             DrawRectangle(lx - 6, lrow - 3, 230, 32, Fade(BLACK, 0.55f));
@@ -1360,10 +1392,10 @@ int main(int argc, char** argv) {
 
         if (help && !checkOpen) {
             int hw = 470;
-            for (int k = 1; k <= 17; ++k) hw = std::max(hw, ids_ui::measureText(L.tr("help." + std::to_string(k)), 17) + 20);
-            DrawRectangle(10, 10, hw, 540, Fade(BLACK, 0.55f));
+            for (int k = 1; k <= 18; ++k) hw = std::max(hw, ids_ui::measureText(L.tr("help." + std::to_string(k)), 17) + 20);
+            DrawRectangle(10, 10, hw, 570, Fade(BLACK, 0.55f));
             int hy = 20;
-            for (int k = 1; k <= 17; ++k) { ids_ui::drawText(L.tr("help." + std::to_string(k)), 20, hy, 17, RAYWHITE); hy += 30; }
+            for (int k = 1; k <= 18; ++k) { ids_ui::drawText(L.tr("help." + std::to_string(k)), 20, hy, 17, RAYWHITE); hy += 30; }
         }
         DrawFPS(W - 90, H - 140);
         if (GetTime() < langToastUntil) {   // after F12: which language is now on screen

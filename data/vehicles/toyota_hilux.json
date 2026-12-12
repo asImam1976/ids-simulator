@@ -3,7 +3,7 @@
   "name": "Toyota Hilux 2.7 petrol Low Grade Double Cab 4x4 5MT",
   "category": "basic",
   "validation_status": "FLEET REFERENCE (dimensions, masses, engine, tyres, turning radius from IDS Reference Vehicle Data annex (Dec 2026)). Gear/final-drive ratios, axle masses, CG and suspension are NOT in the annex and remain estimates: measure on the reference vehicle (annex section 4).",
-  "notes": "Part-time 4x4 simulated in 2H (rear-wheel drive). Ventilated front discs, rear drums. 205R16C tyres.",
+  "notes": "Part-time 4x4 with a 2H/4H/4L selector (docs/FOURWD.md): 2H drives the rear wheels only, 4H and 4L lock the front axle to the rear. Ventilated front discs, rear drums. 205R16C tyres.",
   "dimensions": {
     "length": 5.325,
     "width": 1.815,
@@ -57,7 +57,8 @@
       "x": 1.73,
       "track": 1.51,
       "steer": true,
-      "driven": false,
+      "driven": true,
+      "selectable": true,
       "ride_frequency_hz": 1.45,
       "damping_ratio": 0.35,
       "unsprung_mass": 55,
@@ -152,6 +153,15 @@
     "final_drive": 4.3,
     "clutch_max_torque": 420,
     "ratios_status": "PROVISIONAL - the ratios are Toyota's R150 2WD 5-speed (3.830, 2.062, 1.436, 1.000, 0.838, reverse 4.22; https://en.wikipedia.org/wiki/Toyota_R_transmission). A 4x4 Hilux may have the R151F (4.313, 2.330, 1.436, 1.000, 0.838) or R155F (3.95, 2.06, 1.44, 1.00, 0.81) instead. Final drive 4.3 is NOT published for the current 2.7 petrol (the earlier 2.7 4x4 used 4.556 per a South African owners forum). Read the gearbox and axle codes from the VIN plate."
+  },
+  "transfer_case": {
+    "type": "part_time",
+    "low_ratio": 2.566,
+    "high_shift_max_kph": 100,
+    "rear_diff_lock": false,
+    "diff_lock_low_only": true,
+    "start": "2H",
+    "status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): part-time 2H/4H/4L as on the real Hilux 4x4. Low range 2.566:1 is Toyota's published low ratio for its current VF4BM transfer case (Lexus GX / Land Cruiser Prado); for the 2015-on Hilux, 4x4 Australia reports only that low range is lower than the previous model's. 2H<->4H on the move below 100 km/h is the figure GoAuto reports for the Hilux shift-on-the-fly system; 4H<->4L only when stopped with the clutch pressed (Toyota owner's manual practice). Rear differential lock: standard on SR/SR5 grades but not on Workmate (4x4 Australia), so left out for this Low Grade; set rear_diff_lock true if the fleet vehicle has the switch. Check the transfer case code on the vehicle."
   },
   "brakes": {
     "abs": true,

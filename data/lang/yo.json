@@ -161,7 +161,10 @@
     "check.read.tyre.worn": "Táyà ti gbó dé àmì ìgbó (kPa {0})",
     "check.read.track.ok": "Ẹ̀wọ̀n le dáadáa; pádì àti ìṣó dúró",
     "check.read.track.slack": "Ẹ̀wọ̀n ti dẹ̀ jù",
-    "check.read.track.damaged": "Pádì ti là, ìṣó méjì sì ń tú"
+    "check.read.track.damaged": "Pádì ti là, ìṣó méjì sì ń tú",
+    "hud.4wd_mode": "4x4 {0}",
+    "hud.diff_lock": "TITIPA DIF",
+    "help.18": "[ ayan 4x4 sí 4L   ] sí 2H   = titipa dif ẹ̀yìn (ọkọ̀ 4x4)"
   },
   "phrases": {
     "SCORE": "MÁÀKÌ",

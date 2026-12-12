@@ -40,6 +40,7 @@ std::vector<AutoDriverPlan> AutoDriverPlan::fromLessonJson(const Json& legs) {
         p.untilCoupled = l.getBool("until_coupled", false);
         p.tugTest = l.getBool("tug_test", false);
         p.pauseSeconds = l.get("pause_s", 0.0);
+        p.transfer = l.get("transfer", "");
         out.push_back(p);
     }
     return out;
@@ -167,16 +168,25 @@ DriverInputs AutoDriver::update(const Vehicle& v, double dt) {
             out_.starter = !ps.running && timer_ < 3.0;
             if (ps.running && timer_ > 0.5) { out_.starter = false; phase_ = Phase::Prepare; timer_ = 0; }
             break;
-        case Phase::Prepare:
+        case Phase::Prepare: {
             out_.clutch = 1; out_.brake = 0.4;
+            const TransferSpec& T = v.profile().transfer;
+            if (T.present && timer_ < dt * 1.5) {
+                if (!plan_.transfer.empty()) { int m = T.modeFromName(plan_.transfer); if (m >= 0) { xferWant_ = m; xferAuto_ = false; } }
+            }
+            // a range change needs the selector in N on an automatic; wait for the transfer to engage
+            bool xferPending = T.present && xferWant_ >= 0 && xferWant_ != v.transfer().mode;
+            if (xferPending && !manual) { out_.autoSelector = 'N'; if (timer_ > 0.2) timer_ = 0.2; }
             if (timer_ > 0.3 && timer_ < 0.6) out_.mirrorCheckRight = true;
             if (timer_ > 0.6 && timer_ < 0.9) out_.mirrorCheckCentre = true;
             if (plan_.doProcedure && !plan_.reverse) out_.indicatorLeft = timer_ > 0.5 && timer_ < 4.0;  // pull out to the left lane side
             if (manual) out_.gear = driveGear;
             else if (timer_ > 0.2) out_.autoSelector = plan_.reverse ? 'R' : 'D';
             if (timer_ > 1.5) { out_.handbrake = 0; }
+            if (xferPending && timer_ > 1.4) timer_ = 1.4;
             if (timer_ > 2.0) { phase_ = plan_.tugTest ? Phase::Tug : Phase::Launch; timer_ = 0; integ_ = 0; }
             break;
+        }
         case Phase::Tug: {
             // Tug test: bring the clutch up gently against the trailer brake; the combination must
             // not move. Hold the pull for 2 s, then declutch and park.
@@ -308,6 +318,8 @@ DriverInputs AutoDriver::update(const Vehicle& v, double dt) {
                 }
                 if (softGround && nd > 0 && spin / nd - speed > std::max(1.5, 0.3 * speed)) out_.throttle *= 0.6;
             }
+            fourWheelDrive(v, dt, speed);
+            if (phase_ == Phase::Prepare) break;   // stopping to select low range
             if (manual) {
                 double idle = v.profile().engine.idleRpm, red = v.profile().engine.redlineRpm;
                 shiftTimer_ = std::max(0.0, shiftTimer_ - dt);
@@ -351,6 +363,12 @@ DriverInputs AutoDriver::update(const Vehicle& v, double dt) {
             }
             break;
         case Phase::Parking:
+            // stopped with the clutch down: leave a low range the driver chose for the ground
+            if (xferAuto_ && xferWant_ == 2) {
+                bool soft = false;
+                for (const auto& w : v.wheels()) if (surfaceProps(w.surface).sinkage >= 0.05) soft = true;
+                if (!soft) xferWant_ = 0;
+            }
             out_.brake = 0.6; out_.throttle = 0; out_.handbrake = 1; out_.hazard = plan_.hazardWhenStopped;
             if (manual) { out_.clutch = 1; if (timer_ > 0.5) out_.gear = 0; if (timer_ > 1.0) out_.clutch = 0; }
             else if (timer_ > 0.5) out_.autoSelector = 'P';
@@ -362,7 +380,32 @@ DriverInputs AutoDriver::update(const Vehicle& v, double dt) {
     }
     out_.headlights = condLights_; out_.fogLights = condFog_; out_.wipers = condWipers_;
     out_.blackout = condBlackout_; out_.nightVision = condNvg_;
+    out_.transfer = v.profile().transfer.present ? xferWant_ : -1;
+    out_.diffLock = false;
     return out_;
+}
+
+// The reference driver's use of a part-time 4x4 (docs/FOURWD.md): 4H on reaching sand or mud
+// (shift on the move), back to 2H after a while on sealed road; if it bogs down in 4H it stops,
+// selects 4L with the clutch down and moves off again.
+void AutoDriver::fourWheelDrive(const Vehicle& v, double dt, double speed) {
+    const TransferSpec& T = v.profile().transfer;
+    if (!T.present || T.fullTime || !plan_.transfer.empty()) return;
+    bool soft = false, sealed = true;
+    for (const auto& w : v.wheels()) {
+        if (surfaceProps(w.surface).sinkage >= 0.05) soft = true;
+        if (w.surface != Surface::Asphalt && w.surface != Surface::Concrete) sealed = false;
+    }
+    int mode = v.transfer().mode;
+    if (soft && mode == 0 && speed * 3.6 < T.highShiftMaxKph) { xferWant_ = 1; xferAuto_ = true; }
+    sealedT_ = sealed ? sealedT_ + dt : 0;
+    if (xferAuto_ && mode == 1 && sealedT_ > 5.0) xferWant_ = 0;
+    if (soft && mode == 1 && speed < 0.5 && out_.throttle > 0.3) stuckT_ += dt; else stuckT_ = std::max(0.0, stuckT_ - dt);
+    if (stuckT_ > 4.0) {
+        stuckT_ = 0; xferWant_ = 2; xferAuto_ = true;
+        out_.throttle = 0; out_.brake = 0.4; out_.clutch = 1;
+        phase_ = Phase::Prepare; timer_ = 0; pendingGear_ = 0;
+    }
 }
 
 }  // namespace ids

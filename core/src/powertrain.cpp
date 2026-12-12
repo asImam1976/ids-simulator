@@ -20,7 +20,7 @@ double Powertrain::totalRatio() const {
     double r = 0;
     if (s_.gear > 0 && s_.gear <= static_cast<int>(gb_.forward.size())) r = gb_.forward[s_.gear - 1];
     else if (s_.gear < 0) r = gb_.reverse;
-    return r * gb_.finalDrive;
+    return r * gb_.finalDrive * xfer_;
 }
 
 void Powertrain::autoShift(double vehicleSpeed, double throttle) {

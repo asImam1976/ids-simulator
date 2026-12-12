@@ -24,7 +24,8 @@ StationInputPacket encodeInputs(const DriverInputs& in, std::uint32_t seq, std::
     for (int i = 0; i < 15; ++i) if (bits[i]) b |= static_cast<std::uint16_t>(1u << i);
     p.buttons = b;
     p.wipers = static_cast<std::uint8_t>(std::max(0, std::min(3, in.wipers)));
-    p.lights2 = static_cast<std::uint8_t>((in.blackout ? 1u : 0u) | (in.nightVision ? 2u : 0u));
+    p.lights2 = static_cast<std::uint8_t>((in.blackout ? 1u : 0u) | (in.nightVision ? 2u : 0u) |
+                                          (static_cast<unsigned>(std::max(-1, std::min(2, in.transfer)) + 1) << 2) | (in.diffLock ? 16u : 0u));
     return p;
 }
 
@@ -42,6 +43,7 @@ DriverInputs decodeInputs(const StationInputPacket& p) {
     in.seatbelt = bit(8); in.mirrorCheckLeft = bit(9); in.mirrorCheckRight = bit(10); in.mirrorCheckCentre = bit(11); in.headlights = bit(12);
     in.highBeam = bit(13); in.fogLights = bit(14); in.wipers = std::min<int>(p.wipers, 3);
     in.blackout = p.lights2 & 1u; in.nightVision = p.lights2 & 2u;
+    in.transfer = static_cast<int>((p.lights2 >> 2) & 3u) - 1; in.diffLock = p.lights2 & 16u;
     return in;
 }
 
@@ -118,6 +120,8 @@ std::string encodeVehicleState(const Session& s, int slot, std::uint32_t seq) {
     h.payloadKg = float(v.payload()); h.airPressureBar = float(ps.airPressureBar);
     h.autoMode = ps.autoMode;
     h.surface = static_cast<std::uint8_t>(v.wheels().empty() ? 0 : static_cast<int>(v.wheels()[0].surface));
+    if (v.profile().transfer.present)   // four-wheel drive: bit 7 present, bits 0-1 mode, bit 2 rear diff locked, bit 3 change pending
+        h.pad = static_cast<std::uint8_t>(0x80u | static_cast<unsigned>(v.transfer().mode & 3) | (v.transfer().rearLocked ? 4u : 0u) | (v.transfer().pending ? 8u : 0u));
     TelemetryPacketV1 tel = s.telemetryPacket(slot);
     std::string out;
     out.reserve(sizeof h + sizeof tel + v.body().nodes.size() * 12 + v.wheels().size() * 12);
@@ -251,6 +255,7 @@ bool StationClient::poll(Session& mirror) {
             in.wipers = static_cast<int>((h.flags >> 22) & 3u); in.horn = (h.flags >> 24) & 1u;
             in.blackout = (h.flags >> 26) & 1u; in.nightVision = (h.flags >> 27) & 1u;
             v.applyRemoteState(nodes, wheels, vt, in);
+            if (h.pad & 0x80u) v.setRemoteTransfer(h.pad & 3u, (h.pad & 4u) != 0);
             auto& ps = v.powertrain().state();
             ps.engineRpm = t.engineRpm; ps.gear = t.gear; ps.autoMode = h.autoMode;
             ps.ignition = (h.flags >> 3) & 1u; ps.running = (h.flags >> 4) & 1u; ps.springBrakesApplied = (h.flags >> 5) & 1u;

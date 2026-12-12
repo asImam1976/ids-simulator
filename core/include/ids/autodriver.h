@@ -39,6 +39,10 @@ struct AutoDriverPlan {
     bool joinNearest = false;
     double holdHandbrakeS = 0;
     std::vector<int> pointMaxGear;
+    // Four-wheel drive (docs/FOURWD.md): selector position for this leg ("2H", "4H", "4L", or
+    // "H4"/"H4L"/"L4L"), engaged while stopped before moving off. Empty: the driver picks 4H on
+    // reaching sand or mud and stops for 4L if it bogs down (part-time 4x4s).
+    std::string transfer;
 
     // Legs from a lesson's "autodriver" array (path points, cruise_kph, stop_point, reverse, ...).
     static std::vector<AutoDriverPlan> fromLessonJson(const Json& legs);
@@ -46,7 +50,7 @@ struct AutoDriverPlan {
 
 class AutoDriver {
 public:
-    void setPlan(const AutoDriverPlan& p) { plan_ = p; phase_ = Phase::Start; timer_ = 0; stopDone_ = false; target_ = 0; pendingGear_ = 0; trafficHold_ = false; pending_ = p.commands; pause_ = p.pauseSeconds; joined_ = false; holdT_ = 0; }
+    void setPlan(const AutoDriverPlan& p) { plan_ = p; phase_ = Phase::Start; timer_ = 0; stopDone_ = false; target_ = 0; pendingGear_ = 0; trafficHold_ = false; pending_ = p.commands; pause_ = p.pauseSeconds; joined_ = false; holdT_ = 0; stuckT_ = 0; sealedT_ = 0; }
     // Session commands the driver wants issued now (trailer controls at the start of a leg).
     std::vector<std::string> takeCommands() { auto c = std::move(pending_); pending_.clear(); return c; }
     DriverInputs update(const Vehicle& v, double dt);
@@ -89,6 +93,11 @@ private:
     bool condLights_ = false, condFog_ = false, condBlackout_ = false, condNvg_ = false;
     int condWipers_ = 0;
     double condMaxKph_ = 1e9;
+    // four-wheel drive
+    int xferWant_ = -1;            // selector position the driver wants (-1: leave the vehicle's)
+    bool xferAuto_ = false;        // chosen by the driver for the ground (not by the plan)
+    double stuckT_ = 0, sealedT_ = 0;
+    void fourWheelDrive(const Vehicle& v, double dt, double speed);
 };
 
 }  // namespace ids
