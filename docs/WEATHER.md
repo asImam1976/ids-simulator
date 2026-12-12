@@ -3,6 +3,7 @@
 Every lesson can run at any time of day and in rain, fog or harmattan dust haze. The conditions
 change how the vehicle grips, what the trainee can see, how the AI traffic drives and how the drive is
 scored. The instructor can change them during a lesson, and a replay reproduces them exactly.
+Dry and rainy seasons and river floods are covered in [SEASONS.md](SEASONS.md).
 
 ![Night drive in rain, driver's view](images/weather_night_rain.png)
 

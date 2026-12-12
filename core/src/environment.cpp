@@ -111,7 +111,7 @@ void Environment::step(double dt) {
 }
 
 const char* Environment::presetNames() {
-    return "day dawn dusk night clear drizzle rain storm fog dense_fog harmattan dense_harmattan wet dry moonless half_moon full_moon";
+    return "day dawn dusk night clear drizzle rain storm fog dense_fog harmattan dense_harmattan wet dry moonless half_moon full_moon dry_season rainy_season no_season";
 }
 
 bool Environment::applyPreset(const std::string& n) {
@@ -132,6 +132,9 @@ bool Environment::applyPreset(const std::string& n) {
     else if (n == "moonless") moonlight = 0.0;
     else if (n == "half_moon") moonlight = 0.5;
     else if (n == "full_moon") moonlight = 1.0;
+    else if (n == "dry_season") { season = Season::Dry; floodM = 0; }
+    else if (n == "rainy_season") season = Season::Rainy;
+    else if (n == "no_season") { season = Season::None; floodM = 0; }
     else return false;
     return true;
 }
@@ -167,12 +170,17 @@ bool Environment::apply(const std::string& args, std::string* error) {
         else if (k == "fog" && hasNum) { if (!number(0, 20000, e.fogM)) return fail("fog: visibility in metres, 0 = no fog"); if (e.fogM > 0) e.fogM = std::max(20.0, e.fogM); }
         else if (k == "haze" && hasNum) { if (!number(0, 20000, e.hazeM)) return fail("haze: visibility in metres, 0 = no haze"); if (e.hazeM > 0) e.hazeM = std::max(20.0, e.hazeM); }
         else if (k == "haze") { e.applyPreset("harmattan"); }
+        else if (k == "season") {
+            if (i >= tok.size() || !seasonFromName(tok[i], e.season)) return fail("season: dry, rainy or none");
+            ++i;
+        }
+        else if (k == "flood") { if (!number(0, 5, e.floodM)) return fail("flood: stage in metres above the river water line, 0 (none) to 5"); }
         else if (k == "moon") { if (!number(0, 1, e.moonlight)) return fail("moon: 0 (moonless) to 1 (full moon)"); }
         else if (k == "wetness") { if (!number(0, 1, e.wetness)) return fail("wetness: 0 (dry) to 1 (soaked)"); }
         else if (k == "drying") { if (!onOff(e.roadDries)) return fail("drying: on or off"); }
         else if (k == "lights" || k == "street_lights") { if (!onOff(e.streetLights)) return fail("street_lights: on or off"); }
         else if (k == "preset") { if (i >= tok.size() || !e.applyPreset(tok[i])) return fail("unknown preset (" + std::string(presetNames()) + ")"); ++i; }
-        else if (!e.applyPreset(k)) return fail("unknown weather setting '" + k + "' (time, rate, rain, fog, haze, moon, wetness, drying, street_lights or a preset: " + presetNames() + ")");
+        else if (!e.applyPreset(k)) return fail("unknown weather setting '" + k + "' (time, rate, rain, fog, haze, moon, wetness, drying, street_lights, season, flood or a preset: " + presetNames() + ")");
     }
     *this = e;
     return true;
@@ -206,6 +214,8 @@ Environment Environment::fromJson(const Json& j) {
     e.roadDries = j.getBool("road_dries", e.roadDries);
     e.streetLights = j.getBool("street_lights", e.streetLights);
     e.moonlight = clamp(j.get("moon", e.moonlight), 0.0, 1.0);
+    if (j.has("season") && !seasonFromName(j["season"].str(), e.season)) throw std::runtime_error("environment: season must be dry, rainy or none");
+    e.floodM = clamp(j.get("flood_m", e.floodM), 0.0, 5.0);
     return e;
 }
 
@@ -224,6 +234,8 @@ Json Environment::toJson() const {
     j["road_dries"] = roadDries;
     j["street_lights"] = streetLights;
     j["moon"] = r2(moonlight, 100);
+    j["season"] = seasonName(season);
+    j["flood_m"] = r2(floodM, 100);
     j["sun_elevation_deg"] = r2(sunElevationDeg(), 10);
     j["daylight"] = r2(daylight(), 100);
     j["visibility_m"] = r2(visibilityM(), 1);
@@ -244,13 +256,17 @@ std::string Environment::summary() const {
     if (v < 5000) { char b[48]; std::snprintf(b, sizeof b, ", visibility %.0f m", v >= 1000 ? std::round(v / 100) * 100 : std::round(v / 10) * 10); s += b; }
     if (el < -6) s += moonlight >= 0.7 ? ", bright moon" : moonlight >= 0.3 ? ", moonlight" : moonlight > 0 ? ", faint moon" : "";
     if (wetness >= 0.5) s += ", wet road"; else if (wetness > 0.1) s += ", damp road";
+    if (season == Season::Dry) s += ", dry season";
+    else if (season == Season::Rainy) s += ", rainy season";
+    if (floodM > 0) { char b[40]; std::snprintf(b, sizeof b, ", flood stage %.1f m", floodM); s += b; }
     if (timeRate > 0) { char b[32]; std::snprintf(b, sizeof b, ", clock x%g", timeRate); s += b; }
     return s;
 }
 
 bool Environment::isDefault() const {
     Environment d;
-    return timeOfDay == d.timeOfDay && timeRate == 0 && rain == 0 && fogM == 0 && hazeM == 0 && wetness == 0;
+    return timeOfDay == d.timeOfDay && timeRate == 0 && rain == 0 && fogM == 0 && hazeM == 0 && wetness == 0 &&
+           season == Season::None && floodM == 0;
 }
 
 std::uint64_t Environment::hash() const {
@@ -258,6 +274,8 @@ std::uint64_t Environment::hash() const {
     auto mix = [&](double v) { std::uint64_t u; std::memcpy(&u, &v, 8); for (int i = 0; i < 8; ++i) { h ^= (u >> (i * 8)) & 0xFF; h *= 1099511628211ULL; } };
     mix(timeOfDay); mix(timeRate); mix(rain); mix(fogM); mix(hazeM); mix(wetness); mix(static_cast<double>(dayOfYear));
     if (moonlight != 0) mix(moonlight);   // only when set, so older recordings keep their hash
+    if (season != Season::None) mix(10.0 + static_cast<double>(season));
+    if (floodM != 0) mix(floodM);
     return h;
 }
 

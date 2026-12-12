@@ -20,7 +20,9 @@ Start a station with `--instructor-port N` (the viewer uses 9100 by default). Se
 | `fault oil_warning` / `fault overheat` | dashboard warning lamps | yes |
 | `clear_faults` | repairs all faults | yes |
 | `wet on` / `wet off` | wet surface everywhere (same as `weather wet` / `weather dry`) | yes |
-| `weather <settings>` | time of day, rain, fog, harmattan haze and road wetness, e.g. `weather night rain`, `weather time 21:30 fog 120` (see [WEATHER.md](WEATHER.md) §3); the reply carries `environment` | yes |
+| `weather <settings>` | time of day, rain, fog, harmattan haze and road wetness, e.g. `weather night rain`, `weather time 21:30 fog 120` (see [WEATHER.md](WEATHER.md) §3); also `season dry/rainy/none` and `flood M`; the reply carries `environment` | yes |
+| `season dry` / `season rainy` / `season none` [`flood M`] | dry season (sand on sandy soil) or rainy season (soaked ground, mud); optional flood stage in metres above the river water line (see [SEASONS.md](SEASONS.md)) | yes |
+| `flood M` | river flood stage in metres (0 = none, up to 5) on maps with river data | yes |
 | `payload <kg>` | changes the load | yes |
 | `tyres <kPa>` | inflation pressure of every tyre (central tyre inflation), 40 to 130 % of the profile pressure; reply `tyre_kpa` (see [OFFROAD.md](OFFROAD.md)) | yes |
 | `hazard <type> [dist_m] [left\|right]` | puts a `pedestrian`, `goats`, `cattle`, `pothole` or `checkpoint` ahead of the trainee (default 40 m, checkpoint 100 m); `hazard <type> at X Y HEADING` puts it at a map point; `hazard wave` waves the trainee through a checkpoint; `hazard clear` removes instructor hazards; `hazard` lists them (see [HAZARDS.md](HAZARDS.md)) | yes (list: no) |
@@ -49,7 +51,7 @@ The `report` reply also carries `trainee_id` and `trainee_name`.
 
 ### 1.2 Shared sessions (several driver slots)
 
-A shared lesson (see [MULTIDRIVER.md](MULTIDRIVER.md)) has one driver slot per station. The host listens on the base port for slot 0 and on base + N for slot N (9100, 9101, ...). Every command above applies to the slot of the port it arrives on, except `pause`, `resume`, `estop`, `wet` and `weather`, which apply to the whole session. A command prefixed with `@N ` applies to slot N whichever port it arrives on, and recordings store slot commands that way.
+A shared lesson (see [MULTIDRIVER.md](MULTIDRIVER.md)) has one driver slot per station. The host listens on the base port for slot 0 and on base + N for slot N (9100, 9101, ...). Every command above applies to the slot of the port it arrives on, except `pause`, `resume`, `estop`, `wet`, `weather`, `season` and `flood`, which apply to the whole session. A command prefixed with `@N ` applies to slot N whichever port it arrives on, and recordings store slot commands that way.
 
 | Command | Reply |
 |---|---|

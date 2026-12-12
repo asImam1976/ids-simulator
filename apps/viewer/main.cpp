@@ -251,6 +251,7 @@ struct Scene {
     std::vector<TerrainTile> terrain;
     Model roads{};
     bool built = false, hasRoads = false;
+    ids::Season season = ids::Season::None;   // surface colours change with the season (docs/SEASONS.md)
 };
 
 // One view of the world with the lit renderer. interiorOf = the vehicle whose cab we sit in (-1: none).
@@ -571,6 +572,7 @@ int main(int argc, char** argv) {
         sc.hasRoads = buildRoadModel(s.world.terrain, surfaceColor, sc.roads);
         if (sc.hasRoads) sc.roads.materials[0].shader = fx.lit();
         wx.buildLamps(s.world.terrain);
+        sc.season = s.world.terrain.season();
         sc.built = true;
     };
     rebuildScene();
@@ -647,6 +649,7 @@ int main(int argc, char** argv) {
     ids_vr::Frame vrFrame;
     Vec3 vrHeadFwd{1, 0, 0};   // driver's head direction in body axes, from the headset (mirror checks)
     while (!WindowShouldClose()) {
+        if (sc.built && s.world.terrain.season() != sc.season) rebuildScene();   // instructor changed the season
         bool vrFrameBegun = false;
         if (vrOn) {
             if (!vr.poll()) break;   // the runtime asked us to close

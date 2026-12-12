@@ -20,7 +20,7 @@ namespace ids {
 static constexpr double kRhoWater = 1000.0, kG = 9.81, kWaterCd = 1.0;
 
 void Vehicle::waterForces(const Terrain& t) {
-    if (t.water().empty()) { water_.inWater = false; water_.depth = water_.immersion = water_.buoyancy = water_.drag = 0; water_.intakeFlooded = false; return; }
+    if (!t.hasWater()) { water_.inWater = false; water_.depth = water_.immersion = water_.buoyancy = water_.drag = 0; water_.intakeFlooded = false; return; }
     double wade = 0;
     for (auto& w : wheels_) {
         const Node& hub = body_.nodes[static_cast<std::size_t>(w.hub)];

@@ -673,7 +673,7 @@ static float panelConditions(Editor& e, float x, float y, float w) {
     text("Weather and time of day", x, y, 19, kText); y += 28;
     // one weather word (the lesson file may hold more, e.g. "rain full_moon"; the first one is shown)
     std::string wv = e.s.weather.empty() ? "clear" : e.s.weather.substr(0, e.s.weather.find(' '));
-    if (cycler(x, y, w, "Weather", {"clear", "drizzle", "rain", "storm", "fog", "dense_fog", "harmattan", "dense_harmattan", "wet"}, wv)) { e.snapshot(); e.s.weather = wv; e.changed(); }
+    if (cycler(x, y, w, "Weather", {"clear", "drizzle", "rain", "storm", "fog", "dense_fog", "harmattan", "dense_harmattan", "wet", "dry_season", "rainy_season"}, wv)) { e.snapshot(); e.s.weather = wv; e.changed(); }
     y += 36;
     text("Time of day (HH:MM, 24 h)", x, y + 6, 15, kText);
     if (textField(e, "time", {x + w * 0.62f, y, w * 0.38f, 28}, e.s.timeOfDay, 8)) e.changed();

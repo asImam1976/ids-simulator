@@ -199,14 +199,17 @@ DriverInputs AutoDriver::update(const Vehicle& v, double dt) {
             double dist; out_.steeringWheelDeg = pursuitSteer(v, dist);
             if (manual) {
                 // Biting point management: hold rpm around 1.6x idle while the clutch comes up.
+                // A launch that drags on (soft sand, mud, uphill with a load) gets more revs and throttle
+                // after 3 s, as a driver would give it, instead of creeping on a slipping clutch.
                 double idle = v.profile().engine.idleRpm;
-                double rpmErr = (1.7 * idle - ps.engineRpm) / idle;
-                out_.throttle = clamp(0.18 + 0.6 * rpmErr, 0.05, 0.6);
+                double extra = clamp((timer_ - 3.0) * 0.25, 0.0, 1.0);
+                double rpmErr = ((1.7 + 0.8 * extra) * idle - ps.engineRpm) / idle;
+                out_.throttle = clamp(0.18 + 0.6 * rpmErr, 0.05, 0.6 + 0.3 * extra);
                 double rate = ps.engineRpm > 1.3 * idle ? -0.9 : (ps.engineRpm < 1.1 * idle ? 0.6 : -0.15);
                 out_.clutch = clamp(out_.clutch + dt * rate, 0.0, 1.0);
                 if (out_.clutch <= 0.0 || speed > 2.5) { out_.clutch = 0; phase_ = Phase::Drive; timer_ = 0; }
             } else {
-                out_.throttle = 0.25;
+                out_.throttle = 0.25 + 0.45 * clamp((timer_ - 3.0) * 0.25, 0.0, 1.0);   // more throttle for a dragging launch (sand, mud)
                 if (speed > 1.0) { phase_ = Phase::Drive; timer_ = 0; }
             }
             if (timer_ > 1.0) out_.indicatorLeft = false;
@@ -297,6 +300,11 @@ DriverInputs AutoDriver::update(const Vehicle& v, double dt) {
             out_.throttle = cmd > 0 ? clamp(cmd, 0.0, 0.85) : 0;
             out_.brake = cmd < -0.05 ? clamp(-cmd * 0.8, 0.0, 1.0) : 0;
             if (stopDist < 0.6 && speed < 1.5) { out_.brake = std::max(out_.brake, 0.5); out_.throttle = 0; }
+            {   // ease off when the driven wheels spin (sand, mud, wet grass), as a driver feels it
+                double spin = 0; int nd = 0;
+                for (const auto& w : v.wheels()) if (w.driven) { spin += w.omega * w.tyre.radius; ++nd; }
+                if (nd > 0 && spin / nd - speed > std::max(1.5, 0.3 * speed)) out_.throttle *= 0.6;
+            }
             if (manual) {
                 double idle = v.profile().engine.idleRpm, red = v.profile().engine.redlineRpm;
                 shiftTimer_ = std::max(0.0, shiftTimer_ - dt);
@@ -313,6 +321,11 @@ DriverInputs AutoDriver::update(const Vehicle& v, double dt) {
                     const auto& R = v.profile().gearbox.forward;
                     bool settled = out_.clutch <= 0.0 && sinceShift_ > 1.2;
                     double rpmAfterUp = (g > 0 && g < static_cast<int>(R.size())) ? ps.engineRpm * R[static_cast<std::size_t>(g)] / R[static_cast<std::size_t>(g - 1)] : 0;
+                    // soft sand or mud: the revs come from wheelspin and a gear change loses the
+                    // momentum, so hold the low gear until the vehicle itself is moving (docs/SEASONS.md)
+                    bool soft = false;
+                    for (const auto& w : v.wheels()) if (w.driven && surfaceProps(w.surface).sinkage >= 0.05) soft = true;
+                    if (soft && speed < 4.0 * g) rpmAfterUp = 0;
                     if (settled && !plan_.reverse && g > 0 && g < (maxGearNow() > 0 ? std::min(maxGearNow(), v.powertrain().forwardGears()) : v.powertrain().forwardGears()) && ps.engineRpm > std::min(0.62 * red, 2300.0)
                         && rpmAfterUp > 1.5 * idle && out_.throttle > 0.05) { pendingGear_ = g + 1; shiftTimer_ = 0.5; sinceShift_ = 0; }
                     else if (settled && !plan_.reverse && g > 1 && ps.engineRpm < idle * 1.35) { pendingGear_ = g - 1; shiftTimer_ = 0.5; sinceShift_ = 0; }

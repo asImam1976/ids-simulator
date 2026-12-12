@@ -657,7 +657,9 @@ struct VehicleVisual {
 struct VehicleArt::PedMesh { Mesh walk{}, down{}; ~PedMesh() { UnloadMesh(walk); UnloadMesh(down); } };
 struct VehicleArt::HazardMesh {
     Mesh goat{}, cow{}, drum{}, pole{}, post{}, hole{}, water{};
-    ~HazardMesh() { for (Mesh* m : {&goat, &cow, &drum, &pole, &post, &hole, &water}) UnloadMesh(*m); }
+    Mesh flood{};                                   // flood water around the camera (docs/SEASONS.md)
+    double floodStage = -1; long long floodX = 0, floodY = 0; double floodRange = 0;
+    ~HazardMesh() { for (Mesh* m : {&goat, &cow, &drum, &pole, &post, &hole, &water}) UnloadMesh(*m); if (flood.vertexCount) UnloadMesh(flood); }
 };
 
 namespace {
@@ -1624,7 +1626,8 @@ void VehicleArt::drawTraffic(Renderer& r, const ids::Session& s, double time, co
 // procedural shapes, no external art.
 void VehicleArt::drawHazards(Renderer& r, const ids::Session& s, const Vec3& eye, const Vec3& fwd, double range) {
     const ids::Terrain& T = s.world.terrain;
-    if (s.hazards.empty() && T.potholes().empty() && T.water().empty()) return;
+    bool flooding = T.floodStage() > 0 && T.hasDrainage();
+    if (s.hazards.empty() && T.potholes().empty() && T.water().empty() && !flooding) return;
     auto rotX = [](double a) { Mat3 m; m.c0 = {1, 0, 0}; m.c1 = {0, std::cos(a), std::sin(a)}; m.c2 = {0, -std::sin(a), std::cos(a)}; return m; };
     auto visible = [&](const Vec3& p, double rad, double rng) {
         Vec3 d = p - eye; d.z = 0;
@@ -1689,6 +1692,33 @@ void VehicleArt::drawHazards(Renderer& r, const ids::Session& s, const Vec3& eye
         Matrix M = MatrixMultiply(MatrixScale(static_cast<float>(w.area.length), static_cast<float>(w.area.width), 1.f),
                                   toMatrix(R, {w.area.center.x, w.area.center.y, level - 0.03}));
         DrawMesh(hz_->water, r.vertexMaterial(), M);
+    }
+    if (flooding || hz_->flood.vertexCount) {
+        // Flood water: flat 4 m cells at ground + flood depth (HAND model), rebuilt as the camera
+        // moves 80 m or the stage changes. Muddy brown, as river flood water in Borno and the Delta.
+        const double cell = 4.0, R = std::min(range, 320.0);
+        long long kx = static_cast<long long>(std::floor(eye.x / 80.0)), ky = static_cast<long long>(std::floor(eye.y / 80.0));
+        double stage = flooding ? T.floodStage() : 0.0;
+        if (stage != hz_->floodStage || kx != hz_->floodX || ky != hz_->floodY || R != hz_->floodRange) {
+            if (hz_->flood.vertexCount) UnloadMesh(hz_->flood);
+            hz_->flood = Mesh{};
+            hz_->floodStage = stage; hz_->floodX = kx; hz_->floodY = ky; hz_->floodRange = R;
+            if (flooding) {
+                MeshData m; const Color mud = rgb(88, 82, 60);
+                double cx = (kx + 0.5) * 80.0, cy = (ky + 0.5) * 80.0;
+                int n = static_cast<int>(R / cell);
+                for (int i = -n; i < n; ++i)
+                    for (int j = -n; j < n; ++j) {
+                        double x0 = cx + i * cell, y0 = cy + j * cell, xm = x0 + cell / 2, ym = y0 + cell / 2;
+                        double d = T.floodDepth(xm, ym);
+                        if (d < 0.02) continue;
+                        double z = T.height(xm, ym) + d;
+                        m.quad({x0, y0, z}, {x0 + cell, y0, z}, {x0 + cell, y0 + cell, z}, {x0, y0 + cell, z}, mud, 0.08f, 0);
+                    }
+                hz_->flood = m.upload();
+            }
+        }
+        if (hz_->flood.vertexCount) DrawMesh(hz_->flood, r.vertexMaterial(), toMatrix(Mat3{}, {0, 0, 0}));
     }
     for (const auto& p : T.potholes()) {
         if (!visible(p.center, p.radius, std::min(range, 120.0))) continue;

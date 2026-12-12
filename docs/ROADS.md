@@ -126,6 +126,19 @@ Notes on the exports:
 * Kaduna–Abuja highway (Katari, Rijana), Agatu, Mariga and Gbaramatu were not exported.
 * The SRTM tiles for these areas are not in the repository (about 25 MB each). Download them as described above if you re-import a map.
 
+## Seasonal maps (Maiduguri Ngadda river, Gubio, Yenagoa)
+
+Three more maps carry river data for the flood model and a soil type for the seasons: `borno_maiduguri_ngadda`, `borno_gubio` and `bayelsa_yenagoa_epie`, with route lessons `route_borno_maiduguri_ngadda` (2361 m), `route_borno_gubio` (1140 m) and `route_bayelsa_yenagoa_epie` (2209 m), all 100 with the reference driver. They were downloaded with `tools/fetch_overture.py`, which reads the OpenStreetMap roads and water that Overture Maps redistributes on a public S3 bucket. Use it when openstreetmap.org is not reachable. Eight older maps also got river data. See [SEASONS.md](SEASONS.md).
+
+Map commands for the seasons:
+
+```
+ids_roadimport map IN.osm OUT.json --srtm TILE.hgt --soil sand|clay|laterite   # rivers become the "drainage" layer
+ids_roadimport drainage MAP.json WATER.osm --srtm TILE.hgt                      # add river data to an existing map
+ids_roadimport soil MAP.json clay                                               # set the soil type
+python tools/fetch_overture.py --bbox W,S,E,N --out area.osm [--water-only]
+```
+
 ## Quick start
 
 ```bash

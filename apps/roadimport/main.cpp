@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 #include "ids/roadnet.h"
+#include "ids/seasons.h"
 
 using namespace ids;
 
@@ -16,6 +17,8 @@ static void usage() {
         "  ids_roadimport map   IN.osm|IN.xodr OUT.json [options]   convert to an IDS map\n"
         "  ids_roadimport xodr  IN.osm OUT.xodr [options]           convert OpenStreetMap to OpenDRIVE\n"
         "  ids_roadimport info  MAP                                 summary of a map (.json/.xodr/.osm)\n"
+        "  ids_roadimport drainage MAP.json WATER.osm --srtm F.hgt  add/replace the flood-model water layer of a map\n"
+        "  ids_roadimport soil  MAP.json sand|clay|laterite         set the ground type used by the seasons\n"
         "  ids_roadimport route MAP --from X,Y --to X,Y [--via X,Y]... --lesson OUT.json [options]\n\n"
         "Import options:\n"
         "  --data DIR            data directory (defaults table at DIR/roads/nigeria_defaults.json; default ./data)\n"
@@ -26,6 +29,8 @@ static void usage() {
         "  --xodr FILE           (map) also write the intermediate OpenDRIVE file\n"
         "  --base-surface NAME   ground surface away from roads (default grass)\n"
         "  --name TEXT           map name\n"
+        "  --soil NAME           ground type for the seasons: sand, clay or laterite (default; docs/SEASONS.md)\n"
+        "  --no-drainage         (OSM + SRTM) skip the rivers/streams layer of the flood model\n"
         "Route options:\n"
         "  --from/--to/--via X,Y      waypoints in map metres;  --from-geo/--to-geo/--via-geo LAT,LON in degrees\n"
         "  --lesson FILE              lesson JSON to write\n"
@@ -57,7 +62,8 @@ int main(int argc, char** argv) {
     std::string cmd = argv[1];
     std::vector<std::string> pos;
     std::string dataDir = "data", defaultsPath, xodrOut, lessonPath, id = "route_lesson", title, mapRef, vehicle = "vehicles/toyota_hilux.json";
-    std::string baseSurface = "grass", name;
+    std::string baseSurface = "grass", name, soil;
+    bool drainage = true;
     double cruise = 0, join = 12;
     OsmImportOptions oo;
     struct WP { bool geo; double a, b; };
@@ -75,6 +81,8 @@ int main(int argc, char** argv) {
         else if (a == "--xodr") xodrOut = next();
         else if (a == "--base-surface") baseSurface = next();
         else if (a == "--name") name = next();
+        else if (a == "--soil") soil = next();
+        else if (a == "--no-drainage") drainage = false;
         else if (a == "--lesson") lessonPath = next();
         else if (a == "--id") id = next();
         else if (a == "--title") title = next();
@@ -113,9 +121,38 @@ int main(int argc, char** argv) {
             if (cmd == "xodr") { odr::saveXodr(net, pos[1]); std::printf("wrote %s (%zu roads)\n", pos[1].c_str(), net.roads.size()); return 0; }
             if (!xodrOut.empty()) { odr::saveXodr(net, xodrOut); std::printf("wrote %s\n", xodrOut.c_str()); }
             Json map = roadNetworkToMap(net, ro);
+            if (!soil.empty()) map["soil"] = soilName(soilFromName(soil));
+            if (drainage && isExt(pos[0], ".osm") && !oo.srtmFiles.empty()) {
+                auto root = loadXmlFile(pos[0]);
+                Json d = osmDrainageLayer(*root, map, oo.srtmFiles, oo.elevationSmooth);
+                if (d.isObject() && d.has("lines")) {
+                    map["drainage"] = d;
+                    std::size_t pts = 0; for (auto& l : d["lines"].items()) pts += l["points"].size();
+                    std::printf("drainage: %zu water features, %zu water-line points (flood model)\n", d["lines"].size(), pts);
+                }
+            }
             map.saveFile(pos[1], 1);
             std::printf("wrote %s: %zu roads, %zu lane strips, %zu driving lanes\n", pos[1].c_str(), net.roads.size(), map["roads"].size(), map["lanes"].size());
             if (map.has("attribution")) std::printf("attribution: %s\n", map["attribution"].str().c_str());
+            return 0;
+        }
+        if (cmd == "drainage") {
+            if (pos.size() != 2 || oo.srtmFiles.empty()) { usage(); return 2; }
+            Json map = Json::loadFile(pos[0]);
+            auto root = loadXmlFile(pos[1]);
+            Json d = osmDrainageLayer(*root, map, oo.srtmFiles, oo.elevationSmooth);
+            if (!d.isObject() || !d.has("lines")) { std::fprintf(stderr, "no water features found (or the map has no geo reference)\n"); return 1; }
+            map["drainage"] = d;
+            map.saveFile(pos[0], 1);
+            std::printf("%s: drainage with %zu water features\n", pos[0].c_str(), d["lines"].size());
+            return 0;
+        }
+        if (cmd == "soil") {
+            if (pos.size() != 2) { usage(); return 2; }
+            Json map = Json::loadFile(pos[0]);
+            map["soil"] = soilName(soilFromName(pos[1]));
+            map.saveFile(pos[0], 1);
+            std::printf("%s: soil %s\n", pos[0].c_str(), map["soil"].str().c_str());
             return 0;
         }
         if (cmd == "info") {
@@ -134,6 +171,12 @@ int main(int argc, char** argv) {
             if (b.size() == 4) std::printf("bounds: x %.0f..%.0f m, y %.0f..%.0f m\n", b[0].num(), b[2].num(), b[1].num(), b[3].num());
             if (z1 >= z0) std::printf("road elevation range: %.1f m (offset %.1f m)\n", z1 - z0, map["geo"].get("elevation_offset_m", 0.0));
             for (auto& s : speeds) std::printf("speed limit %.0f km/h: %d lanes\n", s.first, s.second);
+            if (map.has("soil")) std::printf("soil: %s\n", map["soil"].str().c_str());
+            if (map.has("drainage")) {
+                std::printf("drainage: %zu water features; share of lane length flooded at stage:", map["drainage"]["lines"].size());
+                for (auto& f : floodExposure(map, {0.25, 0.5, 1.0, 1.5, 2.0, 3.0})) std::printf("  %.2g m %.0f%%", f.stage, f.laneShare * 100);
+                std::printf("\n");
+            }
             if (map["geo"].has("geo_reference")) std::printf("geo reference: %s\n", map["geo"]["geo_reference"].str().c_str());
             if (map.has("attribution")) std::printf("attribution: %s\n", map["attribution"].str().c_str());
             return 0;
