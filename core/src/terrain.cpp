@@ -1,6 +1,7 @@
 #include "ids/terrain.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 namespace ids {
 
@@ -104,6 +105,7 @@ bool Lane::project(double x, double y, double& lateral, double& along, double& h
 void Terrain::clear() {
     ramps_.clear(); zones_.clear(); water_.clear(); potholes_.clear(); lanes_.clear(); obstacles_.clear(); lights_.clear();
     roads_.clear(); controls_.clear(); roadGrid_.clear(); heightTiles_.clear(); groundHeight_ = 0; hasBounds_ = false;
+    drainage_.clear(); drainGrid_.clear(); handTiles_.clear(); soil_ = Soil::Laterite; drainageReach_ = 1500;
 }
 
 // --- imported road strips ----------------------------------------------------------------------
@@ -222,6 +224,15 @@ void Terrain::load(const Json& map) {
         wb.bed = surfaceFromName(w.get("bed", "mud"));
         water_.push_back(wb);
     }
+    // Seasons: ground type and the water features of the flood model (docs/SEASONS.md)
+    soil_ = soilFromName(map.get("soil", "laterite"));
+    drainageReach_ = std::max(50.0, map["drainage"].get("reach_m", 1500.0));
+    for (auto& l : map["drainage"]["lines"].items())
+        for (auto& p : l["points"].items()) {
+            int idx = static_cast<int>(drainage_.size());
+            drainage_.push_back({p[0].num(), p[1].num(), p[2].num()});
+            drainGrid_[cellKey(static_cast<long long>(std::floor(p[0].num() / 100.0)), static_cast<long long>(std::floor(p[1].num() / 100.0)))].push_back(idx);
+        }
     // Potholes: {"potholes": [{"id", "center": [x, y], "radius_m", "depth_m"}]}
     for (auto& ph : map["potholes"].items()) {
         Pothole p; p.id = ph.get("id", "pothole");
@@ -315,7 +326,90 @@ double WaterBody::dipAt(double x, double y) const {
 double Terrain::waterDepth(double x, double y) const {
     double d = 0;
     for (auto& w : water_) d = std::max(d, w.dipAt(x, y));
+    if (floodStage_ > 0 && !drainage_.empty()) d = std::max(d, floodDepth(x, y));
     return d;
+}
+
+// ---- HAND flood model ---------------------------------------------------------------------------
+double Terrain::handExact(double x, double y) const {
+    // nearest water-line point within reach (search the 100 m grid ring by ring)
+    long long cx = static_cast<long long>(std::floor(x / 100.0)), cy = static_cast<long long>(std::floor(y / 100.0));
+    int rings = static_cast<int>(std::ceil(drainageReach_ / 100.0)) + 1;
+    double best = drainageReach_ * drainageReach_; int bi = -1;
+    for (int r = 0; r <= rings; ++r) {
+        if (bi >= 0 && (r - 1) * 100.0 > std::sqrt(best)) break;
+        for (long long i = cx - r; i <= cx + r; ++i)
+            for (long long j = cy - r; j <= cy + r; ++j) {
+                if (std::max(std::llabs(i - cx), std::llabs(j - cy)) != static_cast<long long>(r)) continue;
+                auto it = drainGrid_.find(cellKey(i, j));
+                if (it == drainGrid_.end()) continue;
+                for (int k : it->second) {
+                    const Vec3& p = drainage_[static_cast<std::size_t>(k)];
+                    double d2 = (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y);
+                    if (d2 < best) { best = d2; bi = k; }
+                }
+            }
+    }
+    if (bi < 0) return 1e9;
+    // Only the roads and their verges carry real (SRTM) heights; the open ground between them is a
+    // flat stand-in, so the flood is modelled along the road corridors only (15 m from the edge).
+    if (!roads_.empty()) {
+        NearRoad nr[8];
+        int n = nearRoads(x, y, 15.0, nr, 8);
+        bool near = false;
+        for (int i = 0; i < n; ++i) if (nr[i].dEdge <= 15.0) near = true;
+        if (!near) return 1e9;
+    }
+    double ground = roads_.empty() ? groundHeight_ : cachedRoadHeight(x, y);
+    return ground - drainage_[static_cast<std::size_t>(bi)].z;
+}
+
+// HAND depends only on the map, so it is cached on a 4 m grid (64-cell tiles) like the road heights.
+double Terrain::hand(double x, double y) const {
+    if (drainage_.empty()) return 1e9;
+    const int N = 64; const double step = 4.0;
+    double gx = x / step, gy = y / step;
+    long long ix = static_cast<long long>(std::floor(gx)), iy = static_cast<long long>(std::floor(gy));
+    long long tx = ix >= 0 ? ix / N : -((-ix - 1) / N) - 1, ty = iy >= 0 ? iy / N : -((-iy - 1) / N) - 1;
+    long long key = cellKey(tx, ty);
+    auto it = handTiles_.find(key);
+    if (it == handTiles_.end()) {
+        if (handTiles_.size() > 4096) handTiles_.clear();
+        std::vector<float> tile(static_cast<std::size_t>((N + 1) * (N + 1)));
+        for (int j = 0; j <= N; ++j)
+            for (int i = 0; i <= N; ++i)
+                tile[static_cast<std::size_t>(j * (N + 1) + i)] = static_cast<float>(handExact((tx * N + i) * step, (ty * N + j) * step));
+        it = handTiles_.emplace(key, std::move(tile)).first;
+    }
+    const std::vector<float>& t = it->second;
+    int i = static_cast<int>(ix - tx * N), j = static_cast<int>(iy - ty * N);
+    double fx = gx - static_cast<double>(ix), fy = gy - static_cast<double>(iy);
+    auto at = [&](int a, int b) { return static_cast<double>(t[static_cast<std::size_t>(b * (N + 1) + a)]); };
+    double v00 = at(i, j), v10 = at(i + 1, j), v01 = at(i, j + 1), v11 = at(i + 1, j + 1);
+    if (std::max(std::max(v00, v10), std::max(v01, v11)) > 1e8) return 1e9;   // edge of the reach
+    return lerp(lerp(v00, v10, fx), lerp(v01, v11, fx), fy);
+}
+
+double Terrain::floodDepth(double x, double y) const {
+    if (floodStage_ <= 0 || drainage_.empty()) return 0;
+    double h = hand(x, y);
+    if (h >= floodStage_) return 0;
+    return std::min(floodStage_, floodStage_ - h);
+}
+
+Surface Terrain::seasonal(Surface raw) const {
+    if (season_ == Season::None) return raw;
+    switch (soil_) {
+        case Soil::Sand:
+            if (raw == Surface::Dirt || raw == Surface::Gravel || raw == Surface::Grass) return Surface::Sand;
+            return raw;
+        case Soil::Clay:
+            if (season_ == Season::Rainy && (raw == Surface::Dirt || raw == Surface::Grass)) return Surface::Mud;
+            return raw;
+        default:
+            if (season_ == Season::Rainy && raw == Surface::Dirt) return Surface::Mud;
+            return raw;
+    }
 }
 
 double Terrain::potholeDip(double x, double y, double R) const {
@@ -342,7 +436,9 @@ Vec3 Terrain::normal(double x, double y) const {
     return Vec3{-hx, -hy, 1}.normalized();
 }
 
-Surface Terrain::surface(double x, double y) const {
+Surface Terrain::surface(double x, double y) const { return seasonal(rawSurface(x, y)); }
+
+Surface Terrain::rawSurface(double x, double y) const {
     for (auto& w : water_) if (w.area.contains(x, y)) return w.bed;
     for (auto it = zones_.rbegin(); it != zones_.rend(); ++it) if (it->area.contains(x, y)) return it->surface;
     if (!roads_.empty()) {
@@ -356,6 +452,11 @@ Surface Terrain::surface(double x, double y) const {
 
 double Terrain::localWetness(double x, double y) const {
     for (auto& w : water_) if (w.area.contains(x, y)) return 1.0;
+    if (floodStage_ > 0 && floodDepth(x, y) > 0) return 1.0;
+    if (season_ == Season::Rainy) {   // soaked ground: unsealed surfaces stay wet between the storms
+        Surface s = surface(x, y);
+        if (s != Surface::Asphalt && s != Surface::Concrete) return 1.0;
+    }
     for (auto it = zones_.rbegin(); it != zones_.rend(); ++it) if (it->area.contains(x, y)) return it->wet ? 1.0 : wetness_;
     if (!roads_.empty()) {
         NearRoad nr[32];
@@ -367,6 +468,10 @@ double Terrain::localWetness(double x, double y) const {
 
 bool Terrain::mapWet(double x, double y) const {
     for (auto& w : water_) if (w.area.contains(x, y)) return true;
+    if (season_ == Season::Rainy) {
+        Surface s = surface(x, y);
+        if (s != Surface::Asphalt && s != Surface::Concrete) return true;
+    }
     for (auto it = zones_.rbegin(); it != zones_.rend(); ++it) if (it->area.contains(x, y)) return it->wet;
     if (!roads_.empty()) {
         NearRoad nr[32];

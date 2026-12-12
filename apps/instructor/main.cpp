@@ -488,7 +488,7 @@ struct App {
     int traineeSel = 0; bool traineeDrop = false;
     Num punctureWheel, brakeFadePct{40}, payloadKg{0}, penaltyPts{5};
     int pdItem = 0, pdState = 0; bool pdShow = true; Num fuelPct{100}, fuelRate{1};   // pre-drive check box (docs/PREDRIVE.md)
-    Num envHour{21}, envMinute{30}, envFogM{150}, envRainPct{45};
+    Num envHour{21}, envMinute{30}, envFogM{150}, envRainPct{45}, envFloodCm{50};
     Num convoyKph{30}, convoyMinGap{25}, convoyMaxGap{60};
     Field penaltyReason, noteText, remarks;
     int testSel = 0;               // driving test picked in the live view
@@ -1078,6 +1078,21 @@ static void drawLive(App& app, int W, int H) {
         if (button(r5[1], "None", moon < 0.25 ? on : BLANK)) weather("moonless");
         if (button(r5[2], "Half", moon >= 0.25 && moon < 0.75 ? on : BLANK)) weather("half_moon");
         if (button(r5[3], "Full", moon >= 0.75 ? on : BLANK)) weather("full_moon");
+        // seasons and river flooding (docs/SEASONS.md)
+        std::string season = env.get("season", "none");
+        double flood = env.get("flood_m", 0.0);
+        auto r6 = r.cells(26, 4);
+        T(r6[0].x, r6[0].y + 5, 14, kDim, "Season");
+        if (button(r6[1], "None", season == "none" ? on : BLANK)) weather("season none flood 0");
+        if (button(r6[2], "Dry", season == "dry" ? on : BLANK)) weather("dry_season");
+        if (button(r6[3], "Rainy", season == "rainy" ? on : BLANK)) weather("rainy_season");
+        auto r7 = r.cells(26, 4);
+        T(r7[0].x, r7[0].y + 5, 14, kDim, "Flood cm");
+        numbox(r7[1], app.envFloodCm, 0, 500);
+        if (button(r7[2], flood > 0 ? "Flood: ON" : "Flood", flood > 0 ? on : BLANK)) {
+            char b[48]; std::snprintf(b, sizeof b, "flood %.2f", flood > 0 ? 0.0 : app.envFloodCm.v / 100.0); weather(b);
+        }
+        T(r7[3].x, r7[3].y + 5, 14, flood > 0 ? kWarn : kDim, flood > 0 ? "%.2f m" : "-", flood);
     }
     sectionTitle(r, "DRIVING TEST");
     {

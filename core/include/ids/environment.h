@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <string>
 #include "ids/json.h"
+#include "ids/seasons.h"
 
 namespace ids {
 
@@ -31,6 +32,8 @@ struct Environment {
     bool streetLights = true;         // street lights where the map has them switch on at dusk
     double moonlight = 0.0;           // moonlight at night 0 (moonless, starlight only) .. 1 (full moon high in a
                                       // clear sky); set by the lesson or instructor, cut by cloud and rain
+    Season season = Season::None;     // dry season (loose sand on sandy soil) / rainy season (soaked ground, mud)
+    double floodM = 0.0;              // flood stage above the drainage water line [m] (HAND model, docs/SEASONS.md); 0 = none
 
     // ---- derived values (pure functions of the settings)
     double sunElevationDeg() const;

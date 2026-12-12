@@ -225,6 +225,7 @@ void Session::reset() {
         logLine(0, b);
     }
     if (!world.terrain.water().empty()) logLine(0, "water crossings: " + std::to_string(world.terrain.water().size()));
+    if (env.floodM > 0 && !world.terrain.hasDrainage()) logLine(0, "flood stage set, but this map has no drainage data (rebuild it from OpenStreetMap with SRTM): no flood water");
     if (!predriveErr.empty()) logLine(0, predriveErr);
     if (predrive.required()) logLine(0, "first parade check required before driving (" + predrive.drill() + ", " + std::to_string(predrive.items().size()) + " items)");
     if (traffic.enabled() && trafficCfg_.enabled)
@@ -240,6 +241,8 @@ bool Session::finished() const {
 void Session::applyEnvironmentToWorld() {
     world.terrain.setWetness(env.wetness);
     world.terrain.setWaterFilm(env.waterFilmMm());
+    world.terrain.setSeason(env.season);
+    world.terrain.setFloodStage(env.floodM);
     TrafficConditions tc;
     double vis = env.visibilityM(), day = env.daylight();
     double seeing = vis;
@@ -247,6 +250,7 @@ void Session::applyEnvironmentToWorld() {
     double w = clamp(env.wetness * 1.25, 0.0, 1.0);
     if (seeing < 5000) tc.maxSpeed = Environment::stoppingSpeedKph(seeing, lerp(6.0, 4.0, w), 1.2) / 3.6;
     tc.speedScale = 1.0 - 0.18 * clamp(env.rain, 0.0, 1.0);
+    if (env.floodM > 0 && world.terrain.hasDrainage()) tc.speedScale *= 0.8;   // flood season: traffic goes carefully
     tc.headwayScale = 1.0 + 0.5 * w + (vis < 300 ? 0.5 : 0.0);
     tc.cornerScale = 1.0 - 0.3 * w;
     tc.decelScale = 1.0 - 0.2 * w;
@@ -255,8 +259,23 @@ void Session::applyEnvironmentToWorld() {
 }
 
 DriverConditions Session::driverConditions(int slot) const {
-    if (slot < 0 || slot >= slots() || condRules_.empty()) return DriverConditions{};
-    return ConditionsAssessor::recommended(conditionsRulesOf(slot), env, world, slot);
+    if (slot < 0 || slot >= slots()) return DriverConditions{};
+    DriverConditions d = condRules_.empty() ? DriverConditions{} : ConditionsAssessor::recommended(conditionsRulesOf(slot), env, world, slot);
+    // Water on the road ahead (fords, flood water): slow gently (1.2 m/s2) to walking pace before it,
+    // so there is no bow wave over the air intake (docs/OFFROAD.md, docs/SEASONS.md).
+    if (world.terrain.hasWater() && slot < static_cast<int>(world.vehicles.size())) {
+        const Vehicle& v = *world.vehicles[static_cast<std::size_t>(slot)];
+        Vec3 p = v.position(), f = v.frame().c0;
+        double fl = std::hypot(f.x, f.y);
+        if (fl > 1e-6) {
+            f.x /= fl; f.y /= fl;
+            double spd = std::max(0.0, v.telemetry().forwardSpeed);
+            double look = std::max(30.0, spd * spd / (2 * 1.2) + 15.0);
+            for (double a = -2.0; a <= look; a += 2.0)
+                if (world.terrain.waterDepth(p.x + f.x * a, p.y + f.y * a) > 0.05) { d.maxKph = std::min(d.maxKph, 7.0); break; }
+        }
+    }
+    return d;
 }
 
 void Session::logLine(double t, const std::string& s) {
@@ -492,8 +511,10 @@ Json Session::commandForSlot(const std::string& rawCmd, int slot) {
         }
     }
     else if (c == "wet") { std::string on; is >> on; env.applyPreset(on != "off" ? "wet" : "dry"); applyEnvironmentToWorld(); }
-    else if (c == "weather") {
+    else if (c == "weather" || c == "season" || c == "flood") {
+        // "season rainy flood 0.6" and "flood 0.6" are shorthands for the same weather settings
         std::string rest, e; std::getline(is, rest);
+        if (c != "weather") rest = c + " " + rest;
         if (!env.apply(rest, &e)) { r["ok"] = false; r["error"] = e; }
         else { applyEnvironmentToWorld(); r["environment"] = env.toJson(); }
     }
@@ -557,13 +578,13 @@ Json Session::commandForSlot(const std::string& rawCmd, int slot) {
 
     if (r["ok"].boolean() && c == "hazard" && !affectsSim) return r;   // status query
     if (r["ok"].boolean() && c != "status" && c != "convoy") {
-        bool global = c == "pause" || c == "resume" || c == "estop" || c == "wet" || c == "weather" || c == "convoy_order";
+        bool global = c == "pause" || c == "resume" || c == "estop" || c == "wet" || c == "weather" || c == "season" || c == "flood" || c == "convoy_order";
         std::string tag = shared && !global ? "[" + slotLabel(slot) + "] " : std::string();
         logLine(t, tag + (scripted ? "event " : (c == "trailer" || c == "winch" || c == "tow" ? "control " : "instructor ")) + cmdLine);
         std::string rec = slot > 0 ? "@" + std::to_string(slot) + " " + cmdLine : cmdLine;
         if (!scripted && affectsSim) recCommands_.push_back({world.tickCount(), rec});
         if (!scripted && c == "note") recCommands_.push_back({world.tickCount(), rec});
-        if (c == "weather" || c == "wet") logLine(t, "conditions now: " + env.summary());
+        if (c == "weather" || c == "wet" || c == "season" || c == "flood") logLine(t, "conditions now: " + env.summary());
     }
     const auto& tel = v.telemetry();
     r["time"] = std::round(t * 100) / 100; r["paused"] = paused; r["speed_kph"] = std::round(tel.speedKph * 10) / 10; r["score"] = as.score();

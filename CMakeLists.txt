@@ -160,6 +160,12 @@ if(IDS_BUILD_TESTS)
   target_link_libraries(ids_hazard_tests PRIVATE idscore)
   target_compile_definitions(ids_hazard_tests PRIVATE IDS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
   add_test(NAME ids_hazard_tests COMMAND ids_hazard_tests)
+
+  # Seasons: dry-season sand, rainy-season mud, HAND river-flood model, seasonal maps (docs/SEASONS.md)
+  add_executable(ids_season_tests tests/test_seasons.cpp)
+  target_link_libraries(ids_season_tests PRIVATE idscore)
+  target_compile_definitions(ids_season_tests PRIVATE IDS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+  add_test(NAME ids_season_tests COMMAND ids_season_tests)
 endif()
 
 # trainee records command-line tool (import, list, export, verify)

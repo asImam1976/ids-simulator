@@ -6,6 +6,7 @@
 #include "ids/controls.h"
 #include "ids/json.h"
 #include "ids/math.h"
+#include "ids/seasons.h"
 
 namespace ids {
 
@@ -123,9 +124,28 @@ public:
     double rolling(double x, double y) const;
     // Standing water on sealed surfaces at (x, y) [mm] (aquaplaning; see vehicle.cpp).
     double waterFilm(double x, double y) const;
-    // Water crossings: depth of water over the ground at (x, y) [m] (0 on dry land) and the water
-    // surface height there (ground height + depth).
+    // Water crossings and flood water: depth of water over the ground at (x, y) [m] (0 on dry land).
+    // The water surface is at height(x, y) + waterDepth(x, y).
     double waterDepth(double x, double y) const;
+    // True when there is any water on the map (fords, or a flood stage over a map with drainage).
+    bool hasWater() const { return !water_.empty() || (floodStage_ > 0 && !drainage_.empty()); }
+
+    // ---- seasons (docs/SEASONS.md)
+    // Dry season: on sandy soil unsealed roads and open ground are loose sand. Rainy season: the
+    // ground is soaked (unsealed surfaces always wet) and on clay or laterite dirt turns to mud.
+    void setSeason(Season s) { season_ = s; }
+    Season season() const { return season_; }
+    Soil soil() const { return soil_; }
+    // Flood stage [m] above the drainage water line (HAND model); 0 = no flood.
+    void setFloodStage(double m) { floodStage_ = m < 0 ? 0 : m; }
+    double floodStage() const { return floodStage_; }
+    bool hasDrainage() const { return !drainage_.empty(); }
+    // Height above nearest drainage [m] (1e9 when no water feature is within reach).
+    double hand(double x, double y) const;
+    // Flood water depth at (x, y) for the current stage [m].
+    double floodDepth(double x, double y) const;
+    // The surface a raw map surface becomes in the current season on this map's soil.
+    Surface seasonal(Surface raw) const;
     const std::vector<WaterBody>& water() const { return water_; }
     // Potholes: extra drop of a tyre of radius `wheelRadius` whose contact point is at (x, y) [m].
     double potholeDip(double x, double y, double wheelRadius) const;
@@ -171,6 +191,14 @@ private:
     double localWetness(double x, double y) const;   // 1 inside wet zones/strips, else wetness_
     std::vector<StreetLight> lights_;
     std::vector<WaterBody> water_;
+    Season season_ = Season::None;
+    Soil soil_ = Soil::Laterite;
+    double floodStage_ = 0, drainageReach_ = 1500;
+    std::vector<Vec3> drainage_;                                   // water-line points (x, y, water level z)
+    std::unordered_map<long long, std::vector<int>> drainGrid_;    // 100 m cells -> drainage point indices
+    double handExact(double x, double y) const;
+    mutable std::unordered_map<long long, std::vector<float>> handTiles_;
+    Surface rawSurface(double x, double y) const;
     std::vector<Pothole> potholes_;
     std::vector<Ramp> ramps_;
     std::vector<SurfaceZone> zones_;
