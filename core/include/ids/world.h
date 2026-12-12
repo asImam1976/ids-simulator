@@ -30,6 +30,7 @@ struct DynamicBody {
     double length = 4.5, width = 1.8, height = 1.5;   // pedestrian: length = width = diameter
     Vec3 velocity;
     double mass = 1300;
+    std::string label;         // name in collision events (hazard figures); empty = "pedestrian N" / "traffic vehicle N"
     int hitBy = -1;            // index of the last trainee vehicle that touched it this tick
     double hitSpeed = 0;       // relative impact speed [m/s]
 };

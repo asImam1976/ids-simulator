@@ -48,6 +48,8 @@ struct Lesson {
     bool wet = false;
     Json environment;              // "environment" block: time of day, rain, fog, haze (environment.h)
     Json conditions;               // "conditions" block: scoring of lights and speed for the conditions (conditions.h)
+    Json hazards;                  // "hazards" array and "hazard_scoring" block (hazards.h, docs/HAZARDS.md)
+    Json hazardScoring;
     bool engineRunning = false;    // start with engine running (skips starting procedure)
     double timeLimit = 600;
     double passMark = 70;

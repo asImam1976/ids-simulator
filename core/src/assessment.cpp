@@ -41,6 +41,8 @@ Lesson Lesson::loadFile(const std::string& path, const std::string& dataDir) {
     L.wet = j.getBool("wet", false);
     L.environment = j["environment"];
     L.conditions = j["conditions"];
+    L.hazards = j["hazards"];
+    L.hazardScoring = j["hazard_scoring"];
     L.engineRunning = j["start"].getBool("engine_running", false);
     L.timeLimit = j.get("time_limit_s", 600.0);
     L.passMark = j.get("pass_mark", 70.0);
@@ -467,6 +469,64 @@ void Assessor::update(const World& world, const std::vector<SimEvent>& simEvents
                     add(t, name, b, pen, r.getBool("critical", false));
                 }
             } else { s.timer = 0; s.active = false; }
+        } else if (type == "water_crossing") {
+            // Fords (docs/OFFROAD.md): cross at walking pace (bow wave), never deeper than the vehicle's
+            // fording depth, do not stop in the water, keep the engine running (air intake), and dry the
+            // brakes with light braking soon after leaving the water. Thresholds are PLACEHOLDERS.
+            const WaterState& w = v.water();
+            if (w.inWater) {
+                if (!(s.flags & 1u)) { s.flags |= 1u; s.timer = 0; s.accum = 0; measured_[name + "_crossings"] = measured_[name + "_crossings"].num(0) + 1; }
+                measured_[name + "_max_depth_m"] = std::max(measured_[name + "_max_depth_m"].num(0), std::round(w.depth * 100) / 100);
+                double maxK = r.get("max_kph", 8.0);
+                if (kph > maxK + 1) {
+                    s.accum += dt;
+                    if (s.accum > r.get("min_duration_s", 1.0) && !(s.flags & 2u)) {
+                        s.flags |= 2u;
+                        char b[128]; std::snprintf(b, sizeof b, "crossing water at %.0f km/h (max %.0f km/h): the bow wave floods the engine bay", kph, maxK);
+                        add(t, name, b, pen, false);
+                    }
+                }
+                double limit = r.get("max_depth_m", v.profile().fordingDepth);
+                if (w.depth > limit + 0.02 && !(s.flags & 4u)) {
+                    s.flags |= 4u;
+                    char b[128]; std::snprintf(b, sizeof b, "entered water %.2f m deep, beyond the vehicle's fording depth of %.2f m", w.depth, limit);
+                    add(t, name, b, r.get("depth_penalty", 25.0), r.getBool("critical_depth", true));
+                }
+                if (still) {
+                    s.timer += dt;
+                    if (s.timer > r.get("max_stop_s", 5.0) && !(s.flags & 32u)) { s.flags |= 32u; add(t, name, "stopped in the water", r.get("stop_penalty", 5.0), false); }
+                } else s.timer = 0;
+            } else if (s.flags & 1u) {
+                s.flags &= ~(1u | 2u | 32u);
+                s.flags |= 16u; s.refPos = pos; s.aux = 0;      // now dry the brakes
+            }
+            if (w.hydrolocked && !(s.flags & 8u)) {
+                s.flags |= 8u;
+                add(t, name, "engine drowned: water reached the air intake", r.get("hydrolock_penalty", 30.0), r.getBool("critical_hydrolock", true));
+            }
+            if (s.flags & 16u) {
+                if (in.brake > 0.05 && kph > 3) s.aux += dt;
+                if (s.aux > r.get("dry_brake_s", 1.5)) { s.flags &= ~16u; measured_[name + "_brakes_dried"] = true; }
+                else if (std::hypot(pos.x - s.refPos.x, pos.y - s.refPos.y) > r.get("dry_within_m", 100.0)) {
+                    s.flags &= ~16u;
+                    add(t, name, "did not dry the brakes after the water crossing", r.get("dry_penalty", 3.0), false);
+                }
+            }
+        } else if (type == "soft_ground") {
+            // Sand and mud: bogging in (wheels or tracks spinning with the vehicle at a standstill).
+            Surface sf = world.terrain.surface(pos.x, pos.y);
+            bool soft = sf == Surface::Sand || sf == Surface::Mud;
+            double spin = 0;
+            if (v.tracked()) spin = std::max(std::fabs(v.trackState().omega[0]), std::fabs(v.trackState().omega[1])) * v.profile().tracks.sprocketRadius;
+            else for (auto& wh : v.wheels()) if (wh.driven) spin = std::max(spin, std::fabs(wh.omega) * wh.tyre.radius);
+            if (soft && speed < 0.3 && spin > r.get("spin_mps", 2.0)) {
+                s.timer += dt;
+                if (!s.active && s.timer > r.get("min_duration_s", 3.0)) {
+                    s.active = true;
+                    measured_[name + "_bogged"] = measured_[name + "_bogged"].num(0) + 1;
+                    add(t, name, std::string("bogged down: wheelspin on ") + surfaceName(sf) + " (ease off, reverse out, lower tyre pressure)", pen, r.getBool("critical", false));
+                }
+            } else if (speed > 1.0) { s.timer = 0; s.active = false; }
         } else if (type == "descent_control") {
             // Steep descents: keep the speed down and stay in gear (no coasting with the clutch down or in neutral).
             double grade = -std::tan(tel.pitch) * 100 * (tel.forwardSpeed >= 0 ? 1 : -1);   // + = going downhill

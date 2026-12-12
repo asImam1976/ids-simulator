@@ -71,7 +71,7 @@ void World::collideDynamics(Vehicle& v, int vi, double tOffset, bool trailer) {
         Vec3 c = d.center + d.velocity * tOffset;
         double reach = reachV + std::max(d.length, d.width) * 0.6;
         if (std::fabs(c.x - vp.x) > reach || std::fabs(c.y - vp.y) > reach) continue;
-        std::string key = (d.pedestrian ? "pedestrian " : "traffic vehicle ") + std::to_string(d.id) + (trailer ? " (trailer)" : "");
+        std::string key = (d.label.empty() ? (d.pedestrian ? "pedestrian " : "traffic vehicle ") + std::to_string(d.id) : d.label) + (trailer ? " (trailer)" : "");
         bool hit = false;
         double cs = std::cos(d.heading), sn = std::sin(d.heading);
         if (d.pedestrian) {

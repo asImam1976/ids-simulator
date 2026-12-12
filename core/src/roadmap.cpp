@@ -33,7 +33,7 @@ bool isDrivingType(const std::string& t) {
 
 // Surface for a lane: explicit material wins, then the lane type table, then the default.
 std::string laneSurface(const odr::Lane& l, const Json& defaults) {
-    static const char* known[] = {"asphalt", "concrete", "gravel", "dirt", "grass", "mud"};
+    static const char* known[] = {"asphalt", "concrete", "gravel", "dirt", "grass", "mud", "sand"};
     if (!l.material.empty()) {
         std::string m = l.material;
         for (auto& k : known) if (m == k) return m;

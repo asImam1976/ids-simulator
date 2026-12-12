@@ -97,6 +97,9 @@ struct SessionRecord {
     Json metrics = Json::object();
     Json notes = Json::array();           // instructor notes made during the session [{t, text}]
     std::string remarks;                  // instructor debrief remarks
+    // Debrief notes added while going through the replay [{id, t, text, audio, audio_s, by, by_name, at}]
+    // (ids/debrief.h). Changed only through add/removeDebriefNote, never by updateSession.
+    Json debrief = Json::array();
     std::string replayFile;               // relative to the records folder ("" if none)
     std::string stateHash;                // final state hash of the recording
     int verified = -1;                    // replay re-simulation check: -1 not checked, 0 mismatch, 1 match
@@ -207,6 +210,14 @@ public:
     bool updateSession(const SessionRecord& rec, std::string* error = nullptr);
     Json loadRecording(const SessionRecord& rec) const;               // null Json if missing
     std::vector<LessonProgress> progress(const std::string& traineeId) const;
+
+    // ---- debrief notes (core/src/debrief.cpp): a text and/or voice note (16-bit PCM WAV) pinned to a
+    // moment of a saved session. Allowed after sign-off too (they do not change the assessment).
+    // Anyone with RunSessions may add; the author or a chief instructor may remove. Returns the note id.
+    std::string addDebriefNote(const std::string& sessionId, double t, const std::string& text, const std::string& wav = "",
+                               std::string* error = nullptr);
+    bool removeDebriefNote(const std::string& sessionId, const std::string& noteId, std::string* error = nullptr);
+    std::string loadDebriefAudio(const std::string& sessionId, const std::string& noteId) const;   // WAV bytes, "" if none
 
     // export
     bool exportCsv(const std::string& path, const std::string& traineeId = "") const;   // all trainees if empty

@@ -1,9 +1,10 @@
 #include "ids/terrain.h"
+#include <algorithm>
 #include <cmath>
 
 namespace ids {
 
-static const char* kSurfNames[] = {"asphalt", "concrete", "gravel", "dirt", "grass", "mud"};
+static const char* kSurfNames[] = {"asphalt", "concrete", "gravel", "dirt", "grass", "mud", "sand"};
 
 const char* surfaceName(Surface s) { return kSurfNames[static_cast<int>(s)]; }
 Surface surfaceFromName(const std::string& n) {
@@ -13,14 +14,25 @@ Surface surfaceFromName(const std::string& n) {
 
 SurfaceProps surfaceProps(Surface s) {
     switch (s) {
-        case Surface::Asphalt:  return {1.00, 0.70, 0.012, 0.000};
-        case Surface::Concrete: return {1.00, 0.75, 0.011, 0.000};
-        case Surface::Gravel:   return {0.65, 0.85, 0.030, 0.010};
-        case Surface::Dirt:     return {0.60, 0.65, 0.040, 0.015};
-        case Surface::Grass:    return {0.50, 0.70, 0.060, 0.010};
-        case Surface::Mud:      return {0.35, 0.90, 0.100, 0.020};
-        default:                return {1.0, 0.7, 0.012, 0.0};
+        case Surface::Asphalt:  return {1.00, 0.70, 0.012, 0.000, 0.000};
+        case Surface::Concrete: return {1.00, 0.75, 0.011, 0.000, 0.000};
+        case Surface::Gravel:   return {0.65, 0.85, 0.030, 0.010, 0.000};
+        case Surface::Dirt:     return {0.60, 0.65, 0.040, 0.015, 0.010};
+        case Surface::Grass:    return {0.50, 0.70, 0.060, 0.010, 0.010};
+        case Surface::Mud:      return {0.35, 0.90, 0.100, 0.020, 0.060};
+        // Loose dry sand: modest grip, high rolling resistance from sinkage; wet sand is firmer
+        // (muWetScale > 1, and softSoilRolling() halves the sinkage). PROVISIONAL generic values.
+        case Surface::Sand:     return {0.55, 1.10, 0.080, 0.012, 0.100};
+        default:                return {1.0, 0.7, 0.012, 0.0, 0.0};
     }
+}
+
+double softSoilRolling(Surface s, bool wet, double pressureKpa) {
+    double k = surfaceProps(s).sinkage;
+    if (k <= 0) return 0;
+    if (wet) k *= (s == Surface::Sand) ? 0.5 : (s == Surface::Dirt ? 3.0 : 1.3);   // wet sand firms up, wet earth turns soft
+    double p = pressureKpa > 0 ? pressureKpa : 250;
+    return k * clamp(std::sqrt(p / 200.0), 0.6, 1.9);
 }
 
 static OrientedRect rectFrom(const Json& j) {
@@ -90,7 +102,7 @@ bool Lane::project(double x, double y, double& lateral, double& along, double& h
 }
 
 void Terrain::clear() {
-    ramps_.clear(); zones_.clear(); lanes_.clear(); obstacles_.clear(); lights_.clear();
+    ramps_.clear(); zones_.clear(); water_.clear(); potholes_.clear(); lanes_.clear(); obstacles_.clear(); lights_.clear();
     roads_.clear(); controls_.clear(); roadGrid_.clear(); heightTiles_.clear(); groundHeight_ = 0; hasBounds_ = false;
 }
 
@@ -202,6 +214,22 @@ void Terrain::load(const Json& map) {
         sl.height = l.size() > 2 ? l[2].num(8.0) : 8.0;
         lights_.push_back(sl);
     }
+    // Water crossings: {"water": [{"id", "center", "heading_deg", "length", "width", "depth_m", "bank_m", "bed"}]}
+    for (auto& w : map["water"].items()) {
+        WaterBody wb; wb.id = w.get("id", "ford"); wb.area = rectFrom(w);
+        wb.depth = std::max(0.0, w.get("depth_m", 0.6));
+        wb.bank = std::max(0.5, w.get("bank_m", 4.0));
+        wb.bed = surfaceFromName(w.get("bed", "mud"));
+        water_.push_back(wb);
+    }
+    // Potholes: {"potholes": [{"id", "center": [x, y], "radius_m", "depth_m"}]}
+    for (auto& ph : map["potholes"].items()) {
+        Pothole p; p.id = ph.get("id", "pothole");
+        p.center = {ph["center"][0].num(), ph["center"][1].num(), 0};
+        p.radius = std::max(0.05, ph.get("radius_m", 0.45));
+        p.depth = std::max(0.0, ph.get("depth_m", 0.12));
+        potholes_.push_back(p);
+    }
     for (auto& r : map["ramps"].items()) {
         Ramp rp; rp.area = rectFrom(r);
         rp.grade = r.get("grade_percent", 10.0) / 100.0;
@@ -271,7 +299,40 @@ double Terrain::height(double x, double y) const {
     Surface s = surface(x, y);
     double rough = surfaceProps(s).roughness;
     if (rough > 0) h += rough * (std::sin(x * 2.1) * std::sin(y * 1.7) + 0.5 * std::sin(x * 5.3 + y * 4.1));
+    for (auto& w : water_) h -= w.dipAt(x, y);
     return h;
+}
+
+double WaterBody::dipAt(double x, double y) const {
+    if (!area.contains(x, y)) return 0;
+    double s, t; area.toLocal(x, y, s, t);
+    // entry/exit banks `bank` long; the sides are steeper on a narrow crossing so the bed keeps its full depth
+    double sideBank = std::min(bank, area.width * 0.25);
+    double k = std::min(clamp((area.length * 0.5 - std::fabs(s)) / bank, 0.0, 1.0), clamp((area.width * 0.5 - std::fabs(t)) / sideBank, 0.0, 1.0));
+    return depth * k * k * (3 - 2 * k);
+}
+
+double Terrain::waterDepth(double x, double y) const {
+    double d = 0;
+    for (auto& w : water_) d = std::max(d, w.dipAt(x, y));
+    return d;
+}
+
+double Terrain::potholeDip(double x, double y, double R) const {
+    double dip = 0;
+    for (auto& p : potholes_) {
+        double dx = x - p.center.x, dy = y - p.center.y;
+        double r2 = dx * dx + dy * dy;
+        if (r2 >= p.radius * p.radius) continue;
+        // the tyre rests on the nearest rim: it reaches down R - sqrt(R^2 - a^2), a = distance to the rim
+        double a = std::min(p.radius - std::sqrt(r2), R * 0.999);
+        dip = std::max(dip, std::min(p.depth, R - std::sqrt(R * R - a * a)));
+    }
+    return dip;
+}
+
+void Terrain::removePotholes(const std::string& prefix) {
+    potholes_.erase(std::remove_if(potholes_.begin(), potholes_.end(), [&](const Pothole& p) { return p.id.rfind(prefix, 0) == 0; }), potholes_.end());
 }
 
 Vec3 Terrain::normal(double x, double y) const {
@@ -282,6 +343,7 @@ Vec3 Terrain::normal(double x, double y) const {
 }
 
 Surface Terrain::surface(double x, double y) const {
+    for (auto& w : water_) if (w.area.contains(x, y)) return w.bed;
     for (auto it = zones_.rbegin(); it != zones_.rend(); ++it) if (it->area.contains(x, y)) return it->surface;
     if (!roads_.empty()) {
         NearRoad nr[32];
@@ -293,6 +355,7 @@ Surface Terrain::surface(double x, double y) const {
 }
 
 double Terrain::localWetness(double x, double y) const {
+    for (auto& w : water_) if (w.area.contains(x, y)) return 1.0;
     for (auto it = zones_.rbegin(); it != zones_.rend(); ++it) if (it->area.contains(x, y)) return it->wet ? 1.0 : wetness_;
     if (!roads_.empty()) {
         NearRoad nr[32];
@@ -303,6 +366,7 @@ double Terrain::localWetness(double x, double y) const {
 }
 
 bool Terrain::mapWet(double x, double y) const {
+    for (auto& w : water_) if (w.area.contains(x, y)) return true;
     for (auto it = zones_.rbegin(); it != zones_.rend(); ++it) if (it->area.contains(x, y)) return it->wet;
     if (!roads_.empty()) {
         NearRoad nr[32];

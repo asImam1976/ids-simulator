@@ -28,11 +28,13 @@
 #include "raygui.h"
 
 #include "ids/analytics.h"
+#include "ids/debrief.h"
 #include "ids/records.h"
 #include "ids/replay_player.h"
 #include "ids/session.h"
 #include "ids/update.h"
 #include "station_link.h"
+#include "voice.h"
 
 using namespace ids;
 namespace fs = std::filesystem;
@@ -245,6 +247,7 @@ static Color surfaceColor(Surface s, bool wet) {
         case Surface::Dirt: c = {120, 92, 62, 255}; break;
         case Surface::Grass: c = {52, 84, 50, 255}; break;
         case Surface::Mud: c = {86, 66, 46, 255}; break;
+        case Surface::Sand: c = {180, 156, 110, 255}; break;
         default: c = {60, 60, 60, 255};
     }
     if (wet) { c.r = static_cast<unsigned char>(c.r * 0.75); c.g = static_cast<unsigned char>(c.g * 0.8); c.b = static_cast<unsigned char>(std::min(255, c.b + 25)); }
@@ -450,6 +453,9 @@ struct StationUi {
     bool primed = false;   // first status seen (no auto-save for a lesson that had already finished)
     MapView map;
     int logScroll = 0;
+    // class dashboard
+    MapView classMap;
+    std::size_t critSeen = 0, critScanned = 0; double alertUntil = -1;   // critical errors in the station log
 };
 
 struct App {
@@ -472,7 +478,8 @@ struct App {
     std::vector<std::unique_ptr<StationLink>> stations;
     std::vector<StationUi> ui;
     int active = 0;
-    int view = 0;   // 0 live, 1 replay, 2 trainees, 3 reports, 4 accounts
+    int view = 0;   // 0 live, 1 replay, 2 trainees, 3 reports, 4 accounts, 5 class dashboard
+    int confirmAll = 0;   // class dashboard: 1 = asking to e-stop every station
     Field instructor;
     std::string toast; double toastUntil = 0; Color toastColor = kText;
     std::string updateNote;     // "Update 0.1.2 available" in the status bar (docs/UPDATES.md)
@@ -495,9 +502,16 @@ struct App {
     double pendingSeek = -1;
     bool scrubbing = false;
     MapView replayMap;
-    int replayListScroll = 0, replayListActive = -1, replayEventScroll = 0, replayEventActive = -1;
+    int replayListScroll = 0, replayListActive = -1;
     std::vector<std::pair<float, float>> replayPath;
     bool replayVerifiedStored = false;
+    // debrief: numbered faults, notes and voice notes pinned to the replay (docs/INSTRUCTOR.md §12)
+    Field debriefText;
+    bool stopAtFaults = false;
+    double lastPlayT = 0;
+    int debriefScroll = 0, debriefActive = -1;
+    VoiceRecorder voice; double voiceAt = 0;
+    bool audioReady = false, haveNoteSound = false; Sound noteSound{};
 
     // trainees
     Field search, fId, fRank, fName, fUnit, fCourse, fNotes;
@@ -614,40 +628,59 @@ static void openReplay(App& app, const Json& rec, const std::string& title, cons
     app.player = std::move(p);
     app.replayTitle = title; app.replaySessionId = sessionId; app.replayTrainee = rec.get("trainee_id", "");
     app.replayT = 0; app.playing = false; app.replayPath.clear(); app.replayVerifiedStored = false;
-    app.replayEventActive = -1; app.replayMap.follow = true;
+    app.replayMap.follow = true;
+    app.debriefActive = -1; app.debriefScroll = 0; app.lastPlayT = 0;
+    if (app.voice.recording()) { app.voice.stop(); app.voice.take(); }
     app.view = 1;
     app.say("Replaying " + title + ": re-simulating from the recorded inputs", kAccent);
 }
 
 // ----------------------------------------------------------------------------- views
 
+static const float kTabsW = 6 * 92 + 5 * 2 + 16;   // the view tabs at the right of the top bar
+
 static void drawTopBar(App& app, int W) {
     DrawRectangle(0, 0, W, 48, {18, 20, 25, 255});
     T(14, 11, 22, kText, "IDS Instructor Station");
+    const UserAccount* me = app.db.currentUser();
+    std::string who = me ? me->displayName() + "  (" + roleTitle(me->role) + ")" : "not logged in";
+    float wx = static_cast<float>(W) - kTabsW - 4 - 96 - 10 - TW(who, 15);
+    // station tabs: full labels when they fit before the user name, else names only, else squeezed
+    std::vector<std::string> full, shortL;
+    float fullW = 0, shortW = 0;
+    for (std::size_t i = 0; i < app.stations.size(); ++i) {
+        auto& s = *app.stations[i];
+        std::string nm = s.info().isObject() && s.info().getBool("shared", false) ? s.info().get("slot_label", "Station") : "Station " + std::to_string(i + 1);
+        full.push_back(nm + "  " + s.label()); shortL.push_back(nm);
+        fullW += TW(full.back(), 15) + 48; shortW += TW(nm, 15) + 48;
+    }
+    float avail = wx - 12 - 270;
+    bool compact = fullW > avail;
+    float squeeze = compact && shortW > avail && shortW > 0 ? avail / shortW : 1.f;
     float x = 270;
     for (std::size_t i = 0; i < app.stations.size(); ++i) {
         auto& s = *app.stations[i];
-        std::string lbl = (s.info().isObject() && s.info().getBool("shared", false) ? s.info().get("slot_label", "Station") : "Station " + std::to_string(i + 1)) + "  " + s.label();
-        float w = TW(lbl, 15) + 40;
+        std::string lbl = compact ? shortL[i] : full[i];
+        float w = (TW(lbl, 15) + 40) * squeeze;
         Rectangle r{x, 8, w, 32};
         bool sel = static_cast<int>(i) == app.active;
         DrawRectangleRec(r, sel ? Color{44, 70, 110, 255} : Color{36, 40, 48, 255});
         DrawRectangleLinesEx(r, 1, sel ? kAccent : Color{70, 78, 94, 255});
         DrawCircle(static_cast<int>(x + 14), 24, 6, s.online() ? (s.telemetryLive(GetTime()) ? kGood : kWarn) : kBad);
-        T(x + 26, 15, 15, kText, "%s", lbl.c_str());
+        T(x + 26, 15, 15, kText, "%s", clip(lbl, 15, w - 30).c_str());
         if (CheckCollisionPointRec(GetMousePosition(), r) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) app.active = static_cast<int>(i);
-        x += w + 8;
+        x += w + 8 * squeeze;
     }
-    const UserAccount* me = app.db.currentUser();
-    std::string who = me ? me->displayName() + "  (" + roleTitle(me->role) + ")" : "not logged in";
-    float wx = static_cast<float>(W) - 530 - 96 - 10 - TW(who, 15);
     T(wx, 15, 15, me ? kText : kWarn, "%s", who.c_str());
-    if (me && button({static_cast<float>(W) - 530 - 96, 9, 90, 30}, "Sign out")) {
+    if (me && button({static_cast<float>(W) - kTabsW - 4 - 96, 9, 90, 30}, "Sign out")) {
         app.db.logout(); app.loginPw.v.clear(); app.loginMsg = "Signed out"; app.view = 0;
     }
-    int v = app.view;
-    GuiToggleGroup({static_cast<float>(W) - 526, 9, 102, 30}, "LIVE;REPLAY;TRAINEES;REPORTS;ACCOUNTS", &v);
-    app.view = v;
+    // tabs in screen order; view ids stay as they were (CLASS = 5) so --view and other code keep working
+    static const int kTabView[] = {0, 5, 1, 2, 3, 4};
+    int v = 0;
+    for (int k = 0; k < 6; ++k) if (kTabView[k] == app.view) v = k;
+    GuiToggleGroup({static_cast<float>(W) - kTabsW, 9, 92, 30}, "LIVE;CLASS;REPLAY;TRAINEES;REPORTS;ACCOUNTS", &v);
+    app.view = kTabView[std::clamp(v, 0, 5)];
 }
 
 static void drawStatusBar(App& app, int W, int H) {
@@ -660,6 +693,30 @@ static void drawStatusBar(App& app, int W, int H) {
     if (GetTime() < app.toastUntil) T(static_cast<float>(W) * 0.45f, static_cast<float>(H) - 21, 15, app.toastColor, "%s", app.toast.c_str());
 }
 
+// A critical error in a station log: scored ("SCORE ...: ... CRITICAL") or given by the instructor.
+static bool isCriticalLine(const std::string& l) {
+    return l.find("CRITICAL") != std::string::npos || l.find("instructor critical") != std::string::npos;
+}
+
+// Every frame, for every station whatever view is showing: notice a new lesson or restart, auto-save a
+// lesson that has just finished, and raise the class-dashboard alert when a critical error appears.
+static void stationHousekeeping(App& app, std::size_t i) {
+    StationLink& s = *app.stations[i];
+    StationUi& u = app.ui[i];
+    const Json& info = s.info();
+    bool finished = info.getBool("finished", false);
+    if (u.seenChange != s.changeCounter()) {
+        u.seenChange = s.changeCounter(); u.startedAt = nowLocal(); u.wasFinished = false; u.map.follow = true; u.classMap.follow = true;
+    }
+    if (!u.primed && !info.isNull()) { u.primed = true; u.wasFinished = finished; }
+    if (finished && !u.wasFinished && app.autosave && u.savedGeneration != s.generation()) saveStationSession(app, s, u, true);
+    u.wasFinished = finished;
+    const auto& lg = s.log();
+    if (lg.size() < u.critScanned) { u.critScanned = 0; u.critSeen = 0; }   // new lesson: the log starts again
+    for (; u.critScanned < lg.size(); ++u.critScanned)
+        if (isCriticalLine(lg[u.critScanned])) { ++u.critSeen; if (u.primed) u.alertUntil = GetTime() + 12; }
+}
+
 static void drawLive(App& app, int W, int H) {
     StationLink& s = app.st();
     StationUi& u = app.sui();
@@ -668,13 +725,6 @@ static void drawLive(App& app, int W, int H) {
     bool live = s.telemetryLive(now);
     const TelemetryPacketV1& tp = s.telemetry();
     bool paused = info.getBool("paused", false), estop = info.getBool("estop", false), finished = info.getBool("finished", false);
-
-    // new lesson / restart detected
-    if (u.seenChange != s.changeCounter()) { u.seenChange = s.changeCounter(); u.startedAt = nowLocal(); u.wasFinished = false; u.map.follow = true; }
-    if (!u.primed && !info.isNull()) { u.primed = true; u.wasFinished = finished; }
-    // auto-save when a lesson finishes
-    if (finished && !u.wasFinished && app.autosave && u.savedGeneration != s.generation()) saveStationSession(app, s, u, true);
-    u.wasFinished = finished;
 
     bool dropdownOpen = app.traineeDrop;
     if (dropdownOpen) GuiLock();
@@ -1163,6 +1213,198 @@ static void drawLive(App& app, int W, int H) {
     }
 }
 
+static const Color kNote = {175, 145, 255, 255};   // debrief and live instructor notes
+
+static std::string mmss(double t) {
+    int v = static_cast<int>(std::max(0.0, t) + 0.5);
+    char b[32]; std::snprintf(b, sizeof b, "%d:%02d", v / 60, v % 60);
+    return b;
+}
+
+// ----------------------------------------------------------------------------- class dashboard
+
+// Station label as the top bar shows it.
+static std::string stationName(App& app, std::size_t i) {
+    auto& s = *app.stations[i];
+    return s.info().isObject() && s.info().getBool("shared", false) ? s.info().get("slot_label", "Station") : "Station " + std::to_string(i + 1);
+}
+
+// All driver stations of the class on one screen: who is driving what, live score and speed, a small
+// map, and alerts (critical error, e-stop, input fault, station lost). Class-wide pause / resume /
+// e-stop. "Open" switches to the station's LIVE view for the full controls.
+static void drawClass(App& app, int W, int H) {
+    double now = GetTime();
+    const std::size_t n = app.stations.size();
+    int online = 0, driving = 0, paused = 0, finished = 0, alerts = 0;
+    double scoreSum = 0; int scored = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+        auto& s = *app.stations[i];
+        const Json& info = s.info();
+        if (!s.online()) { ++alerts; continue; }
+        ++online;
+        bool p = info.getBool("paused", false) || info.getBool("estop", false), f = info.getBool("finished", false);
+        paused += p && !f; finished += f; driving += !p && !f && s.telemetryLive(now);
+        if (!info.get("lesson", "").empty()) { scoreSum += info.get("score", 0.0); ++scored; }
+        alerts += info.getBool("estop", false) || (s.telemetry().status & 8u) || app.ui[i].alertUntil > now;
+    }
+
+    // ------------------------------------------------ summary and class-wide controls
+    DrawRectangle(0, 48, W, 56, kPanel);
+    T(14, 58, 20, kText, "CLASS");
+    T(90, 56, 15, kText, "%zu stations   %d online   %d driving   %d paused   %d finished", n, online, driving, paused, finished);
+    T(90, 78, 14, alerts ? kBad : kDim, "%s", alerts ? TextFormat("%d station%s need%s attention (red border)", alerts, alerts == 1 ? "" : "s", alerts == 1 ? "s" : "")
+                                                    : scored ? TextFormat("class average score %.1f", scoreSum / scored) : "no lessons loaded");
+    float bx = static_cast<float>(W) - 14;
+    auto all = [&](const char* cmd) { for (auto& s : app.stations) if (s->online()) s->request(cmd); };
+    bx -= 150; if (button({bx, 60, 150, 34}, "E-STOP ALL", {150, 30, 30, 255})) app.confirmAll = 1;
+    bx -= 136; if (button({bx, 60, 130, 34}, "Resume all", {40, 110, 60, 255})) { all("resume"); app.say("Resume sent to every station", kGood); }
+    bx -= 136; if (button({bx, 60, 130, 34}, "Pause all")) { all("pause"); app.say("Pause sent to every station", kWarn); }
+    GuiCheckBox({bx - 150, 69, 16, 16}, "Auto-save runs", &app.autosave);
+
+    // ------------------------------------------------ tiles
+    if (n == 0) { T(20, 130, 16, kDim, "No stations: start ids_instructor with --station HOST:PORT (or stations.txt)."); return; }
+    Rectangle area{8, 112, static_cast<float>(W) - 16, static_cast<float>(H) - 112 - 26 - 8};
+    int cols = 1; float best = -1;
+    for (int c = 1; c <= static_cast<int>(n); ++c) {   // the grid that gives the largest tiles near 16:10
+        int rows = static_cast<int>((n + c - 1) / c);
+        float tw = area.width / c - 8, th = area.height / rows - 8;
+        float fit = std::min(tw, th * 1.6f);
+        if (fit > best) { best = fit; cols = c; }
+    }
+    int rows = static_cast<int>((n + cols - 1) / cols);
+    float tw = area.width / cols - 8, th = area.height / rows - 8;
+    bool openedOther = false;
+    for (std::size_t i = 0; i < n && !openedOther; ++i) {
+        auto& s = *app.stations[i];
+        StationUi& u = app.ui[i];
+        const Json& info = s.info();
+        const TelemetryPacketV1& tp = s.telemetry();
+        Rectangle t{area.x + (i % cols) * (tw + 8) + 4, area.y + (i / cols) * (th + 8) + 4, tw, th};
+        bool on = s.online(), live = s.telemetryLive(now);
+        bool estop = info.getBool("estop", false), pz = info.getBool("paused", false), fin = info.getBool("finished", false);
+        bool inputFault = (tp.status & 8u) != 0 && s.haveTelemetry();
+        bool crit = u.alertUntil > now;
+        std::string state; Color sc = kDim;
+        if (!on) { state = "STATION LOST"; sc = kBad; }
+        else if (estop) { state = "E-STOP"; sc = kBad; }
+        else if (fin) { bool pass = info.getBool("passed", false); state = pass ? "FINISHED - PASS" : "FINISHED - FAIL"; sc = pass ? kGood : kBad; }
+        else if (pz) { state = "PAUSED"; sc = kWarn; }
+        else if (info.get("lesson", "").empty()) { state = "NO LESSON"; }
+        else if (live) { state = "DRIVING"; sc = kGood; }
+        else { state = "WAITING"; sc = kDim; }
+        bool attention = !on || estop || inputFault || crit;
+        DrawRectangleRec(t, kPanel);
+        bool flash = attention && static_cast<int>(now * 2.5) % 2 == 0;
+        DrawRectangleLinesEx(t, attention ? 3.f : 1.f, attention ? (flash ? kBad : Color{120, 40, 36, 255}) : static_cast<int>(i) == app.active ? kAccent : Color{70, 78, 94, 255});
+        // header
+        Rectangle hd{t.x + 3, t.y + 3, t.width - 6, 30};
+        DrawRectangleRec(hd, {40, 45, 54, 255});
+        DrawCircle(static_cast<int>(hd.x + 14), static_cast<int>(hd.y + 15), 6, on ? (live ? kGood : kWarn) : kBad);
+        std::string name = stationName(app, i);
+        T(hd.x + 26, hd.y + 6, 17, kText, "%s", name.c_str());
+        T(hd.x + 30 + TW(name, 17), hd.y + 9, 13, kDim, "%s", s.label().c_str());
+        float stw = TW(state, 15);
+        T(hd.x + hd.width - 70 - stw - 10, hd.y + 7, 15, sc, "%s", state.c_str());
+        if (button({hd.x + hd.width - 66, hd.y + 2, 64, 26}, "Open")) { app.active = static_cast<int>(i); app.view = 0; openedOther = true; }
+
+        // body: text on the left, map on the right (map below when the tile is tall and narrow)
+        float bodyY = hd.y + hd.height + 6, bodyH = t.y + t.height - bodyY - 4;
+        bool side = t.width > 1.15f * bodyH;
+        float textW = side ? std::max(200.f, t.width * 0.44f) : t.width - 16;
+        Col c{t.x + 10, bodyY, textW - 10, 3};
+        std::string tid = info.get("trainee_id", ""), tname = info.get("trainee_name", "");
+        T(c.x, c.y, 16, tid.empty() ? kWarn : kText, "%s", clip(tid.empty() ? std::string("No trainee assigned") : (tname.empty() ? tid : tname + "  " + tid), 16, c.w).c_str()); c.y += 21;
+        std::string lesson = info.get("title", info.get("lesson", "").c_str());
+        T(c.x, c.y, 14, kDim, "%s", clip(lesson.empty() ? std::string("-") : lesson, 14, c.w).c_str()); c.y += 18;
+        T(c.x, c.y, 14, kDim, "%s", clip(info.get("vehicle_name", ""), 14, c.w).c_str()); c.y += 22;
+        if (!info.get("exam", "").empty()) { T(c.x, c.y, 13.5f, kAccent, "%s", clip(info.get("exam", ""), 13.5f, c.w).c_str()); c.y += 18; }
+        double score = info.get("score", 0.0), pass = info.get("pass_mark", 70.0);
+        Color scc = crit || u.critSeen ? kBad : score >= pass ? kGood : kWarn;
+        if (!info.get("lesson", "").empty() && on) {
+            float big = std::clamp(bodyH * 0.22f, 26.f, 46.f);
+            T(c.x, c.y, big, scc, "%.0f", score);
+            T(c.x + TW("100", big) + 6, c.y + big * 0.45f, 13, kDim, "score  (pass %.0f)", pass);
+            c.y += big + 4;
+            const char* gears[] = {"R", "N", "1", "2", "3", "4", "5", "6", "7", "8", "9"};
+            T(c.x, c.y, 15, kText, "%3.0f km/h   gear %s   %s", tp.speed * 3.6f, gears[std::clamp(tp.gear + 1, 0, 10)], mmss(info.get("time", 0.0)).c_str()); c.y += 21;
+            if (u.critSeen) { T(c.x, c.y, 14, kBad, "%zu critical error%s", u.critSeen, u.critSeen == 1 ? "" : "s"); c.y += 19; }
+        }
+        if (inputFault) { T(c.x, c.y, 14, kBad, "INPUT FAULT: check the wheel / pedals"); c.y += 19; }
+        // the latest scoring event or instructor action from the station log
+        const auto& lg = s.log();
+        for (std::size_t k = lg.size(); k-- > 0;) {
+            const std::string& l = lg[k];
+            if (l.find("SCORE") == std::string::npos && l.find("instructor") == std::string::npos) continue;
+            if (c.y + 16 < t.y + t.height) {
+                Color lc = isCriticalLine(l) ? kBad : l.find("SCORE") != std::string::npos ? kWarn : kAccent;
+                T(c.x, c.y, 13, lc, "%s", clip(tidyLog(l), 13, c.w).c_str());
+                c.y += 17;
+            }
+            break;
+        }
+        // quick controls
+        if (on && c.y + 30 < t.y + t.height) {
+            float by = std::max(c.y + 2, t.y + t.height - 34);
+            if (side || by > c.y) {
+                Rectangle b1{c.x, by, (c.w - 6) / 2, 28}, b2{c.x + (c.w - 6) / 2 + 6, by, (c.w - 6) / 2, 28};
+                if (button(b1, pz && !estop ? "Resume" : estop ? "Clear e-stop" : "Pause", pz ? Color{40, 110, 60, 255} : BLANK)) s.request(pz ? "resume" : "pause");
+                if (button(b2, "E-STOP", {150, 30, 30, 255})) s.request("estop");
+            }
+        }
+        // mini map
+        Rectangle mr = side ? Rectangle{t.x + textW + 4, bodyY, t.width - textW - 10, bodyH - 2}
+                            : Rectangle{t.x + 6, c.y + 6, t.width - 12, t.y + t.height - c.y - 12};
+        if (mr.width > 60 && mr.height > 50) {
+            const LocalLesson* L = localLesson(info.get("lesson", ""));
+            if (u.classMap.scale == 6 && u.classMap.follow) u.classMap.scale = 2.5f;
+            Color vc = (tp.status & 2u) ? kBad : (tp.status & 1u) ? kWarn : Color{250, 220, 80, 255};
+            drawMap(mr, u.classMap, L, live || s.haveTelemetry(), tp.position[0], tp.position[1], tp.yaw, vc, s.trail(), s.trail().size(), {}, nullptr, &s.traffic());
+            if (!u.classMap.follow && button({mr.x + mr.width - 80, mr.y + 6, 74, 24}, "Follow")) u.classMap.follow = true;
+        }
+    }
+
+    if (app.confirmAll == 1) {
+        int res = GuiMessageBox({static_cast<float>(W) / 2 - 230, static_cast<float>(H) / 2 - 80, 460, 160}, "E-STOP ALL",
+                                "Stop every vehicle in the class now?", "E-STOP ALL;Cancel");
+        if (res >= 0) {
+            app.confirmAll = 0;
+            if (res == 1) { all("estop"); app.say("E-STOP sent to every station", kBad); }
+        }
+    }
+    if (!typing() && IsKeyPressed(KEY_F12) && app.confirmAll == 0) app.confirmAll = 1;
+}
+
+// Play a stored voice note through the default speakers (audio is opened on first use).
+static void playVoiceNote(App& app, const std::string& sessionId, const std::string& noteId) {
+    if (app.haveNoteSound && IsSoundPlaying(app.noteSound)) { StopSound(app.noteSound); return; }
+    std::string wav = app.db.loadDebriefAudio(sessionId, noteId);
+    if (wav.empty()) { app.say("The voice note could not be loaded", kBad); return; }
+    if (!app.audioReady) {
+        InitAudioDevice();
+        app.audioReady = IsAudioDeviceReady();
+        if (!app.audioReady) { app.say("No speakers or audio device found", kBad); return; }
+    }
+    if (app.haveNoteSound) { UnloadSound(app.noteSound); app.haveNoteSound = false; }
+    Wave w = LoadWaveFromMemory(".wav", reinterpret_cast<const unsigned char*>(wav.data()), static_cast<int>(wav.size()));
+    if (!w.data) { app.say("The voice note is not a readable WAV file", kBad); return; }
+    app.noteSound = LoadSoundFromWave(w);
+    UnloadWave(w);
+    app.haveNoteSound = true;
+    PlaySound(app.noteSound);
+}
+
+// Stop the microphone and store what was said as a debrief note at the time recording started.
+static void saveVoiceNote(App& app, const std::string& sessionId) {
+    app.voice.stop();
+    std::vector<std::int16_t> pcm = app.voice.take();
+    if (pcm.size() < static_cast<std::size_t>(VoiceRecorder::kRate / 2)) { app.say("Voice note too short: not saved", kWarn); return; }
+    std::string e, text = app.debriefText.str();
+    std::string id = app.db.addDebriefNote(sessionId, app.voiceAt, text, encodeWav(pcm, VoiceRecorder::kRate), &e);
+    if (id.empty()) { app.say("Voice note not saved: " + e, kBad); return; }
+    app.debriefText.set("");
+    app.say("Voice note saved at " + mmss(app.voiceAt) + " (" + std::to_string(static_cast<int>(pcm.size() / VoiceRecorder::kRate)) + " s)", kGood);
+}
+
 static void drawReplay(App& app, int W, int H) {
     const float LW = 360, RW = 390;
     float rx = static_cast<float>(W) - RW;
@@ -1190,6 +1432,25 @@ static void drawReplay(App& app, int W, int H) {
         if (app.replayT >= simulated) { app.replayT = simulated; if (p->done()) app.playing = false; }
     }
     if (!typing() && IsKeyPressed(KEY_SPACE) && p) app.playing = !app.playing;
+
+    // debrief: faults numbered in time order, live notes and debrief notes, placed with the replay path
+    const SessionRecord* srec = app.replaySessionId.empty() ? nullptr : app.db.findSession(app.replaySessionId);
+    Json events = p ? p->session().assessor.report()["events"] : Json::array();
+    Debrief deb = buildDebrief(events, srec ? srec->notes : Json::array(), srec ? srec->debrief : Json::array(), p ? &p->samples() : nullptr);
+    if (app.debriefActive >= static_cast<int>(deb.items.size())) app.debriefActive = -1;
+    if (p && app.playing && app.stopAtFaults && !app.scrubbing) {   // pause on each fault as playback reaches it
+        for (std::size_t i = 0; i < deb.items.size(); ++i) {
+            const DebriefItem& it = deb.items[i];
+            if (it.isFault() && it.t > app.lastPlayT && it.t <= app.replayT) {
+                app.replayT = it.t; app.playing = false; app.debriefActive = static_cast<int>(i);
+                app.debriefScroll = std::max(0, static_cast<int>(i) - 3);
+                app.say("Fault " + std::to_string(it.number) + ": " + it.text, it.kind == DebriefItem::Kind::Critical ? kBad : kWarn);
+                break;
+            }
+        }
+    }
+    app.lastPlayT = app.replayT;
+    if (srec && app.voice.recording() && app.voice.seconds() >= VoiceRecorder::kMaxSeconds - 0.05) saveVoiceNote(app, srec->id);
 
     // ------------------------------------------------ left: sources
     DrawRectangle(0, 48, static_cast<int>(LW), H - 74, kPanel);
@@ -1237,6 +1498,19 @@ static void drawReplay(App& app, int W, int H) {
         }
     }
 
+    if (p && !deb.faults.empty()) {
+        c.y += 8;
+        sectionTitle(c, "FAULTS BY RULE");
+        T(c.x, c.y, 14, deb.criticalCount ? kBad : kText, "%d faults, %d critical, %.0f points", deb.faultCount, deb.criticalCount, deb.penaltyTotal); c.y += 22;
+        for (std::size_t i = 0; i < deb.faults.size() && c.y < H - 60; ++i) {
+            const FaultGroup& g = deb.faults[i];
+            T(c.x, c.y, 14, g.critical ? kBad : kWarn, "%dx", g.count);
+            T(c.x + 36, c.y, 14, kText, "%s", clip(faultLabel(g.rule), 14, c.w - 36 - 70).c_str());
+            T(c.x + c.w - 60, c.y, 14, kDim, "%5.0f pts", g.penalty);
+            c.y += 20;
+        }
+    }
+
     // ------------------------------------------------ centre: map + timeline
     if (p && app.pendingSeek >= 0 && (simulated >= app.pendingSeek || p->done())) { app.replayT = std::min(app.pendingSeek, simulated); app.pendingSeek = -1; }
     const float TLH = 138;
@@ -1244,10 +1518,16 @@ static void drawReplay(App& app, int W, int H) {
     const ReplaySample* sm = p ? p->sampleAt(app.replayT) : nullptr;
     const LocalLesson* L = p ? localLesson(p->session().lesson.id) : nullptr;
     std::vector<MapMarker> marks;
-    Json events = p ? p->session().assessor.report()["events"] : Json::array();
-    if (p) for (auto& e : events.items()) {
-        const ReplaySample* es = p->sampleAt(e.get("t", 0.0));
-        if (es && e.get("t", 0.0) <= simulated) marks.push_back({es->x, es->y, e.getBool("critical", false) ? kBad : kWarn, e.get("rule", "")});
+    {
+        int noteNo = 0;
+        for (auto& it : deb.items) {
+            if (it.isNote()) ++noteNo;
+            if (!it.havePos) continue;
+            Color mc = it.kind == DebriefItem::Kind::Critical ? kBad : it.kind == DebriefItem::Kind::Fault ? kWarn
+                     : it.kind == DebriefItem::Kind::Advisory ? Fade(kWarn, 0.45f) : kNote;
+            std::string lbl = it.isFault() ? std::to_string(it.number) + " " + (it.text.size() > 34 ? it.text.substr(0, 32) + ".." : it.text) : it.isNote() ? "N" + std::to_string(noteNo) : "";
+            marks.push_back({it.x, it.y, mc, lbl});
+        }
     }
     std::size_t upTo = sm ? static_cast<std::size_t>(sm - &p->samples()[0]) + 1 : 0;
     drawMap(mapR, app.replayMap, L, sm != nullptr, sm ? sm->x : 0, sm ? sm->y : 0, sm ? sm->yaw : 0, {250, 220, 80, 255}, app.replayPath, upTo, marks, &app.replayPath);
@@ -1266,9 +1546,11 @@ static void drawReplay(App& app, int W, int H) {
         Rectangle bar{tl.x + 10, tl.y + 58, tl.width - 20, 20};
         DrawRectangleRec(bar, {50, 55, 66, 255});
         DrawRectangle(static_cast<int>(bar.x), static_cast<int>(bar.y), static_cast<int>(bar.width * simulated / dur), static_cast<int>(bar.height), {60, 80, 110, 255});
-        for (auto& e : events.items()) {
-            float ex = bar.x + static_cast<float>(e.get("t", 0.0) / dur) * bar.width;
-            DrawRectangle(static_cast<int>(ex) - 1, static_cast<int>(bar.y - 8), 3, static_cast<int>(bar.height + 16), e.getBool("critical", false) ? kBad : kWarn);
+        for (auto& it : deb.items) {
+            float ex = bar.x + static_cast<float>(it.t / dur) * bar.width;
+            if (it.isFault()) DrawRectangle(static_cast<int>(ex) - 1, static_cast<int>(bar.y - 8), 3, static_cast<int>(bar.height + 16), it.kind == DebriefItem::Kind::Critical ? kBad : kWarn);
+            else if (it.isNote()) { DrawTriangle({ex, bar.y - 2}, {ex + 6, bar.y - 12}, {ex - 6, bar.y - 12}, kNote); DrawTriangle({ex, bar.y - 2}, {ex - 6, bar.y - 12}, {ex + 6, bar.y - 12}, kNote); }
+            else DrawRectangle(static_cast<int>(ex), static_cast<int>(bar.y), 1, static_cast<int>(bar.height), Fade(kWarn, 0.5f));
         }
         float hx = bar.x + static_cast<float>(app.replayT / dur) * bar.width;
         DrawRectangle(static_cast<int>(hx) - 2, static_cast<int>(bar.y - 4), 5, static_cast<int>(bar.height + 8), RAYWHITE);
@@ -1278,7 +1560,7 @@ static void drawReplay(App& app, int W, int H) {
             if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) app.replayT = std::clamp(static_cast<double>((m.x - bar.x) / bar.width) * dur, t0, simulated);
             else app.scrubbing = false;
         }
-        T(tl.x + 10, tl.y + 116, 13, kDim, "Space: play/pause   click or drag the timeline to seek   orange/red marks: scoring events   click an event to jump");
+        T(tl.x + 10, tl.y + 116, 13, kDim, "Space: play/pause   N / P: next / previous fault   drag the timeline to seek   orange/red: faults   purple: notes");
         // mini speed trace under the timeline
         Rectangle tr{bar.x, tl.y + 84, bar.width, 26};
         std::vector<std::pair<float, float>> sp;
@@ -1306,19 +1588,93 @@ static void drawReplay(App& app, int W, int H) {
         };
         bar("Throttle", sm->throttle, kGood); bar("Brake", sm->brake, kBad); bar("Clutch", sm->clutch, kAccent);
     }
-    sectionTitle(r, "SCORING EVENTS");
-    {
-        std::vector<std::string> el;
-        for (auto& e : events.items()) {
-            char b[256]; std::snprintf(b, sizeof b, "%6.1f  %s%s", e.get("t", 0.0), e.get("message", "").c_str(), e.getBool("critical", false) ? "  CRITICAL" : "");
-            el.push_back(b);
+    sectionTitle(r, "DEBRIEF");
+    if (p) {
+        double lo = t0, hi = simulated;
+        auto jumpTo = [&](int idx) {
+            if (idx < 0 || idx >= static_cast<int>(deb.items.size())) return;
+            app.debriefActive = idx;
+            app.replayT = std::clamp(deb.items[static_cast<std::size_t>(idx)].t - 2.0, lo, hi);
+            app.lastPlayT = app.replayT;
+            app.debriefScroll = std::max(0, idx - 3);
+        };
+        double ref = app.debriefActive >= 0 ? deb.items[static_cast<std::size_t>(app.debriefActive)].t : app.replayT;
+        auto nav = r.cells(28, 3);
+        if (button(nav[0], "< Prev fault") || (!typing() && IsKeyPressed(KEY_P))) jumpTo(deb.prevFault(ref));
+        if (button(nav[1], "Next fault >") || (!typing() && IsKeyPressed(KEY_N))) jumpTo(deb.nextFault(ref));
+        GuiCheckBox({nav[2].x + 4, nav[2].y + 6, 16, 16}, "Stop at faults", &app.stopAtFaults);
+        T(r.x, r.y, 13.5f, deb.criticalCount ? kBad : kDim, "%d faults (%d critical)   %d notes   %s", deb.faultCount, deb.criticalCount, deb.noteCount,
+          p->done() ? "" : "(re-simulating)");
+        r.y += 19;
+        std::vector<std::string> dl;
+        int noteNo = 0;
+        for (auto& it : deb.items) {
+            std::string no = it.isFault() ? "#" + std::to_string(it.number) : it.isNote() ? "N" + std::to_string(++noteNo) : "-";
+            std::string text = it.isFault() || it.kind == DebriefItem::Kind::Advisory ? it.text : (it.kind == DebriefItem::Kind::StationNote ? "(live) " : "") + it.text;
+            if (it.hasAudio) text = "[voice " + std::to_string(static_cast<int>(it.audioSeconds + 0.5)) + " s] " + text;
+            dl.push_back(no + "  " + mmss(it.t) + "  " + text + (it.kind == DebriefItem::Kind::Critical ? "  CRITICAL" : ""));
         }
-        std::vector<const char*> ep; for (auto& l : el) ep.push_back(l.c_str());
-        int prev = app.replayEventActive, fo = -1;
-        GuiListViewEx(r.row(190), ep.data(), static_cast<int>(ep.size()), &app.replayEventScroll, &app.replayEventActive, &fo);
-        if (app.replayEventActive != prev && app.replayEventActive >= 0 && app.replayEventActive < static_cast<int>(events.size()))
-            app.replayT = std::clamp(events[static_cast<std::size_t>(app.replayEventActive)].get("t", 0.0) - 2.0, t0, simulated);
-    }
+        std::vector<const char*> dp; for (auto& l : dl) dp.push_back(l.c_str());
+        int prev = app.debriefActive, fo = -1;
+        GuiListViewEx(r.row(176), dp.data(), static_cast<int>(dp.size()), &app.debriefScroll, &app.debriefActive, &fo);
+        if (app.debriefActive != prev && app.debriefActive >= 0) jumpTo(app.debriefActive);
+        const DebriefItem* selItem = app.debriefActive >= 0 && app.debriefActive < static_cast<int>(deb.items.size()) ? &deb.items[static_cast<std::size_t>(app.debriefActive)] : nullptr;
+        if (srec) {
+            std::string sid = srec->id;
+            auto row = r.row(28);
+            field({row.x, row.y, row.width - 112, 28}, app.debriefText);
+            if (button({row.x + row.width - 106, row.y, 106, 28}, ("Add at " + mmss(app.replayT)).c_str(), {60, 50, 120, 255})) {
+                std::string e;
+                if (app.db.addDebriefNote(sid, app.replayT, app.debriefText.str(), "", &e).empty()) app.say("Note not added: " + e, kBad);
+                else { app.debriefText.set(""); app.say("Debrief note added at " + mmss(app.replayT), kGood); }
+            }
+            auto vr = r.cells(28, 3);
+            if (app.voice.recording()) {
+                if (button(vr[0], TextFormat("Stop + save %.0fs", app.voice.seconds()), {150, 30, 30, 255})) saveVoiceNote(app, sid);
+                else {
+                    float lv = std::clamp(app.voice.level() * 3.f, 0.f, 1.f);
+                    DrawRectangle(static_cast<int>(vr[1].x), static_cast<int>(vr[1].y + 10), static_cast<int>(vr[1].width), 8, {50, 55, 66, 255});
+                    DrawRectangle(static_cast<int>(vr[1].x), static_cast<int>(vr[1].y + 10), static_cast<int>(vr[1].width * lv), 8, lv > 0.9f ? kBad : kGood);
+                    if (static_cast<int>(GetTime() * 2) % 2) DrawCircle(static_cast<int>(vr[2].x + 10), static_cast<int>(vr[2].y + 14), 6, kBad);
+                    T(vr[2].x + 22, vr[2].y + 6, 13.5f, kBad, "REC at %s", mmss(app.voiceAt).c_str());
+                }
+            } else {
+                if (button(vr[0], "Record voice")) {
+                    std::string e;
+                    app.voiceAt = app.replayT; app.playing = false;
+                    if (!app.voice.start(&e)) app.say("Cannot record: " + e, kBad);
+                    else app.say("Recording a voice note at " + mmss(app.voiceAt) + ": speak, then press Stop + save", kAccent);
+                }
+                bool canPlay = selItem && selItem->hasAudio;
+                bool playingNow = app.haveNoteSound && IsSoundPlaying(app.noteSound);
+                if (button(vr[1], playingNow ? "Stop playing" : "Play voice", canPlay || playingNow ? Color{40, 80, 130, 255} : BLANK)) {
+                    if (playingNow) StopSound(app.noteSound);
+                    else if (canPlay) playVoiceNote(app, sid, selItem->noteId);
+                    else app.say("Pick a [voice] note in the list first", kWarn);
+                }
+                bool canDel = selItem && selItem->kind == DebriefItem::Kind::DebriefNote;
+                if (button(vr[2], "Delete note", canDel ? Color{110, 40, 40, 255} : BLANK)) {
+                    std::string e;
+                    if (!canDel) app.say("Pick a debrief note in the list first (live notes stay with the session)", kWarn);
+                    else if (!app.db.removeDebriefNote(sid, selItem->noteId, &e)) app.say("Not removed: " + e, kBad);
+                    else { app.debriefActive = -1; app.say("Debrief note removed", kWarn); }
+                }
+            }
+        } else {
+            T(r.x, r.y, 13.5f, kDim, "Notes need a saved session: save the run, then open it"); r.y += 18;
+            T(r.x, r.y, 13.5f, kDim, "from SAVED SESSIONS to add debrief notes."); r.y += 22;
+        }
+        if (button(r.row(28), p->done() ? "Export debrief PDF" : "Export debrief PDF (wait: re-simulating)") && p->done()) {
+            SessionRecord tmp = srec ? *srec : SessionRecord::fromReport(p->report(), p->recording());
+            Debrief full = buildDebrief(events, tmp.notes, tmp.debrief, &p->samples());
+            std::error_code ec; fs::create_directories(app.exportDir, ec);
+            std::string name = tmp.id.empty() ? "unsaved_run" : tmp.id;
+            for (auto& ch : name) if (!std::isalnum(static_cast<unsigned char>(ch)) && ch != '-' && ch != '_') ch = '-';
+            std::string path = (fs::path(app.exportDir) / ("debrief_" + name + "_" + fileStamp() + ".pdf")).string();
+            if (exportDebriefPdf(tmp, full, p->samples(), app.db.findTrainee(tmp.traineeId), path)) app.say("Wrote " + path, kGood);
+            else app.say("Cannot write " + path, kBad);
+        }
+    } else { T(r.x, r.y, 14, kDim, "Open a session to debrief it."); r.y += 22; }
     sectionTitle(r, "EVENT LOG TO PLAYHEAD");
     if (sm && p) {
         const auto& lg = p->session().log;
@@ -2127,12 +2483,12 @@ int main(int argc, char** argv) {
         else if (a == "--seek") seekTo = std::atof(next().c_str());
         else if (a == "--select") selectTrainee = next();
         else if (a == "--course") reportCourse = next();
-        else if (a == "--view") { std::string v = next(); startView = v == "replay" ? 1 : v == "trainees" ? 2 : v == "reports" ? 3 : v == "accounts" ? 4 : 0; }
+        else if (a == "--view") { std::string v = next(); startView = v == "replay" ? 1 : v == "trainees" ? 2 : v == "reports" ? 3 : v == "accounts" ? 4 : v == "class" ? 5 : 0; }
         else if (a == "--size") { width = std::atoi(next().c_str()); height = std::atoi(next().c_str()); }
         else if (a == "--screenshot") { screenshotAt = std::atof(next().c_str()); screenshotPath = next(); }
         else {
             std::printf("usage: ids_instructor [--station HOST[:PORT]]... [--records DIR|ids://HOST[:PORT]] [--data DIR] [--telemetry-port N]\n"
-                        "                      [--user NAME] [--replay FILE] [--view live|replay|trainees|reports|accounts] [--seek S] [--select ID] [--course NAME] [--size W H]\n"
+                        "                      [--user NAME] [--replay FILE|SESSION_ID] [--view live|class|replay|trainees|reports|accounts] [--seek S] [--select ID] [--course NAME] [--size W H]\n"
                         "Defaults: --station 127.0.0.1:9100 --records records --data data --telemetry-port 9200\n"
                         "--records ids://HOST:9300 uses a shared records server (ids_records_server) instead of a local folder.\n");
             return a == "--help" || a == "-h" ? 0 : 2;
@@ -2182,7 +2538,12 @@ int main(int argc, char** argv) {
     applyStyle();
 
     if (!openFile.empty()) {
-        try { openReplay(app, Json::loadFile(openFile), fs::path(openFile).filename().string(), ""); }
+        const SessionRecord* sr = fs::exists(openFile) ? nullptr : app.db.findSession(openFile);
+        if (sr) {   // --replay SESSION_ID: a saved session, opened for debrief
+            Json rec = app.db.loadRecording(*sr);
+            if (rec.isObject()) openReplay(app, rec, sr->startedAt + "  " + sr->traineeId + "  " + (sr->lessonTitle.empty() ? sr->lesson : sr->lessonTitle), sr->id);
+            else app.say("Session " + openFile + " has no stored replay", kWarn);
+        } else try { openReplay(app, Json::loadFile(openFile), fs::path(openFile).filename().string(), ""); }
         catch (const std::exception& e) { app.say(std::string("Cannot open replay: ") + e.what(), kBad); }
         if (startView >= 0) app.view = startView;
         app.pendingSeek = seekTo;
@@ -2229,6 +2590,7 @@ int main(int argc, char** argv) {
             }
         }
         for (auto& s : app.stations) s->update(now);
+        if (!app.needLogin()) for (std::size_t i = 0; i < app.stations.size(); ++i) stationHousekeeping(app, i);
         if (app.db.isRemote() && now >= app.nextSync) {   // pick up what other instructor stations changed
             std::string e;
             app.syncError = app.db.sync(&e) ? "" : e;
@@ -2254,12 +2616,16 @@ int main(int argc, char** argv) {
         else if (app.view == 1) drawReplay(app, W, H);
         else if (app.view == 2) drawTrainees(app, W, H);
         else if (app.view == 3) drawReports(app, W, H);
+        else if (app.view == 5) drawClass(app, W, H);
         else drawAccounts(app, W, H);
         drawTopBar(app, W);
         drawStatusBar(app, W, H);
         EndDrawing();
         if (screenshotAt >= 0 && GetTime() - startTime >= screenshotAt) { TakeScreenshot(screenshotPath.c_str()); break; }
     }
+    if (app.voice.recording()) app.voice.stop();
+    if (app.haveNoteSound) UnloadSound(app.noteSound);
+    if (app.audioReady) CloseAudioDevice();
     if (gHaveFont) UnloadFont(gFont);
     CloseWindow();
     return 0;
