@@ -133,7 +133,7 @@ The main keys are listed below. See `toyota_hilux.json` for a full example.
 
 ## 6. Calibration profiles (`data/devices/*.json`)
 
-There is one file per station hardware combination. Run `ids_viewer --list-devices` to see each device's stable GUID, its axes and buttons, and live raw values while you move each control.
+There is one file per station hardware combination. The easy way to make it is the guided calibration: `ids_viewer --devices data/devices/station.json --calibrate` (or Shift+F1 while driving). It learns the rest position of every axis, asks for full left and right lock, each pedal, the handbrake (axis or switch), each gear position and a few buttons, and saves the file (the previous one is kept as `.bak`). Pedals that rest at the top of their range get `raw_min` greater than `raw_max`, which reverses them. Settings it does not measure (`wheel_rotation_deg`, force feedback, `gamma`, deadzones) are kept from the old file, and bindings with an empty `device` are dropped because "the first device" is wrong on a rig with several USB devices. To edit by hand instead, run `ids_viewer --list-devices` to see each device's stable GUID, its axes and buttons, and live raw values while you move each control.
 
 * `wheel_rotation_deg`: the physical rotation configured on the wheelbase. Set it to the vehicle's lock-to-lock where the wheelbase supports soft lock.
 * `axes.{steering, throttle, brake, clutch, handbrake}`: `device` (GUID, or empty for the first device), `axis`, `raw_min`, `raw_max` (swap them to invert), `deadzone_low`, `deadzone_high`, `gamma`, `invert`

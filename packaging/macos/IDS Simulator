@@ -65,6 +65,7 @@ Shared Drive - host on this Mac
 Instructor Station
 Scenario Editor
 Road Studio
+Calibrate wheel and pedals
 Wheel, pedals and shifter check
 Network Station (no graphics)
 Check for updates
@@ -98,6 +99,7 @@ case "$choice" in
   "Instructor Station"|instructor) instructor ;;
   "Scenario Editor"|scenario) run ids_scenario ;;
   "Road Studio"|roadstudio) run ids_roadstudio ;;
+  "Calibrate wheel and pedals"|calibrate) run ids_viewer --devices "$DEV" --calibrate ;;
   "Wheel, pedals and shifter check"|devices) say "$(cd "$IDS_HOME" && "$L" ids_viewer --list-devices 2>&1 | tail -n 40)" ;;
   "Network Station (no graphics)"|network) terminal network-station ids_headless --serve ;;
   "Check for updates"|update) say "$("$L" ids_update check 2>&1 | tail -n 20)" ;;

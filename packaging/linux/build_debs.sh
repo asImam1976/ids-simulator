@@ -92,7 +92,7 @@ role() {  # package, description-short, description-long, component, desktop fil
 dpkg-deb --root-owner-group --build -Zxz "$C" "$OUT/ids-simulator-common_${VERSION}_${ARCH}.deb"
 role ids-simulator-station "IDS driving simulator - driver station" \
   "ids_viewer (driver's 3D view, mirrors, dashboard, wheel/pedal/shifter input with force feedback through SDL2) and ids_headless (network station without graphics). Install on every rig PC." \
-  station ids-driver-station ids-driver-station-fullscreen ids-driver-station-low ids-device-check ids-network-station \
+  station ids-driver-station ids-driver-station-fullscreen ids-driver-station-low ids-calibrate ids-device-check ids-network-station \
   ids-shared-join ids-shared-host ids-edit-shared ids-traffic-drive ids-night-rain-drive
 role ids-simulator-instructor "IDS driving simulator - instructor station" \
   "ids_instructor (watch and control several driver stations, replay, assessment), ids_scenario (Scenario Editor: hazards, faults, traffic, weather and triggers on any map, saved as lessons), ids_records (trainee records with PDF/HTML/CSV export) and ids_records_server (shared records for several instructor stations)." \

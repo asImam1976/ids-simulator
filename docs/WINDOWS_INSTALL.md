@@ -46,6 +46,7 @@ is only deleted if you say Yes when asked.
 |---|---|
 | IDS Driver Station | `ids_viewer --devices data\devices\station.json` (windowed) |
 | IDS Driver Station (full screen) | same, `--fullscreen` |
+| Calibrate wheel and pedals | `ids_viewer --devices data\devices\station.json --calibrate`: guided set-up of the wheel, pedals, handbrake and gear lever (section 3a) |
 | Wheel, pedals and shifter check | `ids_viewer --list-devices`: device GUIDs, axes and buttons, live raw values |
 | IDS Network Station (no graphics) | `ids_headless --serve`: station controlled entirely by the instructor |
 | IDS Shared Drive - join host | `ids_viewer --join <host> --slot <slot>`: this rig drives its slot in a shared world |
@@ -65,11 +66,16 @@ are useful while qualifying hardware.
 
 1. Plug in the wheel, pedals and shifter, install the manufacturer driver, and set the wheel rotation in the
    manufacturer software (900° is the default in the IDS profile).
-2. Start **Wheel, pedals and shifter check**. Move each control and note which device GUID, axis number and
-   button number changes. Press Ctrl+C to stop.
-3. Edit `C:\IDS-Simulator\data\devices\station.json` (Notepad is fine) with those numbers. Leave `"device": ""`
-   for a single-device setup; for mixed brands put each device's GUID, as in
-   `data\devices\example_mixed_brand.json`. Field meanings are in [INTERFACES.md](INTERFACES.md) §6.
+2. Start **Calibrate wheel and pedals**. Follow the instructions on screen: let go of everything, turn the
+   wheel fully left and fully right, press each pedal fully down, pull the handbrake, and put the gear lever in
+   each gear. Hold each one until the bar fills, then let go. Press **S** to skip anything the rig does not have
+   (no clutch, no 6th gear, no handbrake). At the end press **Enter** to save. The result goes to
+   `C:\IDS-Simulator\data\devices\station.json` (the old file is kept as `station.json.bak`). The wizard finds
+   the right device and axis itself, works out pedals that read backwards, and handles separate USB pedals,
+   shifters and handbrakes. It can also be opened while driving with **Shift+F1**.
+3. If you prefer to edit the file by hand: start **Wheel, pedals and shifter check**, move each control and note
+   which device GUID, axis number and button number changes (Ctrl+C stops it), then edit `station.json` in
+   Notepad. Field meanings are in [INTERFACES.md](INTERFACES.md) §6.
 4. Start **IDS Driver Station** and drive the move-off lesson. Check steering direction, pedal ranges
    (fully released must read 0), shifter gates and force feedback strength (`force_feedback.max_torque_nm`).
 5. On the rig, start **IDS Driver Station** (or **IDS Network Station**). On the instructor PC, open
@@ -77,6 +83,12 @@ are useful while qualifying hardware.
    save, and start **IDS Instructor Station**; each rig gets a tab (see [INSTRUCTOR.md](INSTRUCTOR.md)).
    The list is kept on upgrade. If a rig does not appear, check that both PCs are on the same
    network profile and that the firewall rules exist (`wf.msc`, rules named "IDS ...").
+
+**"Check the controls" warning.** If the driver station starts with the wheel at full lock or a pedal reading
+pressed while nobody is touching them (for example `steer +450 deg  thr 100%  clutch 100%` and the car will not
+move), the calibration file does not match the rig. A red banner says so: press **Shift+F1** and calibrate. The
+file the installer copies in is for a single wheel with built-in pedals, so a rig with separate pedals, shifter or
+handbrake always needs this step once.
 
 **Shared driving** (several trainees in one world, see [MULTIDRIVER.md](MULTIDRIVER.md)): pick one PC as host
 (any station, or the instructor PC with Full installed) and start **IDS Shared Drive - host on this PC** there.
