@@ -26,6 +26,9 @@ using socklen_t = int;
 #include <unistd.h>
 #define IDS_CLOSE ::close
 #define IDS_SOCK(fd) static_cast<int>(fd)
+#ifndef MSG_NOSIGNAL   // macOS: no MSG_NOSIGNAL; SO_NOSIGPIPE is set on every socket instead (setNonBlocking)
+#define MSG_NOSIGNAL 0
+#endif
 #endif
 
 namespace ids {
@@ -45,6 +48,10 @@ static void setNonBlocking(long long fd) {
     u_long m = 1; ioctlsocket(static_cast<SOCKET>(fd), FIONBIO, &m);
 #else
     fcntl(static_cast<int>(fd), F_SETFL, fcntl(static_cast<int>(fd), F_GETFL, 0) | O_NONBLOCK);
+#ifdef SO_NOSIGPIPE   // a peer that went away must not kill the program with SIGPIPE
+    int one = 1;
+    setsockopt(static_cast<int>(fd), SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+#endif
 #endif
 }
 

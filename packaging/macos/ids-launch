@@ -1,0 +1,36 @@
+#!/bin/sh
+# IDS Simulator for macOS: runs one program from this app bundle inside the shared, writable
+# workspace /Users/Shared/IDS-Simulator, where every program finds data/, records/ and sessions/
+# (the same layout as /var/lib/ids-simulator on Ubuntu and C:\IDS-Simulator on Windows).
+#   "/Applications/IDS Simulator.app/Contents/Resources/ids-launch" ids_headless --serve
+#   ids-launch --seed     only (re)seed the workspace
+# Override the workspace with IDS_HOME=/path.
+# Shipped data files are refreshed whenever the app version changes; files made on this Mac (maps
+# and lessons from Road Studio, data/devices/station.json, stations.txt, records/, sessions/) are kept.
+RES="$(cd "$(dirname "$0")" && pwd)"
+IDS_HOME="${IDS_HOME:-/Users/Shared/IDS-Simulator}"
+SHARE="$RES/share"
+VERSION="$(cat "$SHARE/VERSION" 2>/dev/null || echo unknown)"
+
+seed() {
+  mkdir -p "$IDS_HOME/data" "$IDS_HOME/records" "$IDS_HOME/sessions" || return 1
+  if [ "$(cat "$IDS_HOME/.app_version" 2>/dev/null)" != "$VERSION" ] || [ ! -d "$IDS_HOME/data/vehicles" ]; then
+    cp -R "$SHARE/data/." "$IDS_HOME/data/" || return 1
+    echo "$VERSION" > "$IDS_HOME/.app_version"
+  fi
+  [ -e "$IDS_HOME/data/devices/station.json" ] || cp "$SHARE/data/devices/single_wheel_default.json" "$IDS_HOME/data/devices/station.json"
+  [ -e "$IDS_HOME/stations.txt" ] || cp "$SHARE/stations.txt.default" "$IDS_HOME/stations.txt"
+  [ -e "$IDS_HOME/shared_drive.txt" ] || cp "$SHARE/shared_drive.txt.default" "$IDS_HOME/shared_drive.txt"
+  # every macOS account on this Mac (trainees, instructors) works in the same folder
+  chmod -R a+rwX "$IDS_HOME" 2>/dev/null
+  return 0
+}
+
+seed || { echo "ids-launch: cannot prepare $IDS_HOME" >&2; exit 1; }
+[ "$1" = "--seed" ] && exit 0
+[ $# -gt 0 ] || { echo "usage: ids-launch PROGRAM [ARGS...]   (programs: $(ls "$RES/bin" | tr '\n' ' '))" >&2; exit 2; }
+prog="$1"; shift
+exe="$RES/bin/$prog"
+[ -x "$exe" ] || { echo "ids-launch: no program called $prog in this app" >&2; exit 127; }
+cd "$IDS_HOME" || exit 1
+exec "$exe" "$@"

@@ -35,7 +35,7 @@ On Windows `install` starts the installer silently with the same install type th
 rights. Close the simulator programs first. On Ubuntu `install` runs `apt-get install` for a
 `.deb` (as root), or downloads and verifies the bundle and tells you to run its `install.sh`.
 
-`--platform windows | ubuntu22.04 | ubuntu24.04 | deb-station | deb-instructor` picks files for
+`--platform windows | macos | ubuntu22.04 | ubuntu24.04 | deb-station | deb-instructor` picks files for
 another kind of PC, e.g. to fill a USB stick for Ubuntu rigs from a Windows PC.
 
 The Start menu has **Check for updates** (Windows installer).

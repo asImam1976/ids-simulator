@@ -181,7 +181,13 @@ if(IDS_BUILD_VIEWER)
   target_link_libraries(ids_viewer PRIVATE idscore raylib)
   # Optional VR headsets through OpenXR (docs/DISPLAYS.md). The Khronos loader is built in statically,
   # so stations need only the headset's own OpenXR runtime (SteamVR, Meta Link, Mixed Reality ...).
-  option(IDS_WITH_OPENXR "VR headset support in the viewer through OpenXR" ON)
+  # macOS has no OpenXR headset runtime for OpenGL apps, so VR is left out there (docs/MACOS_INSTALL.md).
+  if(APPLE)
+    set(_ids_openxr_default OFF)
+  else()
+    set(_ids_openxr_default ON)
+  endif()
+  option(IDS_WITH_OPENXR "VR headset support in the viewer through OpenXR" ${_ids_openxr_default})
   option(IDS_FETCH_OPENXR "Fetch and build the Khronos OpenXR loader (OFF: use an installed OpenXR SDK)" ON)
   if(IDS_WITH_OPENXR)
     if(IDS_FETCH_OPENXR)
@@ -222,10 +228,13 @@ if(IDS_BUILD_VIEWER)
     endif()
   endif()
   if(IDS_WITH_SDL)
-    find_package(SDL2 QUIET)
-    # Windows has no system SDL2: build it from source (static) so wheels/pedals/shifters and
-    # force feedback work out of the box. Linux keeps using the distro package.
-    if(WIN32)
+    # Windows and macOS have no system SDL2: build it from source (static) so wheels/pedals/shifters and
+    # force feedback work out of the box. Linux keeps using the distro package. On macOS a Homebrew
+    # SDL2 is ignored on purpose: the .app must not depend on a library outside the bundle.
+    if(NOT APPLE)
+      find_package(SDL2 QUIET)
+    endif()
+    if(WIN32 OR APPLE)
       set(_ids_fetch_sdl_default ON)
     else()
       set(_ids_fetch_sdl_default OFF)

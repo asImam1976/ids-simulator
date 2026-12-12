@@ -35,7 +35,7 @@ static void usage() {
         "            a USB stick or the instructor PC's shared folder for stations without internet.\n"
         "  install   check the installer's SHA-256 and start it (Windows: silent install of the same\n"
         "            type; Ubuntu: apt-get install of the .deb, as root).\n"
-        "  --platform windows | ubuntu22.04 | ubuntu24.04 | deb-station | deb-instructor\n"
+        "  --platform windows | macos | ubuntu22.04 | ubuntu24.04 | deb-station | deb-instructor\n"
         "This station: version %s, platform %s\n", currentVersion().c_str(), thisPlatform().c_str());
 }
 
@@ -187,6 +187,10 @@ int main(int argc, char** argv) {
     if (reinterpret_cast<INT_PTR>(h) <= 32) { std::fprintf(stderr, "could not start the installer\n"); return 1; }
     return 0;
 #else
+    if (file.size() > 4 && file.compare(file.size() - 4, 4, ".dmg") == 0) {
+        std::printf("downloaded and verified %s\nOpen it, quit the simulator programs and drag IDS Simulator onto Applications to replace this version (docs/MACOS_INSTALL.md).\n", file.c_str());
+        return 0;
+    }
     if (file.size() > 4 && file.compare(file.size() - 4, 4, ".deb") == 0) {
         std::string c = "apt-get install -y '" + file + "'";
         if (file.find('\'') != std::string::npos) return 1;

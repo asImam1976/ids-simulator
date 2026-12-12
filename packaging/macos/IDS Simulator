@@ -1,0 +1,112 @@
+#!/bin/sh
+# IDS Simulator for macOS - the app's main program. Double-clicking the app shows a list of the
+# simulator programs (the same choices as the Windows Start menu and the Ubuntu desktop entries).
+# A choice can also be passed directly, e.g.  open -a "IDS Simulator" --args instructor
+# Each program starts as its own process, so several can run at once (open the app again).
+RES="$(cd "$(dirname "$0")/../Resources" && pwd)"
+L="$RES/ids-launch"
+IDS_HOME="${IDS_HOME:-/Users/Shared/IDS-Simulator}"; export IDS_HOME
+LOG="$IDS_HOME/launch.log"
+
+say() {  # message in a dialog (no Terminal needed)
+  osascript -e 'on run argv' -e 'display dialog (item 1 of argv) with title "IDS Simulator" buttons {"OK"} default button 1' -e 'end run' "$1" >/dev/null 2>&1
+}
+
+"$L" --seed || { say "Could not prepare the workspace folder $IDS_HOME."; exit 1; }
+
+run() {  # a graphical program, detached so this app can be opened again for another one
+  echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"
+  nohup "$L" "$@" >> "$LOG" 2>&1 &
+}
+
+terminal() {  # a console program (network station, shared host) in a Terminal window
+  mkdir -p "$IDS_HOME/.launch"
+  f="$IDS_HOME/.launch/$1.command"; shift
+  { echo '#!/bin/sh'; printf 'export IDS_HOME=%s\n' "'$IDS_HOME'"; printf '%s' "exec '$L'"; for a in "$@"; do printf " '%s'" "$a"; done; echo; } > "$f"
+  chmod +x "$f"
+  open -a Terminal "$f"
+}
+
+instructor() {  # every driver station listed in stations.txt (ids://HOST = shared records server)
+  set --
+  if [ -f "$IDS_HOME/stations.txt" ]; then
+    for s in $(sed -e 's/#.*//' "$IDS_HOME/stations.txt" | tr -d '\r'); do
+      case "$s" in ids://*) set -- "$@" --records "$s" ;; *) set -- "$@" --station "$s" ;; esac
+    done
+  fi
+  run ids_instructor "$@"
+}
+
+shared() {  # host | join, settings from shared_drive.txt
+  host=127.0.0.1; slot=0; lesson=shared_kaduna_traffic; host_auto=no
+  if [ -f "$IDS_HOME/shared_drive.txt" ]; then
+    while IFS='=' read -r k v; do
+      v="$(echo "$v" | tr -d '\r' | sed 's/[[:space:]]*$//')"
+      case "$k" in host) host="$v";; slot) slot="$v";; lesson) lesson="$v";; host_auto) host_auto="$v";; esac
+    done < "$IDS_HOME/shared_drive.txt"
+  fi
+  if [ "$1" = host ]; then
+    if [ "$host_auto" = yes ]; then terminal shared-host ids_headless --lesson "data/lessons/$lesson.json" --serve --auto
+    else terminal shared-host ids_headless --lesson "data/lessons/$lesson.json" --serve; fi
+  else
+    run ids_viewer --join "$host" --slot "$slot" --devices data/devices/station.json
+  fi
+}
+
+DEV="data/devices/station.json"
+CHOICES='Driver Station
+Driver Station (full screen)
+Driver Station (low graphics)
+Driver Station (triple screen)
+Driving in traffic (this Mac)
+Night drive in rain (this Mac)
+Shared Drive - join host
+Shared Drive - host on this Mac
+Instructor Station
+Scenario Editor
+Road Studio
+Wheel, pedals and shifter check
+Network Station (no graphics)
+Check for updates
+Station ID and licence
+Edit instructor station list
+Edit shared drive settings
+Edit triple-screen measurements
+Open the IDS folder
+Installation guide'
+
+choice="$1"
+# Finder may pass a -psn_ argument on old macOS versions
+case "$choice" in -psn_*) choice="";; esac
+if [ -z "$choice" ]; then
+  choice="$(osascript -e 'on run argv' \
+    -e 'set AppleScript'"'"'s text item delimiters to linefeed' \
+    -e 'set r to choose from list (text items of (item 1 of argv)) with title "IDS Simulator" with prompt "Start which program?" default items {"Driver Station"} OK button name "Start"' \
+    -e 'if r is false then return ""' -e 'return item 1 of r' -e 'end run' "$CHOICES" 2>/dev/null)"
+  [ -n "$choice" ] || exit 0
+fi
+
+case "$choice" in
+  "Driver Station"|viewer|station) run ids_viewer --devices "$DEV" ;;
+  "Driver Station (full screen)"|fullscreen) run ids_viewer --devices "$DEV" --fullscreen ;;
+  "Driver Station (low graphics)"|low) run ids_viewer --devices "$DEV" --quality low ;;
+  "Driver Station (triple screen)"|triple) run ids_viewer --devices "$DEV" --display data/display/triple_27in_45deg.json ;;
+  "Driving in traffic (this Mac)"|traffic) run ids_viewer --lesson data/lessons/traffic_kaduna_unguwar_sarki.json --devices "$DEV" ;;
+  "Night drive in rain (this Mac)"|night) run ids_viewer --lesson data/lessons/night_rain_kaduna_unguwar_sarki.json --devices "$DEV" ;;
+  "Shared Drive - join host"|join) shared join ;;
+  "Shared Drive - host on this Mac"|host) shared host ;;
+  "Instructor Station"|instructor) instructor ;;
+  "Scenario Editor"|scenario) run ids_scenario ;;
+  "Road Studio"|roadstudio) run ids_roadstudio ;;
+  "Wheel, pedals and shifter check"|devices) say "$(cd "$IDS_HOME" && "$L" ids_viewer --list-devices 2>&1 | tail -n 40)" ;;
+  "Network Station (no graphics)"|network) terminal network-station ids_headless --serve ;;
+  "Check for updates"|update) say "$("$L" ids_update check 2>&1 | tail -n 20)" ;;
+  "Station ID and licence"|licence) say "$("$L" ids_licence status 2>&1 | tail -n 20)" ;;
+  "Edit instructor station list") open -e "$IDS_HOME/stations.txt" ;;
+  "Edit shared drive settings") open -e "$IDS_HOME/shared_drive.txt" ;;
+  "Edit triple-screen measurements") open -e "$IDS_HOME/data/display/triple_27in_45deg.json" ;;
+  "Open the IDS folder"|folder) open "$IDS_HOME" ;;
+  "Installation guide"|guide) open -e "$RES/share/docs/MACOS_INSTALL.md" ;;
+  *) say "Unknown choice: $choice" ; exit 2 ;;
+esac
+exit 0
