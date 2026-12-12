@@ -53,7 +53,7 @@ struct TelemetryPacketV1 {
 // *Of(slot) accessors cover every slot. A plain lesson may also carry a "traffic" block.
 class Session {
 public:
-    static constexpr const char* kVersion = "ids-engine 0.1.1";
+    static constexpr const char* kVersion = "ids-engine 0.1.2";
     // Station facts the app adds to the "info" reply under "station" (licence state, station ID,
     // on-screen language), for the instructor's station register. Not part of the simulation.
     Json stationInfo;
