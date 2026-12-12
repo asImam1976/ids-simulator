@@ -61,6 +61,12 @@ bool UdpSocket::open() {
     if (fd_ < 0) return false;
     int yes = 1;
     setsockopt(IDS_SOCK(fd_), SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&yes), sizeof yes);
+    // JSON replies (join/info) can exceed 9 KB. macOS limits a UDP datagram to the socket's send
+    // buffer, which defaults to 9216 bytes there, so a larger reply was silently never sent.
+    // 64 KB covers the largest UDP datagram on every platform.
+    int buf = 65536;
+    setsockopt(IDS_SOCK(fd_), SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char*>(&buf), sizeof buf);
+    setsockopt(IDS_SOCK(fd_), SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&buf), sizeof buf);
     setNonBlocking(fd_);
 #ifdef _WIN32
     // Windows reports an ICMP "port unreachable" from an earlier send as WSAECONNRESET on the next
