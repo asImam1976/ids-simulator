@@ -26,7 +26,10 @@ void World::tick(const std::vector<DriverInputs>& inputs) {
         const auto& ps = v.powertrain().state();
         if (ps.gearGrind) events_.push_back({time_, "gear_grind", "gear change refused (clutch not pressed)", 0, static_cast<int>(i)});
     }
+    const bool rec = recovery.enabled();
+    if (rec) recovery.control(*this, kControlDt);
     for (int s = 0; s < kSubsteps; ++s) {
+        if (rec) recovery.applyForces(*this, kPhysicsDt);
         for (std::size_t i = 0; i < vehicles.size(); ++i) {
             Vehicle& v = *vehicles[i];
             bool wasRunning = v.powertrain().state().running;
@@ -38,6 +41,7 @@ void World::tick(const std::vector<DriverInputs>& inputs) {
             if (v.trailer())
                 for (auto& he : v.drainHitchEvents()) events_.push_back({time_, he.first, he.second, v.telemetry().speed, static_cast<int>(i)});
         }
+        if (rec) recovery.stepCasualty(*this, kPhysicsDt);
         // Collisions are evaluated every 4th substep (500 Hz) as forces for the next steps.
         if (s % 4 == 0) {
             for (std::size_t i = 0; i < vehicles.size(); ++i) {

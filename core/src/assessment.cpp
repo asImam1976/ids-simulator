@@ -59,6 +59,7 @@ Lesson Lesson::loadFile(const std::string& path, const std::string& dataDir) {
         if (j["finish"].has("coupled")) L.finishCoupled = j["finish"].getBool("coupled", true) ? 1 : 0;
         L.finishUsesTrailer = j["finish"].getBool("trailer", false);
     }
+    L.recovery = j["recovery"];
     if (j.has("trailer")) {
         const Json& t = j["trailer"];
         L.trailer.present = true;
@@ -351,18 +352,82 @@ void Assessor::update(const World& world, const std::vector<SimEvent>& simEvents
                 }
             } else if (art < std::min(warn, revMax) - 5 || (tel.forwardSpeed >= 0 && kph < warnKph - 5)) s.active = false;
         } else if (type == "fault_response") {
-            // After a scripted fault id fires, the trainee must stop within max_s and switch hazards on.
+            // After the fault fires, the trainee must stop within max_s and switch hazards on.
+            // "event": the id of a scripted event, or "any" for any fault the instructor injects.
+            // Optional (docs/FAULTS.md): "handbrake" and "ignition_off" add steps to the safe stop;
+            // "max_decel_g" with "penalty_harsh" scores braking too hard while the fault is live
+            // (a blowout or a failed servo is handled with progressive braking, not a stamp).
             if (s.done) continue;
             std::string fid = r.get("event", "");
             if (!s.active) {
                 for (auto& se : lesson_->scripted) if (se.id == fid && se.fired) { s.active = true; s.ref = t; }
+                if (fid == "any")
+                    for (auto& e : simEvents) if (e.vehicle == vehicle_ && e.type == "fault") { s.active = true; s.ref = t; s.flags = 0; }
             } else {
-                if (still && in.hazard) {
+                double decel = -(speed - prevSpeed_) / dt;
+                if (r.has("max_decel_g") && !(s.flags & 1u) && speed > 1.0 && decel > r.get("max_decel_g", 0.5) * kGravity) {
+                    s.timer += dt;
+                    if (s.timer > 0.3) { s.flags |= 1u; add(t, name, "braked too hard after the fault", r.get("penalty_harsh", 10.0), false); }
+                } else s.timer = 0;
+                bool hb = !r.getBool("handbrake", false) || in.handbrake > 0.5 || ps.springBrakesApplied;
+                bool ign = !r.getBool("ignition_off", false) || !in.ignition;
+                if (still && in.hazard && hb && ign) {
                     s.done = true; measured_[name + "_response_s"] = t - s.ref;
                     add(t, name, "stopped safely with hazards after fault", 0, false);
                 } else if (t - s.ref > r.get("max_s", 30.0)) {
-                    s.done = true; add(t, name, "did not respond to fault in time", pen, r.getBool("critical", false));
+                    s.done = true;
+                    std::string why = "did not respond to fault in time";
+                    if (still && in.hazard && !hb) why += " (handbrake not applied)";
+                    else if (still && in.hazard && !ign) why += " (ignition left on)";
+                    add(t, name, why, pen, r.getBool("critical", false));
                 }
+            }
+        } else if (type == "towing") {
+            // Towing a casualty (docs/RECOVERY.md): smooth take-up, towing speed, hazard lights, no
+            // casualty run-in; done when the casualty stands in "delivered_area", the tow is off and
+            // the towing vehicle's handbrake is on.
+            const Recovery& R = world.recovery;
+            for (auto& e : simEvents) {
+                if (e.vehicle != vehicle_) continue;
+                if (e.type == "tow_attached") s.flags |= 1u;
+                else if (e.type == "tow_snatch") add(e.time, name, e.detail + ": take up the slack gently", r.get("penalty_snatch", 10.0), false);
+                else if (e.type == "tow_break") add(e.time, name, e.detail, r.get("penalty_break", 30.0), r.getBool("critical_break", true));
+                else if (e.type == "tow_bump") add(e.time, name, e.detail + ": brake earlier and more gently", r.get("penalty_bump", 15.0), false);
+            }
+            if (R.towAttached() && speed > 0.5) {
+                double maxKph = r.get("max_kph", 25.0);
+                if (kph > maxKph + r.get("tolerance_kph", 2.0)) {
+                    if (!(s.flags & 2u)) { s.flags |= 2u; char b[80]; std::snprintf(b, sizeof b, "towing faster than %.0f km/h", maxKph); add(t, name, b, r.get("penalty_speed", 5.0), false); }
+                } else if (kph < maxKph - 2) s.flags &= ~2u;
+                if (r.getBool("hazards", true) && !in.hazard) {
+                    s.timer += dt;
+                    if (s.timer > r.get("hazards_grace_s", 10.0) && !(s.flags & 4u)) { s.flags |= 4u; add(t, name, "towing without hazard lights", r.get("penalty_hazards", 5.0), false); }
+                } else s.timer = 0;
+            }
+            if (!s.done && (s.flags & 1u) && r.has("delivered_area") && R.casualty() && !R.towAttached() && still && in.handbrake > 0.5) {
+                Vec3 cp = R.casualty()->position();
+                if (rectJ(r["delivered_area"]).contains(cp.x, cp.y) && R.casualty()->telemetry().speed < 0.2) {
+                    s.done = true; add(t, name, "casualty delivered and tow removed", 0, false);
+                }
+            }
+        } else if (type == "winching") {
+            // Winch self-recovery (docs/RECOVERY.md): straight pull, no overload, engine running, no
+            // driving ahead of the cable, wraps left on the drum; done when the vehicle stands in
+            // "recovered_area" with the cable unhooked.
+            const Recovery& R = world.recovery;
+            for (auto& e : simEvents) {
+                if (e.vehicle != vehicle_) continue;
+                if (e.type == "winch_attached") s.flags |= 1u;
+                else if (e.type == "winch_stall") add(e.time, name, "winch overloaded and stalled: rig a snatch block to double the pull", r.get("penalty_stall", 10.0), false);
+                else if (e.type == "winch_angle") add(e.time, name, e.detail + ": align the vehicle with the anchor", r.get("penalty_angle", 5.0), false);
+                else if (e.type == "winch_overrun") add(e.time, name, e.detail, r.get("penalty_overrun", 10.0), false);
+                else if (e.type == "winch_no_engine") add(e.time, name, "winching with the engine off (flattens the battery)", r.get("penalty_engine", 5.0), false);
+                else if (e.type == "winch_drum_low") add(e.time, name, e.detail, r.get("penalty_drum", 10.0), false);
+                else if (e.type == "winch_cable_break") add(e.time, name, e.detail, r.get("penalty_break", 30.0), r.getBool("critical_break", true));
+                else if (e.type == "winch_anchor_failed") add(e.time, name, e.detail, r.get("penalty_anchor", 20.0), r.getBool("critical_anchor", false));
+            }
+            if (!s.done && (s.flags & 1u) && r.has("recovered_area") && !R.winchAttached() && still) {
+                if (rectJ(r["recovered_area"]).contains(pos.x, pos.y)) { s.done = true; add(t, name, "vehicle recovered and winch cable unhooked", 0, false); }
             }
         } else if (type == "rollover") {
             // Protected / heavy vehicles: rollover (critical) and rollover risk, measured as the lateral

@@ -69,6 +69,8 @@
     "help.11": "U driver's hatch up/down (armoured vehicles)   Home re-centre VR seat",
     "help.12": "' blackout lights  / night vision  \\ green/white phosphor",
     "help.13": "Instructor UDP port: see README (pause, fault, ...)",
-    "help.14": "F12 language"
+    "help.14": "F12 language",
+    "help.15": "Winch: Ins attach (Shift+Ins snatch block)  PgUp in  PgDn out  End stop  Del unhook",
+    "help.16": "Tab attach/detach the tow (recovery lessons)"
   }
 }

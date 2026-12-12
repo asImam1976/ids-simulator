@@ -70,7 +70,9 @@
     "help.11": "U ọnụ ụzọ onye ọkwọ elu/ala (ụgbọ agha)   Home dozie oche VR",
     "help.12": "' ọkụ zoro ezo  / ọhụhụ abalị  \\ akwụkwọ ndụ/ọcha",
     "help.13": "Ọdụ UDP onye nkuzi: lee README (kwụsịtụ, nsogbu, ...)",
-    "help.14": "F12 asụsụ"
+    "help.14": "F12 asụsụ",
+    "help.15": "Winch: Ins jikọọ (Shift+Ins pulley)  PgUp dọta  PgDn hapụ  End kwụsị  Del tọpụ",
+    "help.16": "Tab jikọọ/tọpụ ụdọ ndọkpụ (nkuzi nnapụta)"
   },
   "phrases": {
     "SCORE": "AKARA",

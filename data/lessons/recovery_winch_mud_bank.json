@@ -1,0 +1,105 @@
+{
+  "id": "recovery_winch_mud_bank",
+  "title": "Recovery 3: Winch self-recovery up a muddy bank (Hilux)",
+  "level": "intermediate",
+  "description": "The Hilux is stuck in mud at the foot of a 55 % muddy bank it cannot climb. Stop trying to drive out (it only digs in). With the engine running and the handbrake on, have the crew run the cable to the tree on top and attach it (winch attach tree_1). Line the vehicle up with the anchor, release the handbrake, winch in (winch in) and help gently in first gear without overrunning the cable. If the winch stalls, slacken off, detach and rig it through a snatch block on the nearer tree (winch attach tree_2 block: the block doubles the pull but halves the reach). The small picket (picket_1) gives way above about 2,500 kg. Once on top, stop, handbrake on, pay out to slacken (winch out, then winch stop) and unhook (winch detach). Winch figures are PROVISIONAL (typical 9,500 lb vehicle winch).",
+  "map": "maps/recovery_training_area.json",
+  "vehicle": "vehicles/toyota_hilux.json",
+  "start": {
+    "position": [
+      67,
+      60
+    ],
+    "heading_deg": 0,
+    "engine_running": true
+  },
+  "time_limit_s": 900,
+  "pass_mark": 70,
+  "recovery": {
+    "winch": {
+      "fitted": true,
+      "rated_kg": 4300,
+      "cable_m": 28,
+      "line_speed_no_load_mps": 0.12,
+      "line_speed_full_load_mps": 0.017,
+      "height": 0.55,
+      "reserve_m": 1.5,
+      "break_factor": 2.0,
+      "max_fleet_angle_deg": 15,
+      "status": "PROVISIONAL: typical 9,500 lb (4.3 t) electric winch, 28 m wire rope"
+    },
+    "anchors": [
+      {
+        "id": "tree_1",
+        "kind": "tree",
+        "position": [
+          92,
+          60
+        ],
+        "height": 0.6
+      },
+      {
+        "id": "tree_2",
+        "kind": "tree",
+        "position": [
+          81.5,
+          58
+        ],
+        "height": 0.6
+      },
+      {
+        "id": "picket_1",
+        "kind": "ground_anchor",
+        "position": [
+          89,
+          65
+        ],
+        "height": 0.2,
+        "rated_kg": 2500
+      }
+    ]
+  },
+  "rules": [
+    {
+      "type": "winching",
+      "name": "winching",
+      "penalty_stall": 10,
+      "penalty_angle": 5,
+      "penalty_overrun": 10,
+      "penalty_engine": 5,
+      "penalty_drum": 10,
+      "penalty_break": 30,
+      "critical_break": true,
+      "penalty_anchor": 20,
+      "recovered_area": {
+        "center": [
+          85,
+          60
+        ],
+        "length": 8,
+        "width": 10,
+        "heading_deg": 0
+      },
+      "ends_lesson": true,
+      "required": true,
+      "penalty_missed": 30
+    },
+    {
+      "type": "stall",
+      "name": "stall",
+      "penalty": 3
+    },
+    {
+      "type": "gear_grind",
+      "name": "gear_selection",
+      "penalty": 2
+    },
+    {
+      "type": "collision",
+      "name": "collision",
+      "penalty_cone": 5,
+      "penalty_collision": 30,
+      "critical_collision": true
+    }
+  ]
+}

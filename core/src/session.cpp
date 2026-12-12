@@ -130,6 +130,10 @@ void Session::reset() {
         if (T.legsDown >= 0) h.legs = h.legsTarget = T.legsDown == 1 ? 1.0 : 0.0;
         if (T.payloadKg > 0) { v.trailer()->setPayload(T.payloadKg); anyPayload = true; }
     }
+    if (!shared && lesson.recovery.isObject()) {
+        std::string e;
+        if (!world.recovery.setup(lesson.recovery, world, dataDir, 0, &e)) logLine(0, "recovery setup failed: " + e);
+    }
     for (int i = 0; i < N; ++i) if (lessonOf(i).payloadKg > 0) { world.vehicles[static_cast<std::size_t>(i)]->setPayload(lessonOf(i).payloadKg); anyPayload = true; }
     if (anyPayload) {
         // let the suspension settle under the load before the clock starts
@@ -313,6 +317,7 @@ void Session::tickAll(const std::vector<DriverInputs>& rawIn) {
     world.tick(in);
     auto ev = world.drainEvents();
     for (auto& e : ev) {
+        if (e.type == "fault") continue;   // already logged as the instructor or scripted command
         char b[200]; std::snprintf(b, sizeof b, "%s%s: %s (%.2f)", shared ? ("[" + slotLabel(e.vehicle) + "] ").c_str() : "", e.type.c_str(), e.detail.c_str(), e.value);
         logLine(e.time, b);
     }
@@ -402,7 +407,18 @@ Json Session::commandForSlot(const std::string& rawCmd, int slot) {
     else if (c == "reset") { reset(); r["reset"] = true; return r; }
     else if (c == "fault") {
         std::string f; is >> f;
-        if (f == "brake_fade") { double k = 0.4; is >> k; v.faults().brakeFade = clamp(k, 0.0, 1.0); }
+        if (f == "brake_fade") {
+            // brake_fade K [RAMP_S]: brakes keep K of their effect, at once or growing over RAMP_S seconds
+            double k = 0.4, ramp = 0; is >> k; if (!(is >> ramp)) ramp = 0;
+            Faults& F = v.faults();
+            F.brakeFadeTarget = clamp(k, 0.0, 1.0); F.brakeFadeRamp = std::max(0.0, ramp);
+            if (F.brakeFadeRamp <= 0) F.brakeFade = F.brakeFadeTarget;
+        }
+        else if (f == "blowout") { int i = 0; is >> i; if (i < 0 || i >= static_cast<int>(v.wheels().size())) { r["ok"] = false; r["error"] = "no such wheel"; } else v.blowout(i); }
+        else if (f == "engine_failure") v.faults().engineFailure = true;
+        else if (f == "stuck_throttle") { double k = 0.5; if (!(is >> k)) k = 0.5; v.faults().stuckThrottle = clamp(k, 0.05, 1.0); }
+        else if (f == "power_loss") { double k = 0.4; if (!(is >> k)) k = 0.4; v.faults().powerFactor = clamp(k, 0.0, 1.0); }
+        else if (f == "brake_failure") v.faults().brakeFailure = true;
         else if (f == "engine_stall") v.faults().engineStall = true;
         else if (f == "puncture") { int i = 0; is >> i; v.puncture(i); }
         else if (f == "assist_loss") v.faults().steeringAssistLoss = true;
@@ -410,6 +426,8 @@ Json Session::commandForSlot(const std::string& rawCmd, int slot) {
         else if (f == "oil_warning") v.faults().oilPressureWarning = true;
         else if (f == "overheat") v.faults().overheatWarning = true;
         else { r["ok"] = false; r["error"] = "unknown fault " + f; }
+        // lets "fault_response" rules with "event": "any" score faults the instructor injects
+        if (r["ok"].boolean()) world.pushEvent({t, "fault", cmdLine.substr(6), 0, slot});
     }
     else if (c == "clear_faults") v.repair();
     else if (c == "wet") { std::string on; is >> on; env.applyPreset(on != "off" ? "wet" : "dry"); applyEnvironmentToWorld(); }
@@ -425,6 +443,12 @@ Json Session::commandForSlot(const std::string& rawCmd, int slot) {
         else if (m == "off" || m == "dark") world.terrain.controls().setMode(SignalMode::Off);
         else if (m == "flashing" || m == "amber") world.terrain.controls().setMode(SignalMode::FlashingAmber);
         else { r["ok"] = false; r["error"] = "signals auto|off|flashing"; }
+    }
+    else if (c == "winch" || c == "tow") {
+        // recovery drills (docs/RECOVERY.md): winch attach [ANCHOR] [block]|in|out|stop|detach, tow attach|detach
+        std::string rest, why; std::getline(is, rest);
+        if (slot != 0 || !world.recovery.command(c, rest, world, &why)) { r["ok"] = false; r["error"] = slot != 0 ? "recovery is for driver slot 1 only" : why; }
+        else r["recovery"] = world.recovery.status(world);
     }
     else if (c == "payload") { double kg = 0; is >> kg; v.setPayload(kg); }
     else if (c == "tyres") {
@@ -474,7 +498,7 @@ Json Session::commandForSlot(const std::string& rawCmd, int slot) {
     if (r["ok"].boolean() && c != "status" && c != "convoy") {
         bool global = c == "pause" || c == "resume" || c == "estop" || c == "wet" || c == "weather" || c == "convoy_order";
         std::string tag = shared && !global ? "[" + slotLabel(slot) + "] " : std::string();
-        logLine(t, tag + (scripted ? "event " : (c == "trailer" ? "control " : "instructor ")) + cmdLine);
+        logLine(t, tag + (scripted ? "event " : (c == "trailer" || c == "winch" || c == "tow" ? "control " : "instructor ")) + cmdLine);
         std::string rec = slot > 0 ? "@" + std::to_string(slot) + " " + cmdLine : cmdLine;
         if (!scripted && affectsSim) recCommands_.push_back({world.tickCount(), rec});
         if (!scripted && c == "note") recCommands_.push_back({world.tickCount(), rec});
@@ -521,9 +545,15 @@ Json Session::stationCommand(const std::string& cmdLine, const std::string& c, s
         f["brake_fade"] = v.faults().brakeFade; f["assist_loss"] = v.faults().steeringAssistLoss;
         f["abs_failure"] = v.faults().absFailure; f["oil_warning"] = v.faults().oilPressureWarning;
         f["overheat"] = v.faults().overheatWarning;
-        Json pw = Json::array();
-        for (std::size_t i = 0; i < v.wheels().size(); ++i) if (v.wheels()[i].punctured) pw.push(static_cast<int>(i));
-        f["punctured"] = pw;
+        f["engine_failure"] = v.faults().engineFailure; f["stuck_throttle"] = v.faults().stuckThrottle;
+        f["power_factor"] = v.faults().powerFactor; f["brake_failure"] = v.faults().brakeFailure;
+        f["servo_reserve"] = std::round(v.servoReserve() * 100) / 100;
+        Json pw = Json::array(), bw = Json::array();
+        for (std::size_t i = 0; i < v.wheels().size(); ++i) {
+            if (v.wheels()[i].punctured) pw.push(static_cast<int>(i));
+            if (v.wheels()[i].blownOut) bw.push(static_cast<int>(i));
+        }
+        f["punctured"] = pw; f["blown_out"] = bw;
         r["faults"] = f;
         if (v.trailer()) {
             const HitchState& h = v.hitch();
@@ -536,6 +566,7 @@ Json Session::stationCommand(const std::string& cmdLine, const std::string& c, s
             tj["payload_kg"] = v.trailer()->payload();
             r["trailer"] = tj;
         }
+        if (world.recovery.enabled() && slot == 0) r["recovery"] = world.recovery.status(world);
         r["log_size"] = static_cast<double>(log.size());
         // shared session and traffic
         r["shared"] = shared;
@@ -918,7 +949,7 @@ void Session::pollNetwork() {
 
 std::uint64_t Session::stateHash() const {
     if (world.vehicles.empty()) return 0;
-    if (world.vehicles.size() == 1 && !traffic.enabled() && env.isDefault() && hazards.empty()) return world.vehicles[0]->stateHash();
+    if (world.vehicles.size() == 1 && !traffic.enabled() && env.isDefault() && hazards.empty() && !world.recovery.enabled()) return world.vehicles[0]->stateHash();
     std::uint64_t h = 1469598103934665603ULL;
     auto mix = [&](std::uint64_t u) { for (int i = 0; i < 8; ++i) { h ^= (u >> (i * 8)) & 0xFF; h *= 1099511628211ULL; } };
     for (auto& v : world.vehicles) mix(v->stateHash());
@@ -926,6 +957,7 @@ std::uint64_t Session::stateHash() const {
     if (convoy.enabled()) mix(convoy.stateHash());
     if (!hazards.empty()) mix(hazards.stateHash());
     if (!env.isDefault()) mix(env.hash());
+    if (world.recovery.enabled()) mix(world.recovery.stateHash());
     return h;
 }
 

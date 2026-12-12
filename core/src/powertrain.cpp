@@ -153,7 +153,7 @@ double Powertrain::physicsStep(double dt, double wheelOmegaAvg, double loadTorqu
     if (s_.engineOmega < 0) s_.engineOmega = 0;
     s_.engineRpm = s_.engineOmega / kRpmToRad;
 
-    if (s_.cranking && s_.engineRpm > eng_.fireRpm && s_.ignition) { s_.running = true; s_.cranking = false; startGrace_ = 1.5; }
+    if (s_.cranking && s_.engineRpm > eng_.fireRpm && s_.ignition && !noFire_) { s_.running = true; s_.cranking = false; startGrace_ = 1.5; }
     startGrace_ = std::max(0.0, startGrace_ - dt);
     if (s_.running && startGrace_ <= 0 && s_.engineRpm < eng_.stallRpm) { s_.running = false; s_.stalledEvent = true; }
 

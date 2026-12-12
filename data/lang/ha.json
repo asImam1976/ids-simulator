@@ -70,7 +70,9 @@
     "help.11": "U ƙofar direba sama/ƙasa (motocin yaƙi)   Home daidaita kujerar VR",
     "help.12": "' ɓoye haske  / gilashin dare  \\ kore/fari",
     "help.13": "Tashar UDP ta malami: duba README (dakata, matsala, ...)",
-    "help.14": "F12 harshe"
+    "help.14": "F12 harshe",
+    "help.15": "Winch: Ins ɗaura (Shift+Ins da bulo)  PgUp ja  PgDn sake  End tsaya  Del kwance",
+    "help.16": "Tab ɗaura/kwance igiyar ja (darussan ceto)"
   },
   "phrases": {
     "SCORE": "MAKI",

@@ -198,6 +198,39 @@ static void drawObstacles(const Terrain& t, const std::set<std::string>& knocked
     }
 }
 
+// Recovery drills (docs/RECOVERY.md): anchor trees and pickets, the winch cable and the tow line.
+static void drawRecovery(const World& w) {
+    const Recovery& R = w.recovery;
+    if (!R.enabled()) return;
+    for (const auto& a : R.anchors()) {
+        double gz = w.terrain.height(a.x, a.y);
+        Vec3 base{a.x, a.y, gz};
+        if (a.kind == "tree") {
+            DrawCylinderEx(V(base), V(base + Vec3{0, 0, 3.2}), 0.22f, 0.16f, 10, {92, 64, 40, 255});
+            DrawSphere(V(base + Vec3{0, 0, 4.2}), 1.6f, {52, 96, 44, 255});
+        } else {
+            DrawCylinderEx(V(base), V(base + Vec3{0, 0, 0.45}), 0.06f, 0.05f, 8, {150, 150, 150, 255});
+        }
+    }
+    for (const auto& l : R.lines(w)) {
+        // slack lines sag, taut ones run straight; a cable through a snatch block runs out and back
+        Color col = l.kind == 2 ? Color{60, 60, 64, 255} : (l.kind == 1 ? Color{200, 160, 30, 255} : Color{230, 120, 30, 255});
+        float r = l.kind == 1 ? 0.04f : 0.015f;
+        double sag = l.kind == 1 ? 0.0 : std::max(0.0, 0.25 - std::fabs(l.tensionFrac) * 2.0);
+        int seg = l.kind == 1 ? 1 : 8;
+        for (int pass = 0; pass < (l.doubled ? 2 : 1); ++pass) {
+            Vec3 off = pass ? Vec3{0, 0, 0.08} : Vec3{};
+            for (int k = 0; k < seg; ++k) {
+                double t0 = static_cast<double>(k) / seg, t1 = static_cast<double>(k + 1) / seg;
+                Vec3 p0 = l.a + (l.b - l.a) * t0 + off, p1 = l.a + (l.b - l.a) * t1 + off;
+                p0.z -= sag * 4 * t0 * (1 - t0); p1.z -= sag * 4 * t1 * (1 - t1);
+                DrawCylinderEx(V(p0), V(p1), r, r, 5, col);
+            }
+        }
+        if (l.doubled) DrawSphere(V(l.b), 0.09f, {200, 40, 40, 255});   // the snatch block
+    }
+}
+
 // F2: soft-body lattice overlay (beams coloured by stress, suspension blue, mounts purple).
 static void drawBeams(const Vehicle& v) {
     const SoftBody& b = v.body();
@@ -240,6 +273,8 @@ static void drawWorld(ids_render::Renderer& fx, ids_render::VehicleArt& art, ids
     drawObstacles(s.world.terrain, s.world.knockedCones());
     rlDrawRenderBatchActive();
     for (std::size_t i = 0; i < s.world.vehicles.size(); ++i) art.drawVehicle(fx, *s.world.vehicles[i], static_cast<int>(i) == interiorOf, time);
+    if (const Vehicle* cas = s.world.recovery.casualty()) art.drawVehicle(fx, *cas, false, time);
+    drawRecovery(s.world);
     // camera in world axes for culling (raylib x, y up, z = -north)
     Vec3 eye{cam.position.x, -cam.position.z, cam.position.y};
     Vec3 fwd{cam.target.x - cam.position.x, -(cam.target.z - cam.position.z), 0};
@@ -256,6 +291,7 @@ static void drawWorld(ids_render::Renderer& fx, ids_render::VehicleArt& art, ids
 // Sun shadow casters: vehicles, traffic, pedestrians and obstacles.
 static void drawCasters(ids_render::Renderer& fx, ids_render::VehicleArt& art, const Session& s, double time, const Vec3& focus) {
     for (const auto& v : s.world.vehicles) if ((v->position() - focus).length() < 60) art.drawVehicle(fx, *v, false, time);
+    if (const Vehicle* cas = s.world.recovery.casualty(); cas && (cas->position() - focus).length() < 60) art.drawVehicle(fx, *cas, false, time);
     art.drawTraffic(fx, s, time, focus, {0, 0, 0}, 40.0);   // only what falls inside the shadow map
     drawObstacles(s.world.terrain, s.world.knockedCones());
 }
@@ -601,6 +637,7 @@ int main(int argc, char** argv) {
     float orbitYaw = startOrbit[0], orbitPitch = startOrbit[1], orbitDist = startOrbit[2];
     bool debug = startDebug, help = startHelp, mirrorsOn = true;
     bool hatchUp = startHatchUp;   // tracked / protected vehicles with a driver's hatch: head out (U)
+    std::string recoveryMsg; double recoveryMsgUntil = 0;   // last winch / tow action or refusal (recovery lessons)
     double accumulator = 0;
     double lookYaw = 0;
     std::deque<std::string> recentLog;
@@ -695,6 +732,24 @@ int main(int argc, char** argv) {
             if (!tc.empty()) {
                 if (joined) client.request(tc, 0.3);
                 else s.command(own > 0 ? "@" + std::to_string(own) + " " + tc : tc);
+            }
+        }
+        // recovery drills (docs/RECOVERY.md): Insert attach winch (Shift: through a snatch block),
+        // Page Up winch in, Page Down winch out, End stop, Delete unhook; Tab attach/detach the tow
+        if (!joined && s.world.recovery.enabled()) {
+            const Recovery& R = s.world.recovery;
+            std::string rc;
+            bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+            if (IsKeyPressed(KEY_INSERT)) rc = shift ? "winch attach block" : "winch attach";
+            if (IsKeyPressed(KEY_PAGE_UP)) rc = R.winchMode() == "in" ? "winch stop" : "winch in";
+            if (IsKeyPressed(KEY_PAGE_DOWN)) rc = R.winchMode() == "out" ? "winch stop" : "winch out";
+            if (IsKeyPressed(KEY_END)) rc = "winch stop";
+            if (IsKeyPressed(KEY_DELETE)) rc = "winch detach";
+            if (IsKeyPressed(KEY_TAB)) rc = R.towAttached() ? "tow detach" : "tow attach";
+            if (!rc.empty()) {
+                Json r = s.command(rc);
+                recoveryMsg = r["ok"].boolean() ? rc : "refused: " + r.get("error", "");
+                recoveryMsgUntil = GetTime() + 5.0;
             }
         }
         if (IsKeyPressed(KEY_U)) hatchUp = !hatchUp;
@@ -1080,6 +1135,21 @@ int main(int argc, char** argv) {
             }
             ids_ui::drawText(ids_ui::fit(buf, 18, 540), px, py + 26, 18, ownFinished ? (ownPassed ? GREEN : RED) : GOLD);
             int ly = py + 54;
+            if (!joined && s.world.recovery.enabled()) {
+                // recovery: winch and tow state, and the last refusal from the crew
+                Json rs = s.world.recovery.status(s.world);
+                std::string rl;
+                if (rs["winch"].getBool("attached", false))
+                    rl = TextFormat("winch %s on %s: %.1f m out, %.0f / %.0f kg", rs["winch"].get("mode", "").c_str(), rs["winch"].get("anchor", "").c_str(),
+                                    rs["winch"].get("cable_out_m", 0.0), rs["winch"].get("tension_kg", 0.0), rs["winch"].get("rated_kg", 0.0));
+                else if (rs["casualty"].isObject())
+                    rl = TextFormat("tow %s %s: gap %.1f m, %.0f kg", rs["casualty"].get("tow_type", "").c_str(), rs["casualty"].getBool("tow_attached", false) ? "on" : "off",
+                                    rs["casualty"].get("gap_m", 0.0), rs["casualty"].get("tow_tension_kg", 0.0));
+                else if (rs["winch"].getBool("fitted", false)) rl = "winch stowed (Insert to attach)";
+                if (GetTime() < recoveryMsgUntil) rl += "   " + recoveryMsg;
+                DrawText(rl.substr(0, 90).c_str(), px, ly, 15, GetTime() < recoveryMsgUntil && recoveryMsg.rfind("refused", 0) == 0 ? ORANGE : SKYBLUE);
+                ly += 22;
+            }
             if (!joined && s.convoy.enabled()) {
                 // convoy: place in the line, gap to the vehicle ahead and the band to keep (docs/CONVOY.md)
                 std::string cl = s.convoy.hudLine(s.world, own);
@@ -1096,10 +1166,10 @@ int main(int argc, char** argv) {
 
         if (help) {
             int hw = 470;
-            for (int k = 1; k <= 14; ++k) hw = std::max(hw, ids_ui::measureText(L.tr("help." + std::to_string(k)), 17) + 20);
-            DrawRectangle(10, 10, hw, 450, Fade(BLACK, 0.55f));
+            for (int k = 1; k <= 16; ++k) hw = std::max(hw, ids_ui::measureText(L.tr("help." + std::to_string(k)), 17) + 20);
+            DrawRectangle(10, 10, hw, 510, Fade(BLACK, 0.55f));
             int hy = 20;
-            for (int k = 1; k <= 14; ++k) { ids_ui::drawText(L.tr("help." + std::to_string(k)), 20, hy, 17, RAYWHITE); hy += 30; }
+            for (int k = 1; k <= 16; ++k) { ids_ui::drawText(L.tr("help." + std::to_string(k)), 20, hy, 17, RAYWHITE); hy += 30; }
         }
         DrawFPS(W - 90, H - 140);
         if (GetTime() < langToastUntil) {   // after F12: which language is now on screen

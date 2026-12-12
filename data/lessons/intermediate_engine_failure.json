@@ -1,0 +1,94 @@
+{
+  "id": "intermediate_engine_failure",
+  "title": "Intermediate 4: Engine failure on the move (Hiace)",
+  "level": "intermediate",
+  "description": "Drive along the main road at up to 50 km/h. The engine cuts out past the marker and will not restart. Steering becomes heavy and the brake servo only has a few assisted applications left: steer firmly, plan the stop, brake in one firm steady application, stop at the side, hazards on, handbrake on.",
+  "map": "maps/training_ground.json",
+  "vehicle": "vehicles/toyota_hiace.json",
+  "start": {
+    "position": [
+      -150,
+      -1.75
+    ],
+    "heading_deg": 0,
+    "engine_running": true
+  },
+  "time_limit_s": 300,
+  "pass_mark": 70,
+  "events": [
+    {
+      "id": "engine_out",
+      "command": "fault engine_failure",
+      "area": {
+        "center": [
+          20,
+          -1.75
+        ],
+        "length": 4,
+        "width": 4,
+        "heading_deg": 0
+      }
+    }
+  ],
+  "rules": [
+    {
+      "type": "fault_response",
+      "name": "fault_response",
+      "event": "engine_out",
+      "max_s": 45,
+      "penalty": 30,
+      "critical": true,
+      "handbrake": true,
+      "ends_lesson": true
+    },
+    {
+      "type": "speed_limit",
+      "name": "speed",
+      "kph": 50,
+      "tolerance_kph": 3,
+      "penalty": 5,
+      "critical_over_kph": 75
+    },
+    {
+      "type": "lane_keeping",
+      "name": "lane_position",
+      "penalty": 5,
+      "tolerance": 0.4
+    },
+    {
+      "type": "stall",
+      "name": "stall",
+      "penalty": 3
+    },
+    {
+      "type": "gear_grind",
+      "name": "gear_selection",
+      "penalty": 2
+    },
+    {
+      "type": "collision",
+      "name": "collision",
+      "penalty_cone": 5,
+      "penalty_collision": 30,
+      "critical_collision": true
+    }
+  ],
+  "autodriver": [
+    {
+      "path": [
+        [
+          -150,
+          -1.75
+        ],
+        [
+          120,
+          -1.75
+        ]
+      ],
+      "cruise_kph": 45,
+      "brake_decel": 1.5,
+      "procedure": false,
+      "hazard_when_stopped": true
+    }
+  ]
+}
