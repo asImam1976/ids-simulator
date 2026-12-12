@@ -48,9 +48,9 @@ Version Version::parse(const std::string& s) {
             std::size_t e = p + 1;
             while (e < s.size() && std::isalnum(static_cast<unsigned char>(s[e]))) ++e;
             std::string pre = s.substr(p + 1, e - p - 1);
-            // "-win64", "-ubuntu24" and "-amd64" are parts of file names, not pre-release tags
+            // "-win64", "-macos", "-ubuntu24" and "-amd64" are parts of file names, not pre-release tags
             std::string low = pre; for (auto& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            if (low.rfind("win", 0) != 0 && low.rfind("ubuntu", 0) != 0 && low.rfind("amd", 0) != 0 && low.rfind("setup", 0) != 0) v.pre = pre;
+            if (low.rfind("win", 0) != 0 && low.rfind("macos", 0) != 0 && low.rfind("ubuntu", 0) != 0 && low.rfind("amd", 0) != 0 && low.rfind("setup", 0) != 0) v.pre = pre;
         }
         return v;
     }

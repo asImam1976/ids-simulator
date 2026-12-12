@@ -126,6 +126,8 @@ static void testVersions() {
     CHECK(c.pre == "rc1" && compareVersions(c, d) < 0 && compareVersions(c, a) > 0, "pre-release before its release");
     Version f = Version::parse("IDS-Simulator-0.1.2-win64-setup.exe");
     CHECK(f.valid && f.patch == 2 && f.pre.empty(), "from installer name: %s", f.str().c_str());
+    Version m = Version::parse("IDS-Simulator-0.1.2-macos-universal.dmg");
+    CHECK(m.valid && m.patch == 2 && m.pre.empty(), "from disk image name: %s", m.str().c_str());
     Version g = Version::parse("ids-simulator-station_0.10.3_amd64.deb");
     CHECK(g.valid && g.minor == 10 && g.patch == 3, "from deb name: %s", g.str().c_str());
     CHECK(!Version::parse("SHA256SUMS.txt").valid, "no version in checksum file name");
