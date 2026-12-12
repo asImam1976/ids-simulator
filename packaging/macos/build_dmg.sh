@@ -77,7 +77,7 @@ codesign --force --sign - --timestamp=none "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
 
 # disk image: the app, a link to /Applications and the install guide
-cp "$ROOT/docs/MACOS_INSTALL.md" "$STAGE/Read me first - install guide.md"
+cp "$ROOT/docs/MACOS_INSTALL.md" "$STAGE/READ ME FIRST - how to open the app.txt"
 ln -s /Applications "$STAGE/Applications"
 if [ "$(echo $ARCHS | wc -w | tr -d ' ')" -gt 1 ]; then suffix=universal; else suffix="$ARCHS"; fi
 DMG="$OUT/IDS-Simulator-$VERSION-macos-$suffix.dmg"
