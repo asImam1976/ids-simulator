@@ -1,8 +1,8 @@
 {
   "id": "predrive_first_parade_truck",
-  "title": "Pre-drive 2: First parade check (TATA LPT 1618)",
+  "title": "Pre-drive 2: First Parade (TATA LPT 1618)",
   "level": "intermediate",
-  "description": "First parade check on the 4-tonne-class truck before a detail. Check every item including all six tyres. This vehicle may not be fit to drive: if you find a defect a driver cannot fix, report it and do not move the vehicle. Declare the check complete (F) when you have finished.",
+  "description": "First Parade on the truck before a detail. Read the logbook first: if a defect affecting safe movement has not been cleared, or the brakes or steering are defective, the vehicle stays parked and is reported to MT staff. Check every item you safely can, report what you find and declare the check complete (F) without driving the vehicle away.",
   "map": "maps/training_ground.json",
   "vehicle": "vehicles/tata_lpt1618.json",
   "start": {
@@ -20,8 +20,11 @@
   "predrive": {
     "required": true,
     "finish_on_done": true,
-    "drill": "POWDER",
     "defects": [
+      {
+        "item": "logbook",
+        "state": "open_defect"
+      },
       {
         "item": "coolant",
         "state": "leak"

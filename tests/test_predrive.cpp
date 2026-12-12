@@ -33,26 +33,56 @@ static std::string writeTemp(const std::string& name, const Json& j) {
     return p.string();
 }
 
-// Stationary inputs for checking an item: handbrake on, ignition as the item needs.
-static DriverInputs holdFor(const CheckItemDef& d) {
-    DriverInputs in; in.handbrake = 1; in.brake = 0; in.ignition = d.needs == "ignition_on" || d.where == "cab";
+// Stationary inputs for checking an item: handbrake on, belt on, ignition as the item needs.
+static DriverInputs holdFor(const CheckItemDef& d, bool running) {
+    DriverInputs in; in.handbrake = 1; in.seatbelt = true;
+    in.ignition = running || d.needs == "ignition_on" || d.needs == "engine_running" || d.where == "cab";
     if (d.needs == "engine_off") in.ignition = false;
     return in;
+}
+
+static bool engineRunning(Session& s) { return s.world.vehicles[0]->powertrain().state().running; }
+
+// Stage 5: ignition on, crank until the engine runs.
+static void startEngine(Session& s) {
+    DriverInputs in; in.handbrake = 1; in.seatbelt = true; in.ignition = true; in.clutch = 1;
+    for (int k = 0; k < 400 && !engineRunning(s); ++k) { in.starter = true; s.tick(in); }
+    in.starter = false;
+    for (int k = 0; k < 100; ++k) s.tick(in);
+}
+
+// Stage 6: walking pace on the main road, then a firm stop.
+static void walkingPaceTest(Session& s) {
+    Vehicle& v = *s.world.vehicles[0];
+    AutoDriver ad; AutoDriverPlan p; Vec3 at = v.position();
+    p.path = {{at.x, at.y, 0}, {at.x + 200, at.y, 0}}; p.cruiseKph = 7; p.doProcedure = false; ad.setPlan(p);
+    for (int k = 0; k < 800; ++k) { DriverInputs in = ad.update(v, World::kControlDt); in.seatbelt = true; s.tick(in); }
+    DriverInputs stop; stop.ignition = true; stop.seatbelt = true; stop.brake = 0.6; stop.clutch = 1; stop.gear = 0;
+    for (int k = 0; k < 300; ++k) s.tick(stop);
+    stop.handbrake = 1; stop.brake = 0;
+    for (int k = 0; k < 50; ++k) s.tick(stop);
 }
 
 // Inspects one item and waits until the inspection is complete.
 static bool inspect(Session& s, int i) {
     const CheckItemDef& d = s.predrive.items()[static_cast<std::size_t>(i)];
-    DriverInputs in = holdFor(d);
+    if ((d.needs == "engine_running" || d.needs == "rolling") && !engineRunning(s)) startEngine(s);
+    if (d.needs == "rolling") {
+        Json r = s.command("check inspect " + d.id);
+        if (!r["ok"].boolean()) return false;
+        walkingPaceTest(s);
+        return s.predrive.itemStates()[static_cast<std::size_t>(i)].inspected;
+    }
+    DriverInputs in = holdFor(d, engineRunning(s));
     for (int k = 0; k < 5; ++k) s.tick(in);   // ignition change takes effect
     Json r = s.command("check inspect " + d.id);
-    if (!r["ok"].boolean()) return false;
+    if (!r["ok"].boolean()) { if (kTrace) std::printf("    refused %s: %s\n", d.id.c_str(), r.get("error", "").c_str()); return false; }
     int n = static_cast<int>(d.timeS / World::kControlDt) + 3;
     for (int k = 0; k < n; ++k) s.tick(in);
     return s.predrive.itemStates()[static_cast<std::size_t>(i)].inspected;
 }
 
-// A thorough check: every item inspected; defects reported, topped up when a driver may.
+// A thorough check in stage order: every item inspected; defects reported, topped up when a driver may.
 // careless = everything marked serviceable without looking properly.
 static void doCheck(Session& s, bool careless, bool declareDone = true) {
     const auto& items = s.predrive.items();
@@ -75,14 +105,12 @@ static void testItems() {
     Session s; std::string err;
     CHECK(s.load(D + "/lessons/predrive_first_parade_hilux.json", D, &err), "load: %s", err.c_str());
     const auto& it = s.predrive.items();
-    CHECK(it.size() == 19, "Hilux: 15 items + 4 tyres (%zu)", it.size());
-    CHECK(s.predrive.letter(it.front()) == "P" && s.predrive.letter(it.back()) == "R", "POWDER order P..R");
+    CHECK(it.size() == 28, "Hilux: 24 items (no air brakes) + 4 tyres (%zu)", it.size());
+    CHECK(s.predrive.letter(it.front()) == "1" && s.predrive.letter(it.back()) == "6", "six stages in order, 1 to 6");
+    CHECK(it.front().id == "logbook" && s.predrive.findItem("air_pressure") < 0, "logbook first; no air pressure on a Hilux");
     CHECK(s.predrive.required() && s.predrive.active(), "required by the lesson");
     int planted = static_cast<int>(s.predrive.status(s.world).get("defects", 0.0));
     CHECK(planted == 3, "three planted defects (%d)", planted);
-    // FLOWER drill reorders: lights second
-    s.command("predrive drill FLOWER");
-    CHECK(s.predrive.letter(it[s.predrive.findItem("lights")]) == "L", "FLOWER letters");
     // a tracked vehicle has track items instead of tyres; a 6-wheel truck six tyres
     Json L = Json::loadFile(D + "/lessons/predrive_first_parade_hilux.json");
     L["vehicle"] = "vehicles/vp1_type89_tracked.json"; L["predrive"]["defects"] = Json::array();
@@ -90,11 +118,12 @@ static void testItems() {
     CHECK(t.predrive.findItem("track_left") >= 0 && t.predrive.findItem("tyre_0") < 0, "tracked: track items");
     Session u; u.load(D + "/lessons/predrive_first_parade_truck.json", D);
     CHECK(u.predrive.findItem("tyre_3") >= 0, "LPT 1618: a tyre item per wheel station");
+    CHECK(u.predrive.findItem("air_pressure") >= 0, "LPT 1618 (air brakes): air pressure item");
     // the lesson can leave items out
     L = Json::loadFile(D + "/lessons/predrive_first_parade_hilux.json");
     Json skip = Json::array(); skip.push("washer"); skip.push("tyre"); L["predrive"]["skip"] = skip; L["predrive"]["defects"] = Json::array();
     Session w; w.load(writeTemp("skip", L), D);
-    CHECK(w.predrive.items().size() == 14, "skip washer and tyres (%zu)", w.predrive.items().size());
+    CHECK(w.predrive.items().size() == 23, "skip washer and tyres (%zu)", w.predrive.items().size());
     // every lesson without a predrive block still offers the check (instructor can plant defects)
     Session x; x.load(D + "/lessons/basic_moveoff_stop.json", D);
     CHECK(x.predrive.enabled() && !x.predrive.required() && !x.predrive.active(), "plain lesson: available, not required");
@@ -116,6 +145,19 @@ static void testConditions() {
     CHECK(!r["ok"].boolean() && r.get("refused", "") == "ignition_on", "ignition on for the horn");
     r = s.command("check ok engine_oil");
     CHECK(!r["ok"].boolean() && r.get("refused", "") == "not_inspected", "cannot mark before inspecting");
+    r = s.command("check inspect brake_test");
+    CHECK(!r["ok"].boolean() && r.get("refused", "") == "engine_running", "brake test needs the engine running");
+    r = s.command("check inspect seat_belt");
+    CHECK(!r["ok"].boolean() && r.get("refused", "") == "seatbelt", "belt on for the cab stage");
+    {   // a flat battery is found by trying to start, so it can be inspected with the ignition on
+        Session b; b.load(D + "/lessons/predrive_first_parade_hilux.json", D);
+        b.command("predrive defect battery flat");
+        DriverInputs ig; ig.ignition = true; ig.handbrake = 1;
+        for (int k = 0; k < 10; ++k) b.tick(ig);
+        CHECK(!b.world.vehicles[0]->powertrain().state().running, "flat battery: no start");
+        CHECK(b.command("check inspect battery")["ok"].boolean(), "flat battery inspectable with the ignition on");
+        CHECK(!b.command("check inspect gauges")["ok"].boolean(), "gauges still need a running engine");
+    }
     // engine running: no dipstick check
     Json L = Json::loadFile(D + "/lessons/predrive_first_parade_hilux.json"); L["start"]["engine_running"] = true;
     Session e; e.load(writeTemp("running", L), D);
@@ -189,12 +231,12 @@ static void testScoring() {
         AutoDriver ad; AutoDriverPlan p; p.path = {{-120, -1.75, 0}, {150, -1.75, 0}}; p.cruiseKph = 30; p.doProcedure = false; ad.setPlan(p);
         for (int k = 0; k < 1500; ++k) d.tick(ad.update(*d.world.vehicles[0], World::kControlDt));
         if (kTrace) dumpEvents(d.assessor);
-        CHECK(countEvents(d.assessor, "predrive", "Coolant (radiator) leaking") == 1, "coolant leak missed (scored at move-off)");
+        CHECK(countEvents(d.assessor, "predrive", "Coolant reservoir (engine cold) leaking") == 1, "coolant leak missed (scored at move-off)");
         CHECK(!d.assessor.passed(), "missing an unfit defect fails");
         // reported and driven anyway
         L["start"]["engine_running"] = false;
         Session e; e.load(writeTemp("drive_reported", L), D);
-        e.command("predrive repair tyre_3");
+        e.command("predrive repair tyre_3"); e.command("predrive repair logbook");
         inspect(e, e.predrive.findItem("coolant")); e.command("check defect coolant");
         e.command("check done");
         CHECK(e.assessor.passed() || countEvents(e.assessor, "predrive", "not checked") == 1, "reported leak not penalised");
@@ -254,6 +296,22 @@ static void testEffects() {
         for (int k = 0; k < 200; ++k) s.tick(crank(k < 150));
         for (int k = 0; k < 26000; ++k) s.tick(crank(false));
         CHECK(s.world.vehicles[0]->faults().overheatWarning && s.world.vehicles[0]->faults().powerFactor < 0.6, "coolant leak: overheat and limp");
+    }
+    {   // walking-pace test defects and the charging lamp
+        Session s; s.load(base, D);
+        s.command("predrive defect parking_brake weak"); s.command("predrive defect steering_test heavy");
+        s.command("predrive defect brake_test pulls"); s.command("predrive defect battery charging");
+        s.tick(crank(false));
+        const Faults& F = s.world.vehicles[0]->faults();
+        CHECK(F.handbrakeFactor < 0.5 && F.steeringAssistLoss && F.brakeFluidFactor < 0.7 && F.chargingFault, "parking brake, steering, brakes, charging");
+        s.command("predrive repair all");
+        s.tick(crank(false));
+        CHECK(F.handbrakeFactor > 0.99 && !F.steeringAssistLoss && F.brakeFluidFactor > 0.99 && !F.chargingFault, "repaired by the fitter");
+    }
+    {   // starting the engine before the cold-engine checks
+        Session s; s.load(D + "/lessons/predrive_first_parade_hilux.json", D);
+        startEngine(s);
+        CHECK(countEvents(s.assessor, "predrive", "before the cold-engine checks") == 1, "engine started too early");
     }
     {   // brake fluid leak: braking falls away while driving
         Session s; s.load(base, D);

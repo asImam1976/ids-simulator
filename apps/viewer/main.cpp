@@ -1227,7 +1227,9 @@ int main(int argc, char** argv) {
         lamp("hud.ind_left", in.indicatorLeft || (in.hazard && std::fmod(GetTime(), 1.0) < 0.5), GREEN);
         lamp("hud.ind_right", in.indicatorRight || (in.hazard && std::fmod(GetTime(), 1.0) < 0.5), GREEN);
         lamp("hud.abs", veh.faults().absFailure, ORANGE);
-        lamp("hud.oil", veh.faults().oilPressureWarning, RED);
+        // oil-pressure and charging lamps light with the ignition on and go out once the engine runs (First Parade stage 5)
+        lamp("hud.oil", veh.faults().oilPressureWarning || (ps.ignition && !ps.running), RED);
+        lamp("hud.charge", veh.faults().chargingFault || (ps.ignition && !ps.running), RED);
         lamp("hud.temp", veh.faults().overheatWarning, RED);
         lamp("hud.fuel_low", veh.fuelLitres() < 0.12 * veh.fuelTankLitres(), ORANGE);
         if (veh.profile().brakes.airBrakes) lamp("hud.low_air", ps.lowAirWarning, RED);
@@ -1342,14 +1344,26 @@ int main(int argc, char** argv) {
         if (checkOpen) {
             const auto& items = s.predrive.items();
             Json st = s.predrive.status(s.world);
-            const int pw = 720, rowH = 23, x0 = 10, y0 = 10;
-            int ph = 74 + static_cast<int>(items.size()) * rowH + 110;
+            const int pw = 720, rowH = 21, x0 = 10, y0 = 10;
+            // a long list (big vehicles) scrolls with the selection
+            const int maxRows = std::max(8, (H - 330) / rowH);
+            const int nItems = static_cast<int>(items.size());
+            const int shown = std::min(nItems, maxRows);
+            const int first = std::clamp(checkSel - shown / 2, 0, std::max(0, nItems - shown));
+            int ph = 74 + shown * rowH + 110;
             DrawRectangle(x0, y0, pw, ph, Fade(BLACK, 0.78f));
-            ids_ui::drawText(L.trf("check.title", {s.predrive.drill()}), x0 + 12, y0 + 10, 22, GOLD);
+            {
+                std::string stage;
+                if (!items.empty()) {
+                    std::string n = s.predrive.letter(items[static_cast<std::size_t>(std::clamp(checkSel, 0, nItems - 1))]);
+                    stage = L.trf("check.stage_of", {n, L.tr("check.stage." + n)});
+                }
+                ids_ui::drawText(L.tr("check.title") + "   " + stage, x0 + 12, y0 + 10, 22, GOLD);
+            }
             ids_ui::drawText(ids_ui::fit(L.tr("check.subtitle"), 13, pw - 24), x0 + 12, y0 + 42, 13, LIGHTGRAY);
             int y = y0 + 66;
             const double tnow = s.world.time();
-            for (std::size_t i = 0; i < items.size(); ++i) {
+            for (std::size_t i = static_cast<std::size_t>(first); i < items.size() && static_cast<int>(i) < first + shown; ++i) {
                 const CheckItemDef& d = items[i];
                 const Json& it = st["items"][i];
                 bool sel = static_cast<int>(i) == checkSel;

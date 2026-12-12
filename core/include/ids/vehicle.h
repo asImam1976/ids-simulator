@@ -188,10 +188,12 @@ struct Faults {
     bool indicatorsFailed = false; // indicators and hazard lamps do not flash
     bool hornFailed = false, wipersFailed = false;
     double brakeFluidFactor = 1.0; // low or leaking brake fluid: share of braking left
+    double handbrakeFactor = 1.0;  // parking brake that does not hold: share of its torque left
+    bool chargingFault = false;    // alternator not charging: the charging lamp stays on
     bool any() const {
         return brakeFade < 0.999 || brakeFadeTarget < 0.999 || steeringAssistLoss || absFailure || oilPressureWarning || overheatWarning ||
                engineFailure || stuckThrottle > 0 || powerFactor < 0.999 || brakeFailure || batteryFlat || lightsFailed ||
-               indicatorsFailed || hornFailed || wipersFailed || brakeFluidFactor < 0.999;
+               indicatorsFailed || hornFailed || wipersFailed || brakeFluidFactor < 0.999 || handbrakeFactor < 0.999 || chargingFault;
     }
 };
 

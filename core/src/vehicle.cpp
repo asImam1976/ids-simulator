@@ -1016,7 +1016,7 @@ void Vehicle::physicsForces(double dt, const Terrain& t) {
 
     // Wheel spin integration with brake stiction.
     bool parkLock = prof_.gearbox.type == TransmissionType::Automatic && ps.autoMode == 'P';
-    double hbIn = std::max(in_.handbrake, ps.springBrakesApplied ? 1.0 : 0.0);
+    double hbIn = std::max(in_.handbrake * clamp(faults_.handbrakeFactor, 0.0, 1.0), ps.springBrakesApplied ? 1.0 : 0.0);
     double rearX = rearAxleX();
     for (auto& w : wheels_) {
         double effR = w.tyre.radius;
