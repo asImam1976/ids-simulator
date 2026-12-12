@@ -153,6 +153,11 @@ void Session::reset() {
     // AI traffic is placed after the trainee vehicles so it starts clear of them
     if (trafficCfg_.enabled) traffic.init(trafficCfg_, world); else traffic.clear();
     if (convoyCfg_.enabled) convoy.begin(convoyCfg_, world, traffic); else convoy.clear();
+    {
+        std::vector<const Lesson*> ls;
+        for (int i = 0; i < N; ++i) ls.push_back(&lessonOf(i));
+        hazards.begin(ls, world);
+    }
     interact_.assign(static_cast<std::size_t>(N), InteractionAssessor{});
     for (int i = 0; i < N; ++i) interact_[static_cast<std::size_t>(i)].begin(interactionRules_, i);
     cond_.assign(static_cast<std::size_t>(N), ConditionsAssessor{});
@@ -194,6 +199,16 @@ void Session::reset() {
                                    static_cast<int>(cc.members.size()), ai, convoy.routeLength(), cc.speedKph, cc.maxKph, cc.minGap, cc.maxGap, static_cast<int>(cc.halts.size()), cc.startDelay);
         logLine(0, b);
     }
+    if (!hazards.empty()) {
+        int n[5] = {0, 0, 0, 0, 0};
+        for (auto& h : hazards.hazards()) {
+            const std::string& ty = h.spec.type;
+            ++n[ty == "pedestrian" ? 0 : ty == "goats" ? 1 : ty == "cattle" ? 2 : ty == "pothole" ? 3 : 4];
+        }
+        char b[200]; std::snprintf(b, sizeof b, "hazards: %d pedestrian, %d goats, %d cattle, %d pothole, %d checkpoint", n[0], n[1], n[2], n[3], n[4]);
+        logLine(0, b);
+    }
+    if (!world.terrain.water().empty()) logLine(0, "water crossings: " + std::to_string(world.terrain.water().size()));
     if (traffic.enabled() && trafficCfg_.enabled)
         logLine(0, "traffic: " + std::to_string(traffic.vehicles().size()) + " vehicles, " + std::to_string(traffic.pedestrians().size()) + " pedestrians (seed " + std::to_string(trafficCfg_.seed) + ")");
 }
@@ -282,6 +297,7 @@ void Session::tickAll(const std::vector<DriverInputs>& rawIn) {
     applyScripted();
     env.step(World::kControlDt);
     applyEnvironmentToWorld();
+    if (!hazards.empty()) hazards.readHits(world);
     if (convoy.enabled()) {
         const std::string before = convoy.state();
         convoy.step(world, traffic);
@@ -293,6 +309,7 @@ void Session::tickAll(const std::vector<DriverInputs>& rawIn) {
         }
     }
     traffic.update(world);
+    if (!hazards.empty()) hazards.step(world);
     world.tick(in);
     auto ev = world.drainEvents();
     for (auto& e : ev) {
@@ -305,6 +322,12 @@ void Session::tickAll(const std::vector<DriverInputs>& rawIn) {
         Assessor& a = assessorOf(i);
         bool wasFinished = a.finished();
         std::size_t before = a.events().size();
+        if (!hazards.empty()) {
+            // before the rule list, so a checkpoint run or a struck pedestrian is named before the collision ends the lesson
+            std::vector<std::string> hl;
+            hazards.assess(world, i, a, hl);
+            for (auto& l : hl) log.push_back(shared ? l.substr(0, 11) + "[" + slotLabel(i) + "] " + l.substr(11) : l);
+        }
         a.update(world, ev);
         if (interactions) {
             interact_[static_cast<std::size_t>(i)].setHeadwayScale(ConditionsAssessor::headwayScale(condRules_[static_cast<std::size_t>(i)], env));
@@ -329,6 +352,11 @@ double Session::advisorySpeed(int slot, const std::vector<Vec3>& path, std::size
     double cap = 1e9;
     if (traffic.enabled()) cap = traffic.advisorySpeed(world, slot, path, from, urgent);
     if (convoy.enabled()) cap = std::min(cap, convoy.advisorySpeed(world, slot));
+    if (!hazards.empty()) {
+        bool u = false;
+        double c = hazards.advisorySpeed(world, slot, &u);
+        if (c < cap) { cap = c; if (urgent) *urgent = u; }
+    }
     if (slot >= 0 && static_cast<std::size_t>(slot) < controlMon_.size()) {
         bool u = false;
         double c2 = controlMon_[static_cast<std::size_t>(slot)].advisorySpeed(world, path, from, &u);
@@ -399,6 +427,19 @@ Json Session::commandForSlot(const std::string& rawCmd, int slot) {
         else { r["ok"] = false; r["error"] = "signals auto|off|flashing"; }
     }
     else if (c == "payload") { double kg = 0; is >> kg; v.setPayload(kg); }
+    else if (c == "tyres") {
+        // tyres KPA : inflation pressure of every tyre (central tyre inflation; docs/OFFROAD.md)
+        double kpa = 0;
+        if (!(is >> kpa) || kpa <= 0) { r["ok"] = false; r["error"] = "tyres KPA"; }
+        else { v.setTyrePressure(kpa); r["tyre_kpa"] = v.tyrePressure(); }
+    }
+    else if (c == "hazard") {
+        // hazard [list] | TYPE [DIST_M] [left|right] | TYPE at X Y HEADING | wave | clear (docs/HAZARDS.md)
+        std::string rest; std::getline(is, rest);
+        std::string logText;
+        if (!hazards.command(rest, world, slot, r, logText)) { r["ok"] = false; r["error"] = "hazard [list] | pedestrian|goats|cattle|pothole|checkpoint [DIST_M] [left|right] | TYPE at X Y HEADING | wave | clear"; }
+        if (logText.empty()) affectsSim = false;
+    }
     else if (c == "trailer") {
         // coupling controls: release | legs up|down | lines connect|disconnect | brake on|off | payload KG
         std::string a, b; is >> a >> b;
@@ -429,6 +470,7 @@ Json Session::commandForSlot(const std::string& rawCmd, int slot) {
     }
     else { r["ok"] = false; r["error"] = "unknown command"; affectsSim = false; }
 
+    if (r["ok"].boolean() && c == "hazard" && !affectsSim) return r;   // status query
     if (r["ok"].boolean() && c != "status" && c != "convoy") {
         bool global = c == "pause" || c == "resume" || c == "estop" || c == "wet" || c == "weather" || c == "convoy_order";
         std::string tag = shared && !global ? "[" + slotLabel(slot) + "] " : std::string();
@@ -512,6 +554,18 @@ Json Session::stationCommand(const std::string& cmdLine, const std::string& c, s
         if (convoy.enabled()) {
             r["convoy"] = convoy.status();
             r["convoy_hud"] = convoy.hudLine(world, slot);
+        }
+        if (!hazards.empty()) {
+            r["hazards"] = hazards.status();
+            r["hazard_hud"] = hazards.hudLine(world, slot);
+        }
+        {
+            const WaterState& ws = world.vehicles[static_cast<std::size_t>(slot)]->water();
+            if (ws.inWater || ws.hydrolocked || ws.brakeWet > 0) {
+                Json w = Json::object(); w["depth_m"] = ws.depth; w["hydrolocked"] = ws.hydrolocked; w["brakes_wet"] = ws.brakeWet;
+                r["water"] = w;
+            }
+            r["tyre_kpa"] = world.vehicles[static_cast<std::size_t>(slot)]->tyrePressure();
         }
         if (traffic.enabled()) {
             int cars = 0, peds = 0;
@@ -864,12 +918,13 @@ void Session::pollNetwork() {
 
 std::uint64_t Session::stateHash() const {
     if (world.vehicles.empty()) return 0;
-    if (world.vehicles.size() == 1 && !traffic.enabled() && env.isDefault()) return world.vehicles[0]->stateHash();
+    if (world.vehicles.size() == 1 && !traffic.enabled() && env.isDefault() && hazards.empty()) return world.vehicles[0]->stateHash();
     std::uint64_t h = 1469598103934665603ULL;
     auto mix = [&](std::uint64_t u) { for (int i = 0; i < 8; ++i) { h ^= (u >> (i * 8)) & 0xFF; h *= 1099511628211ULL; } };
     for (auto& v : world.vehicles) mix(v->stateHash());
     if (traffic.enabled()) mix(traffic.stateHash());
     if (convoy.enabled()) mix(convoy.stateHash());
+    if (!hazards.empty()) mix(hazards.stateHash());
     if (!env.isDefault()) mix(env.hash());
     return h;
 }

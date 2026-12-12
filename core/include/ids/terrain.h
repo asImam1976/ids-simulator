@@ -9,7 +9,8 @@
 
 namespace ids {
 
-enum class Surface { Asphalt = 0, Concrete, Gravel, Dirt, Grass, Mud, Count };
+// Sand was added after Mud so the numeric values of older surfaces (station packets, recordings) do not change.
+enum class Surface { Asphalt = 0, Concrete, Gravel, Dirt, Grass, Mud, Sand, Count };
 const char* surfaceName(Surface s);
 Surface surfaceFromName(const std::string& n);
 
@@ -18,7 +19,11 @@ struct SurfaceProps {
     double muWetScale;  // multiplier when wet
     double rolling;     // rolling resistance coefficient
     double roughness;   // vertical noise amplitude [m] for unsealed surfaces
+    double sinkage;     // soft-soil rolling resistance added at a 200 kPa tyre (soft ground only, docs/OFFROAD.md)
 };
+// Extra rolling resistance coefficient of a tyre at `pressureKpa` on soft ground (sand, mud):
+// lower pressure gives a longer, wider footprint and less sinkage. PROVISIONAL, see docs/OFFROAD.md.
+double softSoilRolling(Surface s, bool wet, double pressureKpa);
 SurfaceProps surfaceProps(Surface s);
 
 // Oriented rectangle on the ground plane.
@@ -47,6 +52,27 @@ struct SurfaceZone {
     OrientedRect area;
     Surface surface = Surface::Asphalt;
     bool wet = false;
+};
+
+// Water crossing (ford): a basin dug into the ground under `area`, `depth` deep in the middle with
+// banks `bank` metres long on every side. The water surface is at the surrounding ground level, so
+// the water depth at a point equals how far the ground there is dug down (docs/OFFROAD.md).
+struct WaterBody {
+    std::string id;
+    OrientedRect area;
+    double depth = 0.6;        // water depth over the flat bed [m]
+    double bank = 4.0;         // length of the entry/exit and side banks [m]
+    Surface bed = Surface::Mud;
+    double dipAt(double x, double y) const;   // how far the ground is dug down at (x, y) [m], 0 outside
+};
+
+// Pothole: a hole in the road surface. Only tyres see it (Terrain::potholeDip), with the dip a
+// wheel of radius R can reach into a hole of this size.
+struct Pothole {
+    std::string id;
+    Vec3 center;
+    double radius = 0.45;      // [m]
+    double depth = 0.12;       // [m]
 };
 
 // Lane centreline polyline with a width. Used for rendering markings and lane-position scoring.
@@ -97,6 +123,16 @@ public:
     double rolling(double x, double y) const;
     // Standing water on sealed surfaces at (x, y) [mm] (aquaplaning; see vehicle.cpp).
     double waterFilm(double x, double y) const;
+    // Water crossings: depth of water over the ground at (x, y) [m] (0 on dry land) and the water
+    // surface height there (ground height + depth).
+    double waterDepth(double x, double y) const;
+    const std::vector<WaterBody>& water() const { return water_; }
+    // Potholes: extra drop of a tyre of radius `wheelRadius` whose contact point is at (x, y) [m].
+    double potholeDip(double x, double y, double wheelRadius) const;
+    const std::vector<Pothole>& potholes() const { return potholes_; }
+    void addPothole(const Pothole& p) { potholes_.push_back(p); }
+    // Removes potholes whose id starts with `prefix` (hazards placed by a lesson or the instructor).
+    void removePotholes(const std::string& prefix);
     // True near a street lamp or on a road tagged as lit.
     bool lit(double x, double y) const;
 
@@ -134,6 +170,8 @@ private:
     double wetness_ = 0, waterFilm_ = 0;
     double localWetness(double x, double y) const;   // 1 inside wet zones/strips, else wetness_
     std::vector<StreetLight> lights_;
+    std::vector<WaterBody> water_;
+    std::vector<Pothole> potholes_;
     std::vector<Ramp> ramps_;
     std::vector<SurfaceZone> zones_;
     std::vector<Lane> lanes_;

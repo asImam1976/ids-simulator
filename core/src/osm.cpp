@@ -173,7 +173,8 @@ std::string mapSurface(const std::string& tag, const Json& defaults, const std::
     if (tag == "asphalt" || tag == "paved" || tag == "chipseal") return "asphalt";
     if (tag.rfind("concrete", 0) == 0 || tag == "paving_stones" || tag == "sett" || tag == "cobblestone") return "concrete";
     if (tag == "gravel" || tag == "fine_gravel" || tag == "compacted" || tag == "pebblestone" || tag == "unpaved") return "gravel";
-    if (tag == "dirt" || tag == "earth" || tag == "ground" || tag == "laterite" || tag == "sand" || tag == "clay") return "dirt";
+    if (tag == "dirt" || tag == "earth" || tag == "ground" || tag == "laterite" || tag == "clay") return "dirt";
+    if (tag == "sand") return "sand";
     if (tag == "mud") return "mud";
     if (tag == "grass") return "grass";
     return def;

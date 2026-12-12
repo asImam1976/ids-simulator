@@ -48,9 +48,12 @@ static Color surfaceColor(Surface s, bool wet) {
         case Surface::Dirt: c = {130, 95, 60, 255}; break;
         case Surface::Grass: c = {80, 120, 55, 255}; break;
         case Surface::Mud: c = {90, 70, 45, 255}; break;
+        case Surface::Sand: c = {196, 170, 120, 255}; break;
         default: c = GRAY;
     }
-    if (wet) { c.r = static_cast<unsigned char>(c.r * 0.6); c.g = static_cast<unsigned char>(c.g * 0.6); c.b = static_cast<unsigned char>(std::min(255.0, c.b * 0.75 + 20)); }
+    bool sealed = s == Surface::Asphalt || s == Surface::Concrete;
+    if (wet && sealed) { c.r = static_cast<unsigned char>(c.r * 0.6); c.g = static_cast<unsigned char>(c.g * 0.6); c.b = static_cast<unsigned char>(std::min(255.0, c.b * 0.75 + 20)); }
+    else if (wet) { c.r = static_cast<unsigned char>(c.r * 0.62); c.g = static_cast<unsigned char>(c.g * 0.62); c.b = static_cast<unsigned char>(c.b * 0.66); }   // wet earth, sand and mud darken
     return c;
 }
 
@@ -561,7 +564,7 @@ int main(int argc, char** argv) {
     loadOthers();
     const bool sharedLocal = !joined && (s.slots() > 1 || s.traffic.enabled());
     auto ownAuto = [&]() {
-        if ((sharedLocal || (!joined && !s.world.terrain.controls().empty())) && !driver.plan().reverse) { bool u = false; double cap = s.advisorySpeed(own, driver.plan().path, driver.targetIndex(), &u); driver.setSpeedCap(cap, u); }
+        if ((sharedLocal || (!joined && (!s.world.terrain.controls().empty() || !s.hazards.empty()))) && !driver.plan().reverse) { bool u = false; double cap = s.advisorySpeed(own, driver.plan().path, driver.targetIndex(), &u); driver.setSpeedCap(cap, u); }
         DriverConditions dc = s.driverConditions(own);
         driver.setConditions(dc.headlights, dc.fogLights, dc.wipers, dc.maxKph, dc.blackout, dc.nightVision);
         for (auto& c : driver.takeCommands()) s.command(own > 0 ? "@" + std::to_string(own) + " " + c : c);   // trailer controls

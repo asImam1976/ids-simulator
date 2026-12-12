@@ -1,6 +1,6 @@
 {
   "name": "Off-road driver training area (generic)",
-  "description": "Generic armoured-vehicle driver-training area: concrete hardstand, gravel track, 40 % climb (wheeled course), 60 % climb (tracked course), both climbs on concrete as on test slopes, 25 % and 35 % side slopes, mud sections and a dirt pivot pad. Layout is representative only: replace with the Army training area layout when available. Wheeled course runs along y = 0, tracked course along y = -30.",
+  "description": "Generic armoured-vehicle driver-training area: concrete hardstand, gravel track, 40 % climb (wheeled course), 60 % climb (tracked course), both climbs on concrete as on test slopes, 25 % and 35 % side slopes, mud sections and a dirt pivot pad. Layout is representative only: replace with the Army training area layout when available. Wheeled course runs along y = 0, tracked course along y = -30. Water and sand course along y = 70: soft sand (x 45-115), a 0.6 m ford (x 150-180) and a 20 % sand dune (x 230-270). Armoured lane along y = 100 with a 1.0 m ford (x 148-182). Ford depths are representative: replace with the training area's real crossings when available.",
   "extent": 400,
   "base_surface": "dirt",
   "surface_zones": [
@@ -73,6 +73,46 @@
       "length": 26,
       "width": 10,
       "heading_deg": 0
+    },
+    {
+      "surface": "gravel",
+      "center": [
+        170,
+        70
+      ],
+      "length": 340,
+      "width": 8,
+      "heading_deg": 0
+    },
+    {
+      "surface": "sand",
+      "center": [
+        80,
+        70
+      ],
+      "length": 70,
+      "width": 12,
+      "heading_deg": 0
+    },
+    {
+      "surface": "sand",
+      "center": [
+        250,
+        70
+      ],
+      "length": 44,
+      "width": 14,
+      "heading_deg": 0
+    },
+    {
+      "surface": "gravel",
+      "center": [
+        170,
+        100
+      ],
+      "length": 340,
+      "width": 8,
+      "heading_deg": 0
     }
   ],
   "ramps": [
@@ -129,6 +169,48 @@
       "top_length": 4,
       "down_length": 12,
       "side_fade_m": 14
+    },
+    {
+      "id": "sand_dune_20",
+      "center": [
+        250,
+        70
+      ],
+      "width": 12,
+      "heading_deg": 0,
+      "grade_percent": 20,
+      "up_length": 15,
+      "top_length": 6,
+      "down_length": 15,
+      "side_fade_m": 3
+    }
+  ],
+  "water": [
+    {
+      "id": "ford_0_6",
+      "center": [
+        165,
+        70
+      ],
+      "heading_deg": 0,
+      "length": 30,
+      "width": 12,
+      "depth_m": 0.6,
+      "bank_m": 8,
+      "bed": "gravel"
+    },
+    {
+      "id": "ford_1_0",
+      "center": [
+        165,
+        100
+      ],
+      "heading_deg": 0,
+      "length": 34,
+      "width": 12,
+      "depth_m": 1.0,
+      "bank_m": 9,
+      "bed": "mud"
     }
   ],
   "cone_rows": [

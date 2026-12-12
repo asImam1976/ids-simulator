@@ -655,6 +655,10 @@ struct VehicleVisual {
 };
 
 struct VehicleArt::PedMesh { Mesh walk{}, down{}; ~PedMesh() { UnloadMesh(walk); UnloadMesh(down); } };
+struct VehicleArt::HazardMesh {
+    Mesh goat{}, cow{}, drum{}, pole{}, post{}, hole{}, water{};
+    ~HazardMesh() { for (Mesh* m : {&goat, &cow, &drum, &pole, &post, &hole, &water}) UnloadMesh(*m); }
+};
 
 namespace {
 
@@ -1272,7 +1276,7 @@ void buildVisual(VehicleVisual& vis, const ids::VehicleProfile& prof, bool hi, b
 
 VehicleArt::VehicleArt() = default;
 VehicleArt::~VehicleArt() = default;
-void VehicleArt::clear() { cache_.clear(); traffic_.clear(); ped_.reset(); ctl_.reset(); ctlTerrain_ = nullptr; ctlCount_ = 0; }
+void VehicleArt::clear() { cache_.clear(); traffic_.clear(); ped_.reset(); hz_.reset(); ctl_.reset(); ctlTerrain_ = nullptr; ctlCount_ = 0; }
 
 VehicleVisual& VehicleArt::visualFor(const ids::Vehicle& v) {
     auto it = cache_.find(v.profile().id);
@@ -1611,6 +1615,125 @@ void VehicleArt::drawTraffic(Renderer& r, const ids::Session& s, double time, co
         r.setPaint(shirt[p.colour % 6], 0, 0.6f);
         bool down = p.state == ids::Pedestrian::State::Down;
         DrawMesh(down ? ped_->down : ped_->walk, r.vertexMaterial(), toMatrix(Mat3::rotZ(p.yaw), {p.pos.x, p.pos.y, gz}));
+    }
+    rlEnableBackfaceCulling();
+    drawHazards(r, s, eye, fwd, range);
+}
+
+// Hazard figures (people, goats, cattle, checkpoint), potholes and water crossings. Original
+// procedural shapes, no external art.
+void VehicleArt::drawHazards(Renderer& r, const ids::Session& s, const Vec3& eye, const Vec3& fwd, double range) {
+    const ids::Terrain& T = s.world.terrain;
+    if (s.hazards.empty() && T.potholes().empty() && T.water().empty()) return;
+    auto rotX = [](double a) { Mat3 m; m.c0 = {1, 0, 0}; m.c1 = {0, std::cos(a), std::sin(a)}; m.c2 = {0, -std::sin(a), std::cos(a)}; return m; };
+    auto visible = [&](const Vec3& p, double rad, double rng) {
+        Vec3 d = p - eye; d.z = 0;
+        double dist = d.length();
+        if (dist > rng + rad) return false;
+        if (fwd.length() < 0.5 || dist < rad + 5) return true;
+        return d.dot(fwd) > -rad - 5;
+    };
+    if (!hz_) {
+        hz_ = std::make_unique<HazardMesh>();
+        {   // goat: brown/white body on thin legs, head and horns, facing +x
+            MeshData m; Color coat = rgb(150, 110, 70), dark = rgb(60, 45, 30), horn = rgb(200, 190, 160);
+            m.box({0, 0, 0.52}, {0.36, 0.13, 0.13}, coat, 0.9f, 0);
+            for (double x : {-0.26, 0.26}) for (double y : {-0.08, 0.08}) m.box({x, y, 0.2}, {0.025, 0.025, 0.2}, dark, 0.9f, 0);
+            m.box({0.42, 0, 0.66}, {0.05, 0.05, 0.12}, coat, 0.9f, 0);
+            m.box({0.52, 0, 0.74}, {0.1, 0.06, 0.06}, coat, 0.9f, 0);
+            m.cyl({0.48, 0.03, 0.8}, {0.4, 0.05, 0.92}, 0.015, 0.008, 6, horn, 0.6f, 0);
+            m.cyl({0.48, -0.03, 0.8}, {0.4, -0.05, 0.92}, 0.015, 0.008, 6, horn, 0.6f, 0);
+            m.box({-0.38, 0, 0.6}, {0.03, 0.02, 0.06}, dark, 0.9f, 0);
+            hz_->goat = m.upload();
+        }
+        {   // cow (white Fulani zebu with a hump and long horns)
+            MeshData m; Color coat = rgb(225, 215, 200), dark = rgb(70, 55, 45), horn = rgb(215, 205, 175);
+            m.box({0, 0, 1.0}, {0.8, 0.3, 0.3}, coat, 0.9f, 0);
+            m.box({0.45, 0, 1.36}, {0.18, 0.16, 0.12}, coat, 0.9f, 0);                      // hump
+            for (double x : {-0.6, 0.6}) for (double y : {-0.18, 0.18}) m.box({x, y, 0.36}, {0.06, 0.06, 0.36}, coat, 0.9f, 0);
+            m.box({0.95, 0, 1.1}, {0.16, 0.12, 0.12}, coat, 0.9f, 0);
+            m.box({1.12, 0, 1.0}, {0.12, 0.1, 0.1}, coat, 0.9f, 0);
+            m.cyl({1.0, 0.08, 1.2}, {0.95, 0.38, 1.6}, 0.03, 0.015, 6, horn, 0.6f, 0);
+            m.cyl({1.0, -0.08, 1.2}, {0.95, -0.38, 1.6}, 0.03, 0.015, 6, horn, 0.6f, 0);
+            m.box({-0.82, 0, 0.75}, {0.02, 0.02, 0.3}, dark, 0.9f, 0);                      // tail
+            hz_->cow = m.upload();
+        }
+        {   // drum (red and white bands, as used at checkpoints)
+            MeshData m;
+            for (int i = 0; i < 4; ++i) m.cyl({0, 0, i * 0.225}, {0, 0, (i + 1) * 0.225}, 0.29, 0.29, 16, i % 2 ? rgb(235, 235, 230) : rgb(200, 30, 30), 0.5f, 0, i == 3);
+            hz_->drum = m.upload();
+        }
+        {   // barrier pole along +y from its pivot, red/white stripes, 0.06 m thick
+            MeshData m;
+            for (int i = 0; i < 8; ++i) m.box({0, 0.25 + i * 0.5, 0}, {0.04, 0.25, 0.04}, i % 2 ? rgb(235, 235, 230) : rgb(200, 30, 30), 0.5f, 0);
+            hz_->pole = m.upload();
+            MeshData p; p.box({0, 0, 0.5}, {0.08, 0.08, 0.5}, rgb(90, 90, 90), 0.6f, 0.3f);
+            hz_->post = p.upload();
+        }
+        {   // pothole: dark broken patch (unit radius, slightly sunken look)
+            MeshData m; m.cyl({0, 0, 0.0}, {0, 0, 0.012}, 1.0, 0.92, 14, rgb(28, 26, 24), 0.95f, 0);
+            hz_->hole = m.upload();
+        }
+        {   // water: unit square, muddy surface
+            MeshData m; m.quad({-0.5, -0.5, 0}, {0.5, -0.5, 0}, {0.5, 0.5, 0}, {-0.5, 0.5, 0}, rgb(78, 82, 70), 0.06f, 0);
+            hz_->water = m.upload();
+        }
+    }
+    r.setMode(kVertexMaterial);
+    rlDisableBackfaceCulling();
+    for (const auto& w : T.water()) {
+        if (!visible(w.area.center, std::max(w.area.length, w.area.width), range)) continue;
+        double level = T.height(w.area.center.x + w.area.length, w.area.center.y);   // surrounding ground
+        level = std::max(level, T.height(w.area.center.x, w.area.center.y) + w.depth);
+        Mat3 R = Mat3::rotZ(w.area.heading);
+        Matrix M = MatrixMultiply(MatrixScale(static_cast<float>(w.area.length), static_cast<float>(w.area.width), 1.f),
+                                  toMatrix(R, {w.area.center.x, w.area.center.y, level - 0.03}));
+        DrawMesh(hz_->water, r.vertexMaterial(), M);
+    }
+    for (const auto& p : T.potholes()) {
+        if (!visible(p.center, p.radius, std::min(range, 120.0))) continue;
+        double gz = T.height(p.center.x, p.center.y);
+        Matrix M = MatrixMultiply(MatrixScale(static_cast<float>(p.radius), static_cast<float>(p.radius), 1.f), toMatrix(Mat3{}, {p.center.x, p.center.y, gz + 0.004}));
+        DrawMesh(hz_->hole, r.vertexMaterial(), M);
+    }
+    static const Color clothes[5] = {{40, 110, 60, 255}, {200, 120, 40, 255}, {60, 60, 150, 255}, {230, 230, 225, 255}, {150, 40, 60, 255}};
+    for (const auto& h : s.hazards.hazards()) {
+        for (const auto& f : h.figures) {
+            if (!f.visible || !visible(f.pos, 2.0, std::min(range, 200.0))) continue;
+            double gz = T.height(f.pos.x, f.pos.y);
+            Mat3 R = Mat3::rotZ(f.yaw);
+            switch (f.kind) {
+                case ids::HazardFigure::Person:
+                case ids::HazardFigure::Officer:
+                    if (!ped_) break;
+                    r.setPaint(f.kind == ids::HazardFigure::Officer ? Color{30, 34, 48, 255} : clothes[f.colour % 5], 0, 0.6f);
+                    DrawMesh(f.down ? ped_->down : ped_->walk, r.vertexMaterial(), toMatrix(R, {f.pos.x, f.pos.y, gz}));
+                    break;
+                case ids::HazardFigure::Goat:
+                case ids::HazardFigure::Cow: {
+                    double bob = f.speed > 0 ? 0.02 * std::sin(f.s * 6.0) : 0.0;
+                    Mat3 Rf = f.down ? R * rotX(kPi / 2) : R;
+                    DrawMesh(f.kind == ids::HazardFigure::Goat ? hz_->goat : hz_->cow, r.vertexMaterial(),
+                             toMatrix(Rf, {f.pos.x, f.pos.y, gz + bob + (f.down ? 0.25 : 0.0)}));
+                    break;
+                }
+                case ids::HazardFigure::Drum:
+                    DrawMesh(hz_->drum, r.vertexMaterial(), toMatrix(R, {f.pos.x, f.pos.y, gz}));
+                    break;
+                case ids::HazardFigure::Pole: {
+                    // pivot at the nearside post; raises about the road axis as the officer waves the vehicle through
+                    double half = h.spec.laneWidth * 0.5 + 0.5;
+                    Vec3 left{-std::sin(f.yaw), std::cos(f.yaw), 0};
+                    Vec3 pivot = f.pos + left * (h.spec.side * half);
+                    double gp = T.height(pivot.x, pivot.y);
+                    DrawMesh(hz_->post, r.vertexMaterial(), toMatrix(R, {pivot.x, pivot.y, gp}));
+                    Mat3 Rp = Mat3::rotZ(f.yaw + (h.spec.side > 0 ? kPi : 0.0)) * rotX(f.lift * 1.35);
+                    DrawMesh(hz_->pole, r.vertexMaterial(), MatrixMultiply(MatrixScale(1.f, static_cast<float>((2 * half) / 4.0), 1.f), toMatrix(Rp, {pivot.x, pivot.y, gp + 1.0})));
+                    break;
+                }
+                default: break;
+            }
+        }
     }
     rlEnableBackfaceCulling();
 }

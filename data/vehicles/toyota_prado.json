@@ -36,6 +36,7 @@
     "cd": 0.4,
     "frontal_area": 2.95
   },
+  "fording": { "depth_m": 0.7, "status": "PROVISIONAL - Toyota quotes a 700 mm wading depth for the Prado 150; confirm for the fleet variant" },
   "tyre_default": {
     "radius": 0.39,
     "width": 0.245,

@@ -134,6 +134,17 @@ VehicleProfile VehicleProfile::fromJson(const Json& j) {
     p.runFlat = j["tyre_default"].getBool("run_flat", false);
     p.gradientLimitPct = j["limits"].get("gradient_percent", 0.0);
     p.sideSlopeLimitPct = j["limits"].get("side_slope_percent", 0.0);
+    {
+        // class defaults (PLACEHOLDERS) unless the profile gives "fording": {"depth_m", "intake_height_m", "displacement_factor", "status"}
+        bool armoured = p.category == "protected" || p.category == "tracked";
+        bool heavy = p.category == "intermediate" || p.category == "heavy_articulated";
+        double defDepth = p.category == "tracked" ? 1.0 : armoured ? 0.8 : heavy ? 0.6 : 0.5;
+        const Json& f = j["fording"];
+        p.fordingDepth = f.get("depth_m", defDepth);
+        p.intakeHeight = f.get("intake_height_m", p.fordingDepth * 1.3);
+        p.displacementFactor = f.get("displacement_factor", armoured ? 0.6 : 0.3);
+        p.fordingStatus = f.get("status", f.has("depth_m") ? "PROVISIONAL" : "PLACEHOLDER (class default)");
+    }
     return p;
 }
 
@@ -422,8 +433,27 @@ void Vehicle::puncture(int i) {
     w.tyre.verticalStiffness *= 0.25; w.tyre.mu *= 0.6; w.tyre.radius *= 0.9; w.tyre.peakSlipAngle *= 1.8;
 }
 
+void Vehicle::setTyrePressure(double kpa) {
+    for (auto& w : wheels_) {
+        if (prof_.tracks.enabled) return;
+        const TyreParams& base = prof_.axles[static_cast<std::size_t>(w.axle)].tyre;
+        double p0 = base.pressureKpa > 0 ? base.pressureKpa : (base.dual ? 690.0 : 250.0);
+        double p = clamp(kpa, 0.4 * p0, 1.3 * p0);
+        double k = std::pow(p / p0, 0.7);   // carcass + air stiffness, roughly
+        w.tyre.pressureKpa = p;
+        w.tyre.verticalStiffness = base.verticalStiffness * k * (w.punctured ? (prof_.runFlat ? 0.7 : 0.25) : 1.0);
+    }
+}
+
+double Vehicle::tyrePressure() const {
+    if (wheels_.empty()) return 0;
+    const TyreParams& t = wheels_[0].tyre;
+    return t.pressureKpa > 0 ? t.pressureKpa : (t.dual ? 690.0 : 250.0);
+}
+
 void Vehicle::repair() {
     Faults f; faults_ = f;
+    water_.hydrolocked = false; water_.brakeWet = 0;
     for (auto& w : wheels_) { if (w.punctured) { w.tyre = prof_.axles[static_cast<std::size_t>(w.axle)].tyre; w.punctured = false; } }
 }
 
@@ -534,13 +564,14 @@ void Vehicle::controlUpdate(double dt, const DriverInputs& in, double time) {
 
     if (prof_.tracks.enabled) controlUpdateTracked(dt, delta);
     if (faults_.engineStall) { pt_.forceStall(); faults_.engineStall = false; }
+    waterControl(dt);
 
     // Vehicle speed along heading.
     Vec3 v = body_.averageVelocity();
     double fwd = v.dot(frame_.c0);
 
     pt_.controlUpdate(dt, in.throttle, in.clutch, in.brake, in.gear, in.shiftUp, in.shiftDown, in.autoSelector,
-                      in.ignition, in.starter, fwd, faults_.brakeFade);
+                      in.ignition, in.starter && !water_.hydrolocked, fwd, faults_.brakeFade);
 
     // ABS (per wheel, simple threshold control).
     bool absOn = prof_.brakes.abs && !faults_.absFailure;
@@ -645,6 +676,7 @@ void Vehicle::physicsForces(double dt, const Terrain& t) {
         double m = 0; for (int c : chassis_) m += body_.nodes[static_cast<std::size_t>(c)].mass;
         for (int c : chassis_) body_.nodes[static_cast<std::size_t>(c)].force += drag * (body_.nodes[static_cast<std::size_t>(c)].mass / m);
     }
+    waterForces(t);
 
     // Tyres.
     double drivenOmega = 0, drivenLoad = 0, drivenInertia = 0; int nDriven = 0;
@@ -654,6 +686,7 @@ void Vehicle::physicsForces(double dt, const Terrain& t) {
         double R = w.tyre.radius;
         Vec3 n = t.normal(hub.pos.x, hub.pos.y);
         double gh = t.height(hub.pos.x, hub.pos.y);
+        if (!t.potholes().empty()) gh -= t.potholeDip(hub.pos.x, hub.pos.y, R);
         double dist = (hub.pos.z - gh) * n.z;
         double pen = R - dist;
         Vec3 fw = frame_ * Vec3{std::cos(w.steerAngle), std::sin(w.steerAngle), 0};
@@ -670,7 +703,10 @@ void Vehicle::physicsForces(double dt, const Terrain& t) {
         double surfMu = t.friction(hub.pos.x, hub.pos.y);
         if (double film = t.waterFilm(hub.pos.x, hub.pos.y); film > 0) surfMu *= aquaplaneGrip(w.tyre, std::fabs(vx), film);
         tyreUpdate(w.tyre, w.ts, vx, vy, w.omega * effR, fz, surfMu, dt);
-        double roll = -t.rolling(hub.pos.x, hub.pos.y) * fz * std::tanh(vx / 0.3);
+        double rollK = t.rolling(hub.pos.x, hub.pos.y);
+        if (surfaceProps(w.surface).sinkage > 0)
+            rollK += softSoilRolling(w.surface, t.isWet(hub.pos.x, hub.pos.y), w.tyre.pressureKpa > 0 ? w.tyre.pressureKpa : (w.tyre.dual ? 690.0 : 250.0));
+        double roll = -rollK * fz * std::tanh(vx / 0.3);
         Vec3 ft = f * (w.ts.fx + roll) + l * w.ts.fy;
         hub.force += ft + n * fz;
         w.contactPoint = hub.pos - n * dist;
@@ -697,7 +733,7 @@ void Vehicle::physicsForces(double dt, const Terrain& t) {
         double tTyre = -w.ts.fx * effR;
         w.driveTorque = w.driven && nDriven ? driveTotal / nDriven : 0;
         double pressure = ps.brakePressure * (w.absRelease ? 0.55 : 1.0);
-        double tb = pressure * w.brakeMax;
+        double tb = pressure * w.brakeMax * water_.brakeFactor();
         if (prof_.towed() || std::fabs(prof_.axles[static_cast<std::size_t>(w.axle)].x - rearX) < 0.8) tb += hbIn * prof_.brakes.handbrakeTorque;
         if (parkLock && w.driven) tb += 20000;
         w.brakeTorque = tb;

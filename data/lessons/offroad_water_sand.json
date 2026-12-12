@@ -1,0 +1,175 @@
+{
+  "id": "offroad_water_sand",
+  "title": "Protected 2: sand, water crossing and dune (DICON Ezugwu MRAP)",
+  "level": "protected",
+  "description": "Water and sand course of the off-road training area. Keep a steady speed through the soft sand without stopping (lower the tyre pressure on the instructor's order: 'tyres 300'), enter the 0.6 m ford at walking pace and keep going without stopping or changing gear, dry the brakes with light braking within 100 m of leaving the water, climb the 20 % sand dune and come down it slowly in gear, and stop in the finish box with the handbrake on. Scored: crossing speed (bow wave), fording depth, stopping in the water, a drowned engine, wet brakes not dried, bogging down, slope limits, steep descent, stalls and collisions. Thresholds are placeholders for the school to set.",
+  "map": "maps/offroad_training_area.json",
+  "vehicle": "vehicles/dicon_ezugwu_mrap_4x4.json",
+  "start": {
+    "position": [
+      10,
+      70
+    ],
+    "heading_deg": 0,
+    "engine_running": true
+  },
+  "time_limit_s": 480,
+  "pass_mark": 70,
+  "rules": [
+    {
+      "type": "procedure",
+      "name": "move_off_procedure",
+      "steps": [
+        "handbrake_release"
+      ],
+      "penalty": 3,
+      "window_s": 8
+    },
+    {
+      "type": "speed_limit",
+      "name": "offroad_speed",
+      "kph": 25,
+      "tolerance_kph": 3,
+      "critical_over_kph": 45,
+      "penalty": 5
+    },
+    {
+      "type": "water_crossing",
+      "name": "water_crossing",
+      "max_kph": 8,
+      "min_duration_s": 1.0,
+      "penalty": 5,
+      "depth_penalty": 25,
+      "critical_depth": true,
+      "max_stop_s": 5,
+      "stop_penalty": 5,
+      "hydrolock_penalty": 30,
+      "critical_hydrolock": true,
+      "dry_within_m": 100,
+      "dry_brake_s": 1.5,
+      "dry_penalty": 3
+    },
+    {
+      "type": "soft_ground",
+      "name": "soft_ground",
+      "spin_mps": 2.0,
+      "min_duration_s": 3.0,
+      "penalty": 5
+    },
+    {
+      "type": "slope_limit",
+      "name": "slope_limits",
+      "min_duration_s": 1.0,
+      "penalty": 10
+    },
+    {
+      "type": "descent_control",
+      "name": "steep_descent",
+      "min_grade_percent": 15,
+      "kph": 12,
+      "penalty": 5
+    },
+    {
+      "type": "rollover",
+      "name": "rollover",
+      "max_ltr": 0.9,
+      "min_duration_s": 0.3,
+      "angle_deg": 50,
+      "penalty": 15,
+      "critical": true
+    },
+    {
+      "type": "stall",
+      "name": "stall",
+      "penalty": 3
+    },
+    {
+      "type": "gear_grind",
+      "name": "gear_selection",
+      "penalty": 2
+    },
+    {
+      "type": "collision",
+      "name": "collision",
+      "penalty_cone": 3,
+      "penalty_collision": 30,
+      "critical_collision": true
+    }
+  ],
+  "finish": {
+    "center": [
+      315,
+      70
+    ],
+    "length": 16,
+    "width": 8,
+    "heading_deg": 0,
+    "handbrake": true
+  },
+  "autodriver": [
+    {
+      "path": [
+        [
+          10,
+          70
+        ],
+        [
+          40,
+          70,
+          15
+        ],
+        [
+          118,
+          70,
+          15
+        ],
+        [
+          140,
+          70,
+          6,
+          1
+        ],
+        [
+          186,
+          70,
+          6,
+          1
+        ],
+        [
+          192,
+          70,
+          15
+        ],
+        [
+          200,
+          70,
+          15
+        ],
+        [
+          212,
+          70,
+          3,
+          1
+        ],
+        [
+          226,
+          70,
+          8,
+          1
+        ],
+        [
+          275,
+          70,
+          8,
+          1
+        ],
+        [
+          315,
+          70
+        ]
+      ],
+      "cruise_kph": 15,
+      "procedure": false
+    }
+  ]
+}
