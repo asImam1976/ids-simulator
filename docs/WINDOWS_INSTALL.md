@@ -30,8 +30,8 @@ Start-menu shortcuts under **IDS Simulator**, and a desktop shortcut for the sta
 Silent rollout to many rigs:
 
 ```
-IDS-Simulator-0.1.0-win64-setup.exe /S /TYPE=station
-IDS-Simulator-0.1.0-win64-setup.exe /S /TYPE=instructor /D=D:\IDS-Simulator
+IDS-Simulator-0.1.1-win64-setup.exe /S /TYPE=station
+IDS-Simulator-0.1.1-win64-setup.exe /S /TYPE=instructor /D=D:\IDS-Simulator
 ```
 
 (`/D=` must be last.) Re-running a newer installer upgrades in place. Trainee records, session recordings

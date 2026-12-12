@@ -15,8 +15,8 @@ and the same station/instructor roles.
 Download `ids-simulator-<version>-ubuntu24.04-amd64.tar.gz`, then:
 
 ```bash
-tar xzf ids-simulator-0.1.0-ubuntu24.04-amd64.tar.gz
-cd ids-simulator-0.1.0-ubuntu24.04-amd64
+tar xzf ids-simulator-0.1.1-ubuntu24.04-amd64.tar.gz
+cd ids-simulator-0.1.1-ubuntu24.04-amd64
 sudo ./install.sh station      # rig PC
 sudo ./install.sh instructor   # instructor PC
 sudo ./install.sh full         # both, for demos and testing on one PC
@@ -32,7 +32,7 @@ the packages directly:
 | `ids-simulator-instructor` | `ids_instructor`, `ids_records`, `ids_records_server` and their menu entries |
 
 ```bash
-sudo apt install ./ids-simulator-common_0.1.0_amd64.deb ./ids-simulator-station_0.1.0_amd64.deb
+sudo apt install ./ids-simulator-common_0.1.1_amd64.deb ./ids-simulator-station_0.1.1_amd64.deb
 ```
 
 ### Where things go
