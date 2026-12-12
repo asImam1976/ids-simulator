@@ -122,6 +122,7 @@ double Powertrain::physicsStep(double dt, double wheelOmegaAvg, double loadTorqu
     double friction = eng_.frictionTorque + eng_.frictionPerRpm * rpm;
     double pumping = (1.0 - thr) * eng_.engineBrakeTorque * clamp(rpm / eng_.redlineRpm, 0.0, 1.2);
     double te = (s_.running ? thr * (full + friction) : 0) - (s_.engineOmega > 0 ? friction + pumping : 0);
+    s_.grossPowerW = s_.running ? std::max(0.0, thr * (full + friction) * s_.engineOmega) : 0.0;
     if (s_.cranking && rpm < eng_.starterMaxRpm) te += eng_.starterTorque;
     if (s_.engineOmega > 0) te -= auxLoad_;
     s_.engineTorque = te;

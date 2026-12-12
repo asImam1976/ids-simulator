@@ -487,6 +487,7 @@ struct App {
     // live panel
     int traineeSel = 0; bool traineeDrop = false;
     Num punctureWheel, brakeFadePct{40}, payloadKg{0}, penaltyPts{5};
+    int pdItem = 0, pdState = 0; bool pdShow = true; Num fuelPct{100}, fuelRate{1};   // pre-drive check box (docs/PREDRIVE.md)
     Num envHour{21}, envMinute{30}, envFogM{150}, envRainPct{45};
     Num convoyKph{30}, convoyMinGap{25}, convoyMaxGap{60};
     Field penaltyReason, noteText, remarks;
@@ -986,6 +987,11 @@ static void drawLive(App& app, int W, int H) {
     if (f.getBool("brake_failure", false)) fl += "brake failure, ";
     if (f.get("stuck_throttle", 0.0) > 0) fl += "stuck throttle, ";
     if (f.get("power_factor", 1.0) < 0.999) fl += "limp mode, ";
+    if (f.getBool("battery_flat", false)) fl += "flat battery, ";
+    if (f.getBool("lights_failed", false)) fl += "lamps failed, ";
+    if (f.getBool("indicators_failed", false)) fl += "indicators failed, ";
+    if (f.getBool("fuel_starved", false)) fl += f.getBool("fuel_airlock", false) ? "fuel airlocked, " : "OUT OF FUEL, ";
+    else if (info.get("tank_l", 0.0) > 0 && info.get("fuel_l", 1e9) < 0.12 * info.get("tank_l", 0.0)) fl += TextFormat("low fuel %.0f L, ", info.get("fuel_l", 0.0));
     if (info.getBool("wet", false)) fl += "wet surface, ";
     if (info["environment"].getBool("headlights_required", false)) fl += "headlights needed, ";
     if (info["lights"].getBool("blackout", false)) fl += "BLACKOUT lights, ";
@@ -1174,6 +1180,85 @@ static void drawLive(App& app, int W, int H) {
         float py = in2.y + in2.height - static_cast<float>(pass) / 100.f * in2.height;
         DrawLine(static_cast<int>(in2.x), static_cast<int>(py), static_cast<int>(in2.x + in2.width), static_cast<int>(py), Fade(kWarn, 0.6f));
         drawSeries(in2, sc, t0, t1, 100.f, kAccent);
+    }
+
+    // ------------------------------------------------ first parade check (docs/PREDRIVE.md): over the map
+    if (info["predrive"].isObject() && info["predrive"].getBool("enabled", false)) {
+        const Json& pd = info["predrive"];
+        auto rq = [&](const std::string& cmd) {
+            s.request(cmd, [&app](bool ok, const Json& r) { if (!ok || !r.getBool("ok", true)) app.say("Refused: " + r.get("error", "no reply"), kBad); });
+        };
+        Rectangle tb{mapR.x + mapR.width - 170 - 96, mapR.y + 8, 88, 26};
+        if (button(tb, app.pdShow ? "Checks: on" : "Checks", app.pdShow ? Color{40, 90, 140, 255} : BLANK)) app.pdShow = !app.pdShow;
+        if (app.pdShow) {
+            const auto& items = pd["items"].items();
+            const float bw = 400, rowH = 16;
+            float bh = 80 + static_cast<float>(items.size()) * rowH + 96;
+            Rectangle box{mapR.x + 8, mapR.y + 50, bw, std::min(bh, mapR.height - 58)};
+            DrawRectangleRec(box, Fade(Color{20, 22, 28, 255}, 0.9f));
+            DrawRectangleLinesEx(box, 1, kDim);
+            float x = box.x + 8, y = box.y + 6;
+            std::string head = "FIRST PARADE CHECK (" + pd.get("drill", "POWDER") + ")";
+            head += pd.getBool("evaluated", false) ? "  scored" : pd.getBool("active", false) ? (pd.getBool("required", false) ? "  required, running" : "  running") : "  not started";
+            T(x, y, 15, kAccent, "%s", head.c_str()); y += 20;
+            int insp = 0, found = 0, planted = 0;
+            for (auto& it : items) {
+                bool defect = it.get("state", "ok") != "ok" || it.getBool("rectified", false);
+                insp += it.getBool("inspected", false); planted += defect;
+                found += defect && it.get("mark", "") == "defect";
+            }
+            T(x, y, 13, kDim, "%d of %d checked, %d of %d defects found   fuel %.0f of %.0f L%s", insp, static_cast<int>(items.size()), found, planted,
+              pd.get("fuel_l", 0.0), pd.get("tank_l", 0.0), pd.getBool("airlock", false) ? "  AIRLOCKED" : "");
+            y += 18;
+            float maxY = box.y + box.height - 92;
+            for (auto& it : items) {
+                if (y > maxY) { T(x, y, 12, kDim, "..."); y += rowH; break; }
+                std::string state = it.get("state", "ok"), mark = it.get("mark", "");
+                bool defect = state != "ok";
+                Color c = defect ? kWarn : kText;
+                T(x, y, 12.5f, kAccent, "%s", it.get("letter", "?").c_str());
+                T(x + 16, y, 12.5f, c, "%s", clip(it.get("label", "") + (defect ? "  [" + it.get("state_label", state.c_str()) + "]" : std::string()), 12.5f, 230).c_str());
+                std::string st = mark == "ok" ? "serviceable" : mark == "defect" ? (it.getBool("rectified", false) ? "put right" : "DEFECT") :
+                                 it.getBool("inspected", false) ? "inspected" : it.get("progress", 0.0) > 0 ? "inspecting" : "-";
+                bool wrong = (defect && mark == "ok") || (!defect && mark == "defect" && !it.getBool("rectified", false));
+                T(x + 256, y, 12.5f, wrong ? kBad : mark == "defect" ? kWarn : mark == "ok" ? kGood : kDim, "%s", st.c_str());
+                y += rowH;
+            }
+            // plant a defect: item < >, state < >, Plant; repair; start the check; fuel
+            float ry = box.y + box.height - 88;
+            int ni = static_cast<int>(items.size());
+            if (ni > 0) {
+                app.pdItem = std::clamp(app.pdItem, 0, ni - 1);
+                const Json& sel = items[static_cast<std::size_t>(app.pdItem)];
+                // the defects this item can have, from the station's item file
+                std::vector<std::string> states;
+                for (auto& o : sel["states"].items()) states.push_back(o.str());
+                if (states.empty()) states.push_back("low");
+                const int ns = static_cast<int>(states.size());
+                app.pdState = std::clamp(app.pdState, 0, ns - 1);
+                if (button({x, ry, 22, 24}, "<")) { app.pdItem = (app.pdItem + ni - 1) % ni; app.pdState = 0; }
+                T(x + 28, ry + 5, 13, kText, "%s", clip(sel.get("label", ""), 13, 150).c_str());
+                if (button({x + 182, ry, 22, 24}, ">")) { app.pdItem = (app.pdItem + 1) % ni; app.pdState = 0; }
+                if (button({x + 210, ry, 22, 24}, "<")) app.pdState = (app.pdState + ns - 1) % ns;
+                T(x + 238, ry + 5, 13, kWarn, "%s", states[static_cast<std::size_t>(app.pdState)].c_str());
+                if (button({x + 290, ry, 22, 24}, ">")) app.pdState = (app.pdState + 1) % ns;
+                if (button({x + 318, ry, 66, 24}, "Plant", {150, 90, 20, 255})) rq("predrive defect " + sel.get("id", "") + " " + states[static_cast<std::size_t>(app.pdState)]);
+                ry += 29;
+                if (button({x, ry, 92, 24}, "Repair item")) rq("predrive repair " + sel.get("id", ""));
+            }
+            if (button({x + 98, ry, 92, 24}, "Repair all", {40, 90, 60, 255})) rq("predrive repair all");
+            bool act = pd.getBool("active", false);
+            if (button({x + 196, ry, 92, 24}, act ? "Stop check" : "Start check", act ? BLANK : Color{40, 80, 130, 255})) rq(act ? "predrive stop" : "predrive start required");
+            if (button({x + 294, ry, 90, 24}, pd.get("drill", "POWDER") == "POWDER" ? "Use FLOWER" : "Use POWDER")) rq(std::string("predrive drill ") + (pd.get("drill", "POWDER") == "POWDER" ? "FLOWER" : "POWDER"));
+            ry += 29;
+            T(x, ry + 5, 13, kDim, "Fuel %%");
+            numbox({x + 48, ry, 60, 24}, app.fuelPct, 0, 100);
+            if (button({x + 112, ry, 60, 24}, "Set")) rq("fuel " + std::to_string(app.fuelPct.v) + "%");
+            T(x + 182, ry + 5, 13, kDim, "use x");
+            numbox({x + 222, ry, 56, 24}, app.fuelRate, 0, 500);
+            if (button({x + 282, ry, 46, 24}, "Set")) rq("fuel rate " + std::to_string(app.fuelRate.v));
+            if (button({x + 334, ry, 50, 24}, "Bleed", pd.getBool("airlock", false) ? Color{150, 90, 20, 255} : BLANK)) rq("fuel bleed");
+        }
     }
 
     // ------------------------------------------------ dropdown (drawn last so it overlays)

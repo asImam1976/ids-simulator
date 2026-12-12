@@ -78,6 +78,7 @@
     "assist": 0.75,
     "caster_trail": 0.03
   },
+  "fuel": {"tank_l": 95, "status": "PROVISIONAL: Toyota Coaster spec sheet (Feb 2023), 95 L"},
   "engine": {
     "diesel": true,
     "idle_rpm": 650,

@@ -76,6 +76,7 @@
     "assist": 0.85,
     "caster_trail": 0.025
   },
+  "fuel": {"tank_l": 87, "status": "PROVISIONAL: Toyota published figure for the Prado 150 2.7 petrol (single main tank), not checked on the Army fleet"},
   "engine": {
     "diesel": false,
     "idle_rpm": 700,

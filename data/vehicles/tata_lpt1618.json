@@ -89,6 +89,7 @@
     "caster_trail": 0.04,
     "rate_deg_per_sec": 600
   },
+  "fuel": {"tank_l": 350, "status": "PROVISIONAL: Tata Motors LPT 1618 spec sheet, 350 L"},
   "engine": {
     "diesel": true,
     "idle_rpm": 650,

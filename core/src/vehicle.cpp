@@ -145,6 +145,13 @@ VehicleProfile VehicleProfile::fromJson(const Json& j) {
         p.displacementFactor = f.get("displacement_factor", armoured ? 0.6 : 0.3);
         p.fordingStatus = f.get("status", f.has("depth_m") ? "PROVISIONAL" : "PLACEHOLDER (class default)");
     }
+    {
+        // "fuel": {"tank_l", "status"}; without it a PLACEHOLDER tank of about 4 % of the kerb mass
+        // in litres (80 L for a 2 t pick-up), 40 to 600 L.
+        const Json& f = j["fuel"];
+        p.fuelTankL = f.get("tank_l", clamp(std::round(p.curbMass * 0.04 / 5) * 5, 40.0, 600.0));
+        p.fuelStatus = f.get("status", f.has("tank_l") ? "PROVISIONAL" : "PLACEHOLDER (estimated from kerb mass)");
+    }
     return p;
 }
 
@@ -152,7 +159,7 @@ VehicleProfile VehicleProfile::loadFile(const std::string& path) { return fromJs
 
 // ---------------------------------------------------------------- construction
 
-Vehicle::Vehicle(const VehicleProfile& p) : prof_(p) { build(); }
+Vehicle::Vehicle(const VehicleProfile& p) : prof_(p) { build(); fuelL_ = prof_.fuelTankL; }
 
 double Vehicle::frontAxleX() const { double m = -1e9; for (auto& a : prof_.axles) m = std::max(m, a.x); return m; }
 double Vehicle::rearAxleX() const { double m = 1e9; for (auto& a : prof_.axles) m = std::min(m, a.x); return m; }
@@ -469,6 +476,45 @@ void Vehicle::setTyrePressure(double kpa) {
     }
 }
 
+double Vehicle::wheelSpecKpa(int i) const {
+    if (i < 0 || i >= static_cast<int>(wheels_.size())) return 0;
+    const TyreParams& base = prof_.axles[static_cast<std::size_t>(wheels_[static_cast<std::size_t>(i)].axle)].tyre;
+    return base.pressureKpa > 0 ? base.pressureKpa : (base.dual ? 690.0 : 250.0);
+}
+
+double Vehicle::wheelPressureKpa(int i) const {
+    if (i < 0 || i >= static_cast<int>(wheels_.size())) return 0;
+    const TyreParams& t = wheels_[static_cast<std::size_t>(i)].tyre;
+    return t.pressureKpa > 0 ? t.pressureKpa : wheelSpecKpa(i);
+}
+
+void Vehicle::setWheelPressureFactor(int i, double factor) {
+    if (i < 0 || i >= static_cast<int>(wheels_.size()) || prof_.tracks.enabled) return;
+    Wheel& w = wheels_[static_cast<std::size_t>(i)];
+    const TyreParams& base = prof_.axles[static_cast<std::size_t>(w.axle)].tyre;
+    double p0 = wheelSpecKpa(i);
+    double p = clamp(factor, 0.3, 1.3) * p0;
+    double k = std::pow(p / p0, 0.7);
+    w.tyre.pressureKpa = p;
+    w.tyre.verticalStiffness = base.verticalStiffness * k * (w.blownOut ? 0.12 : (w.punctured ? (prof_.runFlat ? 0.7 : 0.25) : 1.0));
+    // a soft tyre also squirms: a little less cornering stiffness (PROVISIONAL)
+    if (!w.punctured) w.tyre.peakSlipAngle = base.peakSlipAngle * (p < p0 ? 1.0 + 0.6 * (1.0 - p / p0) : 1.0);
+}
+
+void Vehicle::setWheelGripFactor(int i, double factor) {
+    if (i < 0 || i >= static_cast<int>(wheels_.size()) || prof_.tracks.enabled) return;
+    Wheel& w = wheels_[static_cast<std::size_t>(i)];
+    if (w.punctured) return;
+    w.tyre.mu = prof_.axles[static_cast<std::size_t>(w.axle)].tyre.mu * clamp(factor, 0.3, 1.0);
+}
+
+void Vehicle::setFuel(double litres) {
+    fuelL_ = clamp(litres, 0.0, prof_.fuelTankL);
+    // a petrol engine restarts once there is fuel again; a diesel that ran dry keeps its airlock
+    // until the fuel system is bled (bleedFuel)
+    if (!prof_.engine.diesel) airlock_ = false;
+}
+
 double Vehicle::tyrePressure() const {
     if (wheels_.empty()) return 0;
     const TyreParams& t = wheels_[0].tyre;
@@ -604,8 +650,26 @@ void Vehicle::controlUpdate(double dt, const DriverInputs& in, double time) {
 
     if (prof_.tracks.enabled) controlUpdateTracked(dt, delta);
     if (faults_.engineStall) { pt_.forceStall(); faults_.engineStall = false; }
-    pt_.setNoFire(faults_.engineFailure);
-    if (faults_.engineFailure && pt_.state().running) pt_.forceStall();
+    // Fuel (docs/PREDRIVE.md). Use: specific consumption of the work the combustion does, PROVISIONAL
+    // typical figures (diesel ~0.205, petrol ~0.245 kg/kWh on gross power), density 0.835 / 0.745 kg/L.
+    {
+        const bool diesel = prof_.engine.diesel;
+        double kgPerJ = (diesel ? 0.205 : 0.245) / 3.6e6;
+        double litres = pt_.state().grossPowerW * kgPerJ / (diesel ? 0.835 : 0.745) * dt * fuelRate_;
+        if (litres > 0 && fuelL_ > 0) {
+            fuelUsed_ += std::min(litres, fuelL_);
+            fuelL_ = std::max(0.0, fuelL_ - litres);
+            if (fuelL_ <= 0 && diesel) airlock_ = true;   // a diesel that runs dry draws air into the injection pump
+        }
+    }
+    const bool starved = fuelStarved();
+    pt_.setNoFire(faults_.engineFailure || starved);
+    if ((faults_.engineFailure || starved) && pt_.state().running) pt_.forceStall();
+    // pre-drive check defects on the driver's controls (docs/PREDRIVE.md)
+    if (faults_.lightsFailed) { in_.headlights = false; in_.highBeam = false; }
+    if (faults_.indicatorsFailed) { in_.indicatorLeft = false; in_.indicatorRight = false; in_.hazard = false; }
+    if (faults_.hornFailed) in_.horn = false;
+    if (faults_.wipersFailed) in_.wipers = 0;
     waterControl(dt);
 
     // Vehicle speed along heading.
@@ -620,7 +684,7 @@ void Vehicle::controlUpdate(double dt, const DriverInputs& in, double time) {
         double step = dt * (1.0 - F.brakeFadeTarget) / F.brakeFadeRamp;
         F.brakeFade += clamp(F.brakeFadeTarget - F.brakeFade, -step, step);
     }
-    double brakeFactor = F.brakeFade;
+    double brakeFactor = F.brakeFade * clamp(F.brakeFluidFactor, 0.0, 1.0);
     if (F.brakeFailure) brakeFactor *= 0.05;
     if (!prof_.brakes.airBrakes) {
         bool down = in.brake > 0.3;
@@ -634,9 +698,11 @@ void Vehicle::controlUpdate(double dt, const DriverInputs& in, double time) {
     double throttle = in.throttle;
     if (F.stuckThrottle > 0 && in.ignition) throttle = std::max(throttle, F.stuckThrottle);
     throttle *= clamp(F.powerFactor, 0.0, 1.0);
+    // the last litre: the pick-up sucks air in turns and the engine surges (PROVISIONAL reserve)
+    if (fuelL_ > 0 && fuelL_ < std::min(1.0, 0.01 * prof_.fuelTankL)) throttle *= 0.35 + 0.65 * std::fabs(std::sin(time * 2.3));
 
     pt_.controlUpdate(dt, throttle, in.clutch, in.brake, in.gear, in.shiftUp, in.shiftDown, in.autoSelector,
-                      in.ignition, in.starter && !water_.hydrolocked, fwd, brakeFactor);
+                      in.ignition, in.starter && !water_.hydrolocked && !F.batteryFlat, fwd, brakeFactor);
 
     // ABS (per wheel, simple threshold control).
     bool absOn = prof_.brakes.abs && !faults_.absFailure;
