@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   dmg:
-    runs-on: macos-14
+    runs-on: macos-latest   # Apple silicon (arm64); the x86_64 half is cross-built
     steps:
       - uses: actions/checkout@v4
       - name: Build, test and package (arm64 + x86_64)
