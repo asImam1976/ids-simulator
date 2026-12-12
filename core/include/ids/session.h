@@ -17,6 +17,7 @@
 #include "ids/interaction.h"
 #include "ids/motion.h"
 #include "ids/net.h"
+#include "ids/predrive.h"
 #include "ids/traffic.h"
 #include "ids/world.h"
 
@@ -102,6 +103,7 @@ public:
     TrafficSystem traffic;
     ConvoySystem convoy;                        // shared lesson with a "convoy" block (docs/CONVOY.md)
     HazardSystem hazards;                       // lesson "hazards" and instructor "hazard ..." (docs/HAZARDS.md)
+    PreDriveCheck predrive;                     // first parade check, driver slot 1 (docs/PREDRIVE.md)
     bool shared = false;                        // loaded from a lesson with "drivers"
     std::string sharedId, sharedTitle;          // the shared lesson (lesson/assessor hold slot 0's own lesson)
     int slots() const { return 1 + static_cast<int>(extra_.size()); }
@@ -158,6 +160,7 @@ private:
     UdpSocket& slotSocket(int slot);
 
     std::vector<std::unique_ptr<DriverSlot>> extra_;      // slots 1..N-1
+    std::vector<bool> starved_;                           // per slot: engine starved of fuel last tick
     std::vector<std::string> slotLabels_;
     std::vector<InteractionAssessor> interact_;            // every slot
     std::vector<ConditionsAssessor> cond_;                 // every slot

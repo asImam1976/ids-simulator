@@ -1,0 +1,51 @@
+{
+  "id": "predrive_first_parade_hilux",
+  "title": "Pre-drive 1: First parade check (Hilux)",
+  "level": "basic",
+  "description": "Carry out the first parade check (POWDER) before driving. Apply the handbrake before leaving the cab, check the oil and coolant with the engine off and the lamps, horn and fuel gauge with the ignition on. Mark every item serviceable or defective, top up what a driver may top up and report the rest, then declare the check complete (F). The vehicle has planted defects.",
+  "map": "maps/training_ground.json",
+  "vehicle": "vehicles/toyota_hilux.json",
+  "start": {
+    "position": [
+      -150,
+      -1.75
+    ],
+    "heading_deg": 0
+  },
+  "time_limit_s": 900,
+  "pass_mark": 70,
+  "predrive": {
+    "required": true,
+    "finish_on_done": true,
+    "drill": "POWDER",
+    "defects": [
+      {
+        "item": "engine_oil",
+        "state": "low"
+      },
+      {
+        "item": "tyre_1",
+        "state": "low"
+      },
+      {
+        "item": "lights",
+        "state": "failed"
+      }
+    ]
+  },
+  "rules": [
+    {
+      "type": "stall",
+      "name": "stall",
+      "penalty": 3
+    },
+    {
+      "type": "collision",
+      "name": "collision",
+      "penalty_cone": 5,
+      "penalty_collision": 30,
+      "critical_collision": true
+    }
+  ],
+  "autodriver": []
+}

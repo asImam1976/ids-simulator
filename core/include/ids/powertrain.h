@@ -45,6 +45,7 @@ struct BrakeParams {
 struct PowertrainState {
     bool ignition = false, running = false, cranking = false, stalledEvent = false;
     double engineRpm = 0, engineOmega = 0, engineTorque = 0, throttleEff = 0;
+    double grossPowerW = 0;       // power the combustion makes (incl. friction), for fuel use
     int gear = 0;                 // -1 reverse, 0 neutral, 1..n forward
     char autoMode = 'P';          // P R N D for automatics
     double clutchTorque = 0, clutchSlip = 0;

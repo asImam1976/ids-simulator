@@ -60,6 +60,8 @@ Lesson Lesson::loadFile(const std::string& path, const std::string& dataDir) {
         L.finishUsesTrailer = j["finish"].getBool("trailer", false);
     }
     L.recovery = j["recovery"];
+    L.predrive = j["predrive"];
+    L.fuel = j["fuel"];
     if (j.has("trailer")) {
         const Json& t = j["trailer"];
         L.trailer.present = true;

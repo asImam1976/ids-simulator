@@ -23,6 +23,7 @@
       "brake_torque": 16000, "arm_length": 0.6, "spring_length": 0.6, "wheel_inertia": 14, "bump_travel": 0.12, "tyre": { "dual": true } }
   ],
   "steering": { "lock_to_lock_deg": 1980, "max_road_wheel_deg": 40, "ackermann": 0.85, "assist": 0.8, "caster_trail": 0.04, "rate_deg_per_sec": 600 },
+  "fuel": {"tank_l": 365, "status": "PROVISIONAL: comparable-vehicle figure for a 40 t Tata tractor (365 L), not confirmed for the LPS 4018"},
   "engine": {
     "diesel": true, "idle_rpm": 650, "stall_rpm": 350, "redline_rpm": 2500, "limiter_rpm": 2700, "inertia": 1.5,
     "friction_torque": 45, "engine_brake_torque": 170,

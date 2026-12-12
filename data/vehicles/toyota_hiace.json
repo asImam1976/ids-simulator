@@ -75,6 +75,7 @@
     "assist": 0.75,
     "caster_trail": 0.02
   },
+  "fuel": {"tank_l": 70, "status": "PROVISIONAL: Toyota published figure for the Hiace H200, not checked on the Army fleet"},
   "engine": {
     "diesel": false,
     "idle_rpm": 700,
