@@ -20,6 +20,9 @@ struct DeviceManager::Impl {
     std::map<SDL_JoystickID, Dev> devs;
 
     void open(int index) {
+        // The devices present at start-up also arrive as "added" events: open each one once.
+        SDL_JoystickID inst = SDL_JoystickGetDeviceInstanceID(index);
+        if (devs.count(inst)) return;
         SDL_Joystick* js = SDL_JoystickOpen(index);
         if (!js) return;
         Dev d; d.js = js; d.id = SDL_JoystickInstanceID(js);
