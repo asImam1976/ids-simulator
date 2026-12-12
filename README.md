@@ -19,6 +19,9 @@ This is an original soft-body driving simulation engine for the NDA/NASST Indige
 * Articulated trucks: tractor + semi-trailer, coupling and uncoupling, swept-path and reversing lessons: [docs/ARTICULATED.md](docs/ARTICULATED.md)
 * Driving test mode: tests made of lessons, test conditions on the station, automatic PASS or FAIL, result sheets: [docs/DRIVING_TEST.md](docs/DRIVING_TEST.md)
 * Triple-screen monitors (true geometry with bezel compensation) and VR headsets through OpenXR: [docs/DISPLAYS.md](docs/DISPLAYS.md)
+* Screen languages: English, Hausa, Yoruba and Igbo on the driver station (draft translations awaiting native review): [docs/LANGUAGES.md](docs/LANGUAGES.md)
+* Updates from the release page or an offline USB/shared folder, with SHA-256 checks (`ids_update`): [docs/UPDATES.md](docs/UPDATES.md)
+* Offline licences and the station register for sites without internet (`ids_licence`, off by default): [docs/LICENSING.md](docs/LICENSING.md)
 
 ## Build
 
