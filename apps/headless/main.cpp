@@ -9,6 +9,7 @@
 #include <thread>
 #include "ids/autodriver.h"
 #include "ids/beamng.h"
+#include "ids/licence.h"
 #include "ids/session.h"
 
 using namespace ids;
@@ -277,6 +278,19 @@ int main(int argc, char** argv) {
             if (!err.empty() || !s.addMotion(mc, &err)) { std::fprintf(stderr, "error: --motion %s: %s\n", mp.c_str(), err.c_str()); return 1; }
             std::fprintf(stderr, "motion platform \"%s\" (tuning %s) follows slot %d, %zu output(s)%s\n", mc.name.c_str(), mc.tuningStatus.c_str(),
                          mc.slot, mc.outputs.size(), realtime ? "" : " - note: without --realtime or --serve the cueing runs in wall-clock time only");
+        }
+        {   // offline licence (docs/LICENSING.md): only network stations are checked, never test runs
+            const LicenceStatus lic = licence::checkInstalled(dataDir);
+            Json si = lic.toJson();
+            si["role"] = serve ? "network_station" : "headless";
+            si["host"] = licence::hostName();
+            s.stationInfo = si;
+            if (instructorPort && lic.shouldWarn()) std::fprintf(stderr, "licence: %s\n", lic.message.c_str());
+            if (instructorPort && lic.shouldBlock()) {
+                std::fprintf(stderr, "error: this station is not licensed (site policy \"block\"). Station ID %s.\n"
+                                     "Send the output of 'ids_licence request' to the licence issuer, then 'ids_licence install licence.json'.\n", lic.stationId.c_str());
+                return 3;
+            }
         }
         if (instructorPort && !s.enableInstructorPort(instructorPort)) std::fprintf(stderr, "warning: cannot bind instructor port %d\n", instructorPort);
         if (!weatherArg.empty()) {

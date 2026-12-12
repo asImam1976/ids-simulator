@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=IDS Scenario Editor
+Comment=Place hazards, faults, traffic, weather and triggers on any map and save the scenario as a lesson
+Exec=ids_scenario
+Icon=ids-simulator
+Terminal=false
+Categories=Education;Simulation;

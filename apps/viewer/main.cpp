@@ -23,6 +23,9 @@
 #include "vr_openxr.h"
 #include "ids/display.h"
 #include "nightvision_fx.h"
+#include "ui_text.h"
+#include "ids/i18n.h"
+#include "ids/licence.h"
 #include "ids/autodriver.h"
 #include "ids/beamng.h"
 #include "ids/session.h"
@@ -319,6 +322,7 @@ int main(int argc, char** argv) {
     std::string beamngPath;      // --beamng: optional BeamNG.tech vehicle physics (docs/BEAMNG.md)
     std::string displayPath;     // --display: monitor / triple-screen / VR rig file (docs/DISPLAYS.md)
     bool vrArg = false, sizeGiven = false;
+    std::string langArg;         // --lang ha|yo|ig|en: on-screen language (docs/LANGUAGES.md)
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -349,13 +353,14 @@ int main(int argc, char** argv) {
         else if (a == "--motion") motionPaths.push_back(next());
         else if (a == "--bench") benchFrames = std::atoi(next().c_str());
         else if (a == "--weather") weatherArg = next();
+        else if (a == "--lang") langArg = next();
         else if (a == "--quality") { std::string q = next(); quality = q == "low" ? 0 : (q == "medium" ? 1 : 2); }
         else if (a == "--orbit") { startOrbit[0] = static_cast<float>(std::atof(next().c_str())); startOrbit[1] = static_cast<float>(std::atof(next().c_str())); startOrbit[2] = static_cast<float>(std::atof(next().c_str())); }
         else { std::printf("usage: ids_viewer [--lesson FILE] [--data DIR] [--devices CAL.json] [--telemetry HOST:PORT]\n"
                            "                  [--instructor-port N] [--fullscreen] [--size W H] [--list-devices] [--auto]\n"
                            "                  [--others-parked] [--quality low|medium|high] [--orbit YAW PITCH DIST] [--no-hud]\n"
                            "                  [--bench FRAMES] [--beamng BRIDGE.json] [--display RIG.json] [--vr]\n"
-                           "                  [--motion PLATFORM.json]\n"
+                           "                  [--motion PLATFORM.json] [--lang en|ha|yo|ig]\n"
                            "                  [--weather \"night rain\" | \"time 21:30 fog 120\"]\n"
                            "       ids_viewer --join HOST_IP --slot N [--instructor-port BASE] [--data DIR] [--devices CAL.json] ...\n"
                            "  --join: drive slot N (0 = Station 1) of a shared session hosted by ids_headless --serve on\n"
@@ -368,7 +373,9 @@ int main(int argc, char** argv) {
                            "          (docs/DISPLAYS.md; examples in data/display/). Default: data/display/station.json if present.\n"
                            "  --vr: drive in a VR headset through the active OpenXR runtime (same as a display file with mode vr).\n"
                            "  --motion: drive a motion platform (washout cueing + UDP output, docs/MOTION.md;\n"
-                           "          example data/motion/generic_6dof.json). Repeatable.\n"); return 0; }
+                           "          example data/motion/generic_6dof.json). Repeatable.\n"
+                           "  --lang: on-screen language: en English, ha Hausa, yo Yoruba, ig Igbo (F12 changes it while\n"
+                           "          driving). Default: IDS_LANG, else data/lang/station.txt, else English.\n"); return 0; }
     }
 
     DeviceManager devices;
@@ -479,6 +486,45 @@ int main(int argc, char** argv) {
     if (rig.monitors() && rig.spanWindow && !sizeGiven && rigScreens.size() == 3) std::printf("display: %s\n", ids_view::spanWindowOverMonitors());
     else if (fullscreen) ToggleFullscreen();
     SetTargetFPS(benchFrames > 0 ? 0 : 60);
+    // On-screen language (trainee text only; the simulation and scoring are the same in every language).
+    Lang L;
+    {
+        std::string code = Lang::chooseCode(dataDir, langArg), lerr;
+        if (!L.load(dataDir, code, &lerr) && code != "en") std::fprintf(stderr, "language: %s (using English)\n", lerr.c_str());
+        if (!ids_ui::init(L, dataDir)) L.load(dataDir, "en");
+        if (L.needsReview()) std::printf("language: %s is a draft machine translation awaiting native-speaker review\n", L.info().name.c_str());
+    }
+    double langToastUntil = 0;
+    // Offline licence (docs/LICENSING.md): off unless the site's policy turns it on.
+    const LicenceStatus lic = licence::checkInstalled(dataDir);
+    {
+        Json si = lic.toJson();
+        si["language"] = L.code();
+        si["role"] = joined ? "driver_station_joined" : "driver_station";
+        si["host"] = licence::hostName();
+        s.stationInfo = si;
+    }
+    if (lic.shouldWarn()) std::fprintf(stderr, "licence: %s\n", lic.message.c_str());
+    if (lic.shouldBlock()) {
+        // the site has chosen to stop unlicensed stations: say why and how to fix it, then close
+        while (!WindowShouldClose()) {
+            BeginDrawing();
+            ClearBackground({60, 10, 10, 255});
+            const int sw = GetScreenWidth();
+            int y = GetScreenHeight() / 3;
+            auto centre = [&](const std::string& t, int size, Color c) { ids_ui::drawText(t, sw / 2 - ids_ui::measureText(t, size) / 2, y, size, c); y += size + 18; };
+            centre(L.trf("licence.unlicensed", {lic.stationId}), 36, RAYWHITE);
+            centre(ids_ui::fit(lic.message, 20, sw - 40), 20, LIGHTGRAY);
+            centre("Station ID: " + lic.stationId, 28, GOLD);
+            centre("ids_licence request --name \"Rig N\"  ->  issuer  ->  ids_licence install licence.json", 18, LIGHTGRAY);
+            centre("Esc to close", 16, GRAY);
+            EndDrawing();
+        }
+        ids_ui::shutdown();
+        CloseWindow();
+        devices.shutdown();
+        return 3;
+    }
     // VR headset (optional): the headset paces the frames; the desktop window shows the left eye.
     ids_vr::Session vr;
     bool vrOn = false;
@@ -657,6 +703,17 @@ int main(int argc, char** argv) {
         // ---- instructor / station keys
         if (IsKeyPressed(KEY_C)) camMode = (camMode + 1) % 4;
         if (IsKeyPressed(KEY_F1)) help = !help;
+        if (IsKeyPressed(KEY_F12)) {   // next language found in data/lang
+            auto langs = Lang::available(dataDir);
+            if (!langs.empty()) {
+                std::size_t k = 0;
+                while (k < langs.size() && langs[k].code != L.code()) ++k;
+                std::string next = langs[(k + 1) % langs.size()].code;
+                L.load(dataDir, next);
+                if (!ids_ui::init(L, dataDir)) L.load(dataDir, "en");
+                langToastUntil = GetTime() + 3.0;
+            }
+        }
         if (IsKeyPressed(KEY_F2)) debug = !debug;
         if (IsKeyPressed(KEY_F3) && !joined) s.command(s.paused ? "resume" : "pause");   // a joined station leaves that to the instructor
         if (IsKeyPressed(KEY_F4) && !joined) { s.command("reset"); kb = DriverInputs{}; if (autoDrive) loadLegs(); loadOthers(); }
@@ -852,14 +909,17 @@ int main(int argc, char** argv) {
                 BeginTextureMode(vrPanel);
                 ClearBackground({10, 12, 14, 200});
                 char pb[160];
-                std::snprintf(pb, sizeof pb, "%3.0f km/h", veh.telemetry().speedKph); DrawText(pb, 16, 12, 56, RAYWHITE);
+                std::snprintf(pb, sizeof pb, "%3.0f km/h", veh.telemetry().speedKph); ids_ui::drawText(pb, 16, 12, 56, RAYWHITE);
                 bool aut = veh.profile().gearbox.type == TransmissionType::Automatic;
                 if (aut) std::snprintf(pb, sizeof pb, "%c%s", ps0.autoMode, ps0.autoMode == 'D' ? std::to_string(ps0.gear).c_str() : "");
                 else std::snprintf(pb, sizeof pb, "%s", ps0.gear < 0 ? "R" : (ps0.gear == 0 ? "N" : std::to_string(ps0.gear).c_str()));
-                DrawText(pb, 290, 8, 64, GOLD);
-                std::snprintf(pb, sizeof pb, "score %.0f   %.0f s%s", s.assessorOf(own).score(), shownTime, s.paused ? "   PAUSED" : "");
-                DrawText(pb, 400, 22, 24, LIGHTGRAY);
-                if (!recentLog.empty()) DrawText(recentLog.back().substr(0, 52).c_str(), 16, 96, 24, LIGHTGRAY);
+                ids_ui::drawText(pb, 290, 8, 64, GOLD);
+                {
+                    char a0[32], a1[32];
+                    std::snprintf(a0, sizeof a0, "%.0f", s.assessorOf(own).score()); std::snprintf(a1, sizeof a1, "%.0f", shownTime);
+                    ids_ui::drawText(L.trf("vr.status", {a0, a1}) + (s.paused ? "   " + L.tr("vr.paused") : ""), 400, 22, 24, LIGHTGRAY);
+                }
+                if (!recentLog.empty()) ids_ui::drawText(ids_ui::fit(L.translateLog(recentLog.back()), 24, vrPanel.texture.width - 32), 16, 96, 24, LIGHTGRAY);
                 EndTextureMode();
             }
             for (int e = 0; e < 2; ++e) {
@@ -951,7 +1011,7 @@ int main(int argc, char** argv) {
                 nv.composite(nvgPeriscope ? ids_render::NightVisionFx::Mode::Periscope : ids_render::NightVisionFx::Mode::Goggles, nvgGain, nvgOver, GetTime(), W, H);
             }
         }
-        if (nvgOver > 0.3f) DrawText("NIGHT VISION: TOO BRIGHT - take the device off in daylight", W / 2 - 300, 40, 22, ORANGE);
+        if (nvgOver > 0.3f) { std::string m = L.tr("nvg.too_bright"); ids_ui::drawText(m, W / 2 - ids_ui::measureText(m, 22) / 2, 40, 22, ORANGE); }
 
         if (IsKeyPressed(KEY_F11)) hud = !hud;
         rlPushMatrix();
@@ -991,54 +1051,62 @@ int main(int argc, char** argv) {
         int dy = H - 120;
         DrawRectangle(0, dy, W, 120, Fade(BLACK, 0.65f));
         char buf[256];
-        std::snprintf(buf, sizeof buf, "%3.0f km/h", tel.speedKph); DrawText(buf, 30, dy + 20, 48, RAYWHITE);
-        std::snprintf(buf, sizeof buf, "%4.0f rpm", ps.engineRpm); DrawText(buf, 30, dy + 72, 26, ps.engineRpm > veh.profile().engine.redlineRpm ? RED : LIGHTGRAY);
+        std::snprintf(buf, sizeof buf, "%3.0f km/h", tel.speedKph); ids_ui::drawText(buf, 30, dy + 20, 48, RAYWHITE);
+        std::snprintf(buf, sizeof buf, "%4.0f rpm", ps.engineRpm); ids_ui::drawText(buf, 30, dy + 72, 26, ps.engineRpm > veh.profile().engine.redlineRpm ? RED : LIGHTGRAY);
         bool automatic = veh.profile().gearbox.type == TransmissionType::Automatic;
         if (automatic) std::snprintf(buf, sizeof buf, "%c%s", ps.autoMode, ps.autoMode == 'D' ? std::to_string(ps.gear).c_str() : "");
         else std::snprintf(buf, sizeof buf, "%s", ps.gear < 0 ? "R" : (ps.gear == 0 ? "N" : std::to_string(ps.gear).c_str()));
-        DrawText(buf, 290, dy + 18, 64, GOLD);
+        ids_ui::drawText(buf, 290, dy + 18, 64, GOLD);
         int lx = 400, lrow = dy + 20;
-        auto lamp = [&](const char* label, bool on, Color c) { int lw = MeasureText(label, 16) + 14; DrawRectangle(lx, lrow, lw, 26, on ? c : Fade(DARKGRAY, 0.6f)); DrawText(label, lx + 7, lrow + 5, 16, on ? BLACK : GRAY); lx += lw + 6; };
-        lamp("IGNITION", ps.ignition, YELLOW);
-        lamp("ENGINE", ps.running, GREEN);
-        lamp("HANDBRAKE", in.handbrake > 0.5 || ps.springBrakesApplied, RED);
-        lamp("BELT", !in.seatbelt, RED);
-        lamp("< IND", in.indicatorLeft || (in.hazard && std::fmod(GetTime(), 1.0) < 0.5), GREEN);
-        lamp("IND >", in.indicatorRight || (in.hazard && std::fmod(GetTime(), 1.0) < 0.5), GREEN);
-        lamp("ABS", veh.faults().absFailure, ORANGE);
-        lamp("OIL", veh.faults().oilPressureWarning, RED);
-        lamp("TEMP", veh.faults().overheatWarning, RED);
-        if (veh.profile().brakes.airBrakes) lamp("LOW AIR", ps.lowAirWarning, RED);
+        auto lamp = [&](const char* key, bool on, Color c) {
+            const std::string label = L.tr(key);
+            int lw = ids_ui::measureText(label, 16) + 14;
+            DrawRectangle(lx, lrow, lw, 26, on ? c : Fade(DARKGRAY, 0.6f)); ids_ui::drawText(label, lx + 7, lrow + 5, 16, on ? BLACK : GRAY); lx += lw + 6;
+        };
+        lamp("hud.ignition", ps.ignition, YELLOW);
+        lamp("hud.engine", ps.running, GREEN);
+        lamp("hud.handbrake", in.handbrake > 0.5 || ps.springBrakesApplied, RED);
+        lamp("hud.belt", !in.seatbelt, RED);
+        lamp("hud.ind_left", in.indicatorLeft || (in.hazard && std::fmod(GetTime(), 1.0) < 0.5), GREEN);
+        lamp("hud.ind_right", in.indicatorRight || (in.hazard && std::fmod(GetTime(), 1.0) < 0.5), GREEN);
+        lamp("hud.abs", veh.faults().absFailure, ORANGE);
+        lamp("hud.oil", veh.faults().oilPressureWarning, RED);
+        lamp("hud.temp", veh.faults().overheatWarning, RED);
+        if (veh.profile().brakes.airBrakes) lamp("hud.low_air", ps.lowAirWarning, RED);
         const DriverInputs& li = veh.lastInputs();
-        lamp("LIGHTS", li.headlights, GREEN);
-        lamp("MAIN BEAM", li.headlights && li.highBeam, SKYBLUE);
-        lamp("FOG", li.fogLights, GREEN);
-        { static const char* wl[4] = {"WIPERS", "WIPERS INT", "WIPERS", "WIPERS FAST"}; lamp(wl[std::clamp(li.wipers, 0, 3)], li.wipers > 0, GREEN); }
+        lamp("hud.lights", li.headlights, GREEN);
+        lamp("hud.main_beam", li.headlights && li.highBeam, SKYBLUE);
+        lamp("hud.fog", li.fogLights, GREEN);
+        { static const char* wl[4] = {"hud.wipers", "hud.wipers_int", "hud.wipers", "hud.wipers_fast"}; lamp(wl[std::clamp(li.wipers, 0, 3)], li.wipers > 0, GREEN); }
         if (li.blackout || li.nightVision) {   // light discipline lamps on a strip above the speedometer
             int sx = lx, sr = lrow; lx = 30; lrow = dy - 32;
             DrawRectangle(lx - 6, lrow - 3, 230, 32, Fade(BLACK, 0.55f));
-            lamp("BLACKOUT", li.blackout, Color{110, 160, 255, 255});
-            lamp("NVG", li.nightVision, Color{120, 255, 110, 255});
+            lamp("hud.blackout", li.blackout, Color{110, 160, 255, 255});
+            lamp("hud.nvg", li.nightVision, Color{120, 255, 110, 255});
             lx = sx; lrow = sr;
         }
         if (veh.trailer()) {   // semi-trailer lamps on a strip above the dashboard
             const auto& h = veh.hitch();
             lx = 400; lrow = dy - 32;
             DrawRectangle(lx - 6, lrow - 3, 560, 32, Fade(BLACK, 0.55f));
-            lamp("COUPLED", h.coupled, GREEN);
-            lamp(h.legs > 0.98 ? "LEGS DOWN" : (h.legs < 0.02 ? "LEGS UP" : "LEGS ..."), h.legs > 0.02, ORANGE);
-            lamp("LINES", h.linesConnected, GREEN);
-            lamp("TRL BRAKE", h.trailerBrake, RED);
-            std::snprintf(buf, sizeof buf, "articulation %+4.0f deg", rad2deg(h.articulation));
-            DrawText(buf, lx + 4, lrow + 5, 16, std::fabs(rad2deg(h.articulation)) > 45 ? ORANGE : LIGHTGRAY);
+            lamp("hud.coupled", h.coupled, GREEN);
+            lamp(h.legs > 0.98 ? "hud.legs_down" : (h.legs < 0.02 ? "hud.legs_up" : "hud.legs_moving"), h.legs > 0.02, ORANGE);
+            lamp("hud.lines", h.linesConnected, GREEN);
+            lamp("hud.trl_brake", h.trailerBrake, RED);
+            std::snprintf(buf, sizeof buf, "%+4.0f", rad2deg(h.articulation));
+            ids_ui::drawText(L.trf("hud.articulation", {buf}), lx + 4, lrow + 5, 16, std::fabs(rad2deg(h.articulation)) > 45 ? ORANGE : LIGHTGRAY);
         }
-        std::snprintf(buf, sizeof buf, "steer %+5.0f deg  thr %3.0f%%  brk %3.0f%%  clutch %3.0f%%  FFB %+5.1f Nm%s%s",
-                      tel.steeringWheelDeg, in.throttle * 100, in.brake * 100, in.clutch * 100, tel.ffbTorqueNm,
-                      veh.profile().brakes.airBrakes ? "" : "", ownFault ? "   INPUT DEVICE LOST - CONTROLLED STOP" : "");
-        DrawText(buf, 400, dy + 60, 18, ownFault ? RED : LIGHTGRAY);
-        if (veh.profile().brakes.airBrakes) { std::snprintf(buf, sizeof buf, "air %.1f bar", ps.airPressureBar); DrawText(buf, 400, dy + 88, 18, LIGHTGRAY); }
-        std::snprintf(buf, sizeof buf, "payload %.0f kg   surface %s%s   %s", veh.trailer() ? veh.trailer()->payload() : (joined ? client.payloadKg(own) : veh.payload()), surfaceName(veh.wheels()[0].surface), s.world.terrain.globalWet() ? " (wet)" : "", s.env.summary().c_str());
-        DrawText(buf, 600, dy + 88, 18, LIGHTGRAY);
+        {
+            char a[5][24];
+            std::snprintf(a[0], sizeof a[0], "%+5.0f", tel.steeringWheelDeg); std::snprintf(a[1], sizeof a[1], "%3.0f", in.throttle * 100);
+            std::snprintf(a[2], sizeof a[2], "%3.0f", in.brake * 100); std::snprintf(a[3], sizeof a[3], "%3.0f", in.clutch * 100);
+            std::snprintf(a[4], sizeof a[4], "%+5.1f", tel.ffbTorqueNm);
+            ids_ui::drawText(L.trf("hud.inputs", {a[0], a[1], a[2], a[3], a[4]}) + (ownFault ? "   " + L.tr("hud.input_lost") : ""), 400, dy + 60, 18, ownFault ? RED : LIGHTGRAY);
+        }
+        if (veh.profile().brakes.airBrakes) { std::snprintf(buf, sizeof buf, "%.1f", ps.airPressureBar); ids_ui::drawText(L.trf("hud.air", {buf}), 400, dy + 88, 18, LIGHTGRAY); }
+        std::snprintf(buf, sizeof buf, "%.0f", veh.trailer() ? veh.trailer()->payload() : (joined ? client.payloadKg(own) : veh.payload()));
+        ids_ui::drawText(L.trf("hud.payload", {buf, L.tr(std::string("surface.") + surfaceName(veh.wheels()[0].surface)),
+                                               s.world.terrain.globalWet() ? L.tr("hud.wet") : "", s.env.summary()}), 600, dy + 88, 18, LIGHTGRAY);
 
         // ---- lesson panel
         DrawRectangle(W - 560, H * 0.32f + 180, 550, 240, Fade(BLACK, 0.55f));
@@ -1046,19 +1114,23 @@ int main(int argc, char** argv) {
         {
             std::string title = s.lessonOf(own).title;
             if (s.slots() > 1) title = s.slotLabel(own) + ": " + title;
-            if (joined && !client.connected()) title = "NO CONNECTION TO HOST " + joinHost + " - " + title;
-            DrawText(title.substr(0, 60).c_str(), px, py, 18, joined && !client.connected() ? RED : RAYWHITE);
+            if (joined && !client.connected()) title = L.trf("panel.no_connection", {joinHost}) + " - " + title;
+            ids_ui::drawText(ids_ui::fit(title, 18, 540), px, py, 18, joined && !client.connected() ? RED : RAYWHITE);
         }
         if (ownExam) {
             // Test conditions: the examiner gives the result; the trainee sees neither score nor faults.
-            std::snprintf(buf, sizeof buf, "DRIVING TEST   time %.1f s   %s%s", shownTime,
-                          ownFinished ? "part complete - wait for the examiner" : "in progress", s.paused ? "   [PAUSED]" : "");
-            DrawText(buf, px, py + 26, 18, SKYBLUE);
-            DrawText("Drive as you would on the road. Your examiner will give you the result.", px, py + 54, 15, LIGHTGRAY);
+            std::snprintf(buf, sizeof buf, "%.1f", shownTime);
+            ids_ui::drawText(ids_ui::fit(L.trf("panel.test_status", {buf, L.tr(ownFinished ? "panel.part_complete" : "panel.in_progress")}) +
+                                         (s.paused ? "   " + L.tr("panel.paused") : ""), 18, 540), px, py + 26, 18, SKYBLUE);
+            ids_ui::drawText(ids_ui::fit(L.tr("panel.test_advice"), 15, 540), px, py + 54, 15, LIGHTGRAY);
         } else {
-            std::snprintf(buf, sizeof buf, "time %.1f s   score %.0f / pass %.0f   %s%s", shownTime, ownScore, ownPass,
-                          ownFinished ? (ownPassed ? "PASSED" : "NOT PASSED") : "in progress", s.paused ? "   [PAUSED]" : "");
-            DrawText(buf, px, py + 26, 18, ownFinished ? (ownPassed ? GREEN : RED) : GOLD);
+            {
+                char a0[24], a1[24], a2[24];
+                std::snprintf(a0, sizeof a0, "%.1f", shownTime); std::snprintf(a1, sizeof a1, "%.0f", ownScore); std::snprintf(a2, sizeof a2, "%.0f", ownPass);
+                std::snprintf(buf, sizeof buf, "%s", (L.trf("panel.status", {a0, a1, a2, L.tr(ownFinished ? (ownPassed ? "panel.passed" : "panel.not_passed") : "panel.in_progress")}) +
+                                                      (s.paused ? "   " + L.tr("panel.paused") : "")).c_str());
+            }
+            ids_ui::drawText(ids_ui::fit(buf, 18, 540), px, py + 26, 18, ownFinished ? (ownPassed ? GREEN : RED) : GOLD);
             int ly = py + 54;
             if (!joined && s.world.recovery.enabled()) {
                 // recovery: winch and tow state, and the last refusal from the crew
@@ -1081,37 +1153,39 @@ int main(int argc, char** argv) {
                 int k = s.convoy.config().memberOfSlot(own);
                 double g = k > 0 ? s.convoy.gapAhead(k) : 0;
                 bool out = s.convoy.started() && k > 0 && (g < s.convoy.config().minGap || g > s.convoy.config().maxGap);
-                DrawText(cl.substr(0, 70).c_str(), px, ly, 15, out ? ORANGE : SKYBLUE);
+                ids_ui::drawText(ids_ui::fit(L.translateLog(cl), 15, 540), px, ly, 15, out ? ORANGE : SKYBLUE);
                 ly += 22;
             }
             std::size_t skip = !joined && s.convoy.enabled() && recentLog.size() > 6 ? recentLog.size() - 6 : 0;   // room for the convoy line
-            for (auto& l : recentLog) { if (skip) { --skip; continue; } DrawText(l.substr(0, 64).c_str(), px, ly, 15, LIGHTGRAY); ly += 22; }
+            for (auto& l : recentLog) { if (skip) { --skip; continue; } ids_ui::drawText(ids_ui::fit(L.translateLog(l), 15, 540), px, ly, 15, LIGHTGRAY); ly += 22; }
         }
-        DrawText(veh.profile().name.substr(0, 60).c_str(), px, py + 214, 14, GRAY);
+        ids_ui::drawText(ids_ui::fit(veh.profile().name, 14, 540), px, py + 214, 14, GRAY);
 
         if (help) {
-            DrawRectangle(10, 10, 640, 500, Fade(BLACK, 0.55f));
-            const char* lines[] = {
-                "Arrows/WASD steer, throttle, brake   Q/Shift clutch",
-                "1-6 gears, R reverse, N neutral, E/Z seq up/down",
-                "F5-F8 automatic P R N D   Space handbrake",
-                "I ignition   Enter starter   B seatbelt",
-                ", . indicators   H hazards   G horn",
-                "V headlights  X main beam  F fog lamps  ; wipers",
-                "J/K/L look at left/centre/right mirror",
-                "C camera  F2 beams  F3 pause  F4 reset",
-                "F9 mirrors  F10 auto-driver  F11 hide panels  F1 hide help",
-                "Trailer: T legs  Y air lines  P trailer brake  O release",
-                "U driver's hatch up/down (armoured vehicles)   Home re-centre VR seat",
-                "Winch: Ins attach (Shift+Ins snatch block)  PgUp in  PgDn out  End stop  Del unhook",
-                "Tab attach/detach the tow (recovery lessons)",
-                "' blackout lights  / night vision  \\ green/white phosphor",
-                "Instructor UDP port: see README (pause, fault, ...)",
-            };
+            int hw = 470;
+            for (int k = 1; k <= 16; ++k) hw = std::max(hw, ids_ui::measureText(L.tr("help." + std::to_string(k)), 17) + 20);
+            DrawRectangle(10, 10, hw, 510, Fade(BLACK, 0.55f));
             int hy = 20;
-            for (auto* l : lines) { DrawText(l, 20, hy, 17, RAYWHITE); hy += 30; }
+            for (int k = 1; k <= 16; ++k) { ids_ui::drawText(L.tr("help." + std::to_string(k)), 20, hy, 17, RAYWHITE); hy += 30; }
         }
         DrawFPS(W - 90, H - 140);
+        if (GetTime() < langToastUntil) {   // after F12: which language is now on screen
+            std::string m = L.trf("lang.changed", {L.info().nativeName});
+            int mw = ids_ui::measureText(m, 28);
+            DrawRectangle(W / 2 - mw / 2 - 16, H / 2 - 30, mw + 32, 50, Fade(BLACK, 0.7f));
+            ids_ui::drawText(m, W / 2 - mw / 2, H / 2 - 18, 28, RAYWHITE);
+        }
+        if (lic.shouldWarn()) {   // site policy "warn": the station runs, with the licence problem on screen
+            std::string m = lic.state == LicenceState::Grace ? L.trf("licence.grace", {std::to_string(lic.data.graceDays + lic.daysLeft)})
+                                                               : L.trf("licence.unlicensed", {lic.stationId});
+            int mw = ids_ui::measureText(m, 20);
+            DrawRectangle(W / 2 - mw / 2 - 10, 4, mw + 20, 30, Fade(lic.state == LicenceState::Grace ? ORANGE : MAROON, 0.8f));
+            ids_ui::drawText(m, W / 2 - mw / 2, 9, 20, RAYWHITE);
+        }
+        if (L.needsReview()) {   // draft translations stay marked on screen until a native speaker signs them off
+            std::string m = L.tr("lang.review_note");
+            ids_ui::drawText(m, W - ids_ui::measureText(m, 14) - 10, H - 160, 14, Fade(ORANGE, 0.85f));
+        }
         }
         rlPopMatrix();
         EndDrawing();
@@ -1140,6 +1214,7 @@ int main(int argc, char** argv) {
         fx.shutdown();
         for (auto& tile : sc.terrain) UnloadMesh(tile.mesh);
         if (sc.hasRoads) UnloadModel(sc.roads);
+        ids_ui::shutdown();
         CloseWindow();
         devices.shutdown();
         return 0;
@@ -1161,6 +1236,7 @@ int main(int argc, char** argv) {
     fx.shutdown();
     for (auto& tile : sc.terrain) UnloadMesh(tile.mesh);
     if (sc.hasRoads) UnloadModel(sc.roads);
+    ids_ui::shutdown();
     CloseWindow();
     devices.shutdown();
     return 0;
