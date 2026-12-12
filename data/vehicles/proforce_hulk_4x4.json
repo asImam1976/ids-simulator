@@ -84,7 +84,7 @@
   ],
   "steering": {
     "lock_to_lock_deg": 1620,
-    "max_road_wheel_deg": 33,
+    "max_road_wheel_deg": 29.5,
     "ackermann": 0.8,
     "assist": 0.85,
     "caster_trail": 0.04,
@@ -151,7 +151,7 @@
     "reverse": -5.0,
     "final_drive": 6.9,
     "clutch_max_torque": 3000.0,
-    "ratios_status": "PROVISIONAL - 5-speed manual per manufacturer; ratios generic, final drive chosen to give 100 km/h (Spartak figure)."
+    "ratios_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): 5-speed manual typical of the Russian Spartak/Ural class (the source reports a 5-speed mechanical gearbox); final drive set to give the published 100 km/h."
   },
   "brakes": {
     "abs": true,
@@ -160,6 +160,7 @@
     "handbrake_torque": 19600.0
   },
   "driver": {
+    "eye_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): MRAP V-hull cab: floor raised for blast clearance, seat H-point 0.45 m above the floor plus 0.75 m seated eye height, eye about 0.25 m below the windscreen top, left-hand drive, so the driver sits left of centre.",
     "eye": [
       0.28,
       0.55,
@@ -246,14 +247,18 @@
       "kerb mass (12,000 kg estimate)",
       "gear ratios",
       "wheelbase (3.8 m estimate) and track",
-      "turning circle",
+      "turning circle (class standard used)",
       "top speed for the PF Hulk itself (100 km/h is the Spartak figure)"
     ],
     "sources": [
       "https://www.military.africa/2024/07/proforce-defence-unveils-pf-hulk-4x4-armoured-personnel-carrier/ (14,500 kg gross, YaMZ-536, 6,500 x 2,550 x 2,800 mm, 400 mm clearance)",
       "https://janes.com/osint-insights/defence-news/land/idex-2025-proforce-receives-orders-for-pf-hulk-from-mali-and-nigeria (6.65 L YaMZ-536, 360 hp, 14.5 t)",
       "https://proforcedefence.com/?p=1554 (360 hp, 5-speed manual, 15 t gross)",
-      "https://deagel.com/Armies/VPK-Ural/a003998 (Spartak: 100 km/h, 14,500 kg)"
-    ]
+      "https://deagel.com/Armies/VPK-Ural/a003998 (Spartak: 100 km/h, 14,500 kg)",
+      "https://militaryvehiclesdata.com/specsheets/land-vehicles/wheeled-armored/4-wheel-armored-vehicles/denel-omc-rg31-family/ (RG-31 Mk3 turning radius 8 m, Mk5 about 9 m)"
+    ],
+    "kerb_to_kerb_m": 18.0,
+    "turning_note": "No turning circle published for this vehicle. Class standard adopted (user rule, 12 Dec 2026): RG-31 Mk5 (turning radius about 9 m); STREIT Typhoon 4x4 9.1 m, doubled to a 18 m diameter and compared as kerb-to-kerb. Steering lock set to match.",
+    "turning_convention_status": "STANDARD-BASED (comparable 4x4 MRAP of similar wheelbase); measure on the vehicle."
   }
 }

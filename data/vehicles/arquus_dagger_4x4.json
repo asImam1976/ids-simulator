@@ -1,10 +1,10 @@
 {
   "id": "arquus_dagger_4x4",
-  "name": "Arquus Dagger 4x4 light armoured vehicle (generic driver-training profile)",
+  "name": "Arquus Dagger 4x4 light armoured vehicle, 5.5 t (generic driver-training profile)",
   "category": "protected",
   "class": "light_armoured_4x4",
   "validation_status": "PROVISIONAL - generic driver-training figures assembled from public open sources (listed in reference.sources). Not manufacturer data. Figures the sources do not give are estimates and are listed in reference.not_published. Verify against the vehicle documentation of the user's fleet before use for assessment.",
-  "notes": "French light armoured liaison vehicle, export version of the PVP. 5.5 t gross, 170 hp turbodiesel with an automatic gearbox. Dimensions are approximate figures from a vehicle feature article, not a datasheet.",
+  "notes": "French light armoured liaison vehicle, export version of the PVP. 5.5 t gross, 170 hp turbodiesel with an automatic gearbox. Dimensions are approximate figures from a vehicle feature article, not a datasheet. Two Dagger profiles exist: this 5.5 t version and arquus_dagger_hd_4x4 (7.6 t Dagger HD). Pick the one that matches the fleet vehicle.",
   "dimensions": {
     "length": 4.6,
     "width": 2.3,
@@ -155,7 +155,7 @@
     "downshift_rpm": 1780.0,
     "converter_k": 0.0083,
     "converter_stall_ratio": 2.0,
-    "ratios_status": "PROVISIONAL - automatic per source; generic 5-speed ratios, final drive chosen to give 105 km/h (Arquus figure; 110 km/h also reported)."
+    "ratios_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): generic 5-speed automatic (Allison MT-class spacing); final drive set to give 105 km/h."
   },
   "brakes": {
     "abs": true,
@@ -164,6 +164,7 @@
     "handbrake_torque": 4600.0
   },
   "driver": {
+    "eye_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): Armoured light vehicle on a commercial or light-tactical chassis: base-vehicle seat height raised by the armoured floor, plus 0.75 m seated eye height, left-hand drive, so the driver sits left of centre.",
     "eye": [
       0.35,
       0.5,

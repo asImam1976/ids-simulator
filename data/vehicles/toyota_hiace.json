@@ -141,7 +141,7 @@
     "reverse": -4.22,
     "final_drive": 4.556,
     "clutch_max_torque": 420,
-    "ratios_status": "PROVISIONAL - verify gearbox ratios, final-drive ratio and tyre rolling circumference for the exact fleet variant before using speed-per-gear or top speed for assessment."
+    "ratios_status": "Gear ratios match Toyota's R351 5-speed fitted to the 200-series HiAce petrol (TRH2xx): 4.313, 2.330, 1.436, 1.000, 0.838, reverse 4.220 (https://en.wikipedia.org/wiki/Toyota_R_transmission). Final drive 4.556 is NOT published for this variant (estimate): read it from the axle tag."
   },
   "brakes": {
     "abs": true,
@@ -150,10 +150,11 @@
     "handbrake_torque": 1300
   },
   "driver": {
+    "eye_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): Cab-over van: seat H-point about 0.97 m above ground plus 0.75 m seated eye height, left-hand drive, so the driver sits left of centre.",
     "eye": [
       1.55,
       0.42,
-      1.62
+      1.72
     ],
     "mirrors": [
       [

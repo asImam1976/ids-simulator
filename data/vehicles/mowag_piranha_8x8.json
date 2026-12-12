@@ -180,7 +180,7 @@
     "downshift_rpm": 1380.0,
     "converter_k": 0.0175,
     "converter_stall_ratio": 2.2,
-    "ratios_status": "PROVISIONAL - Allison MT-653 automatic per source; generic 5-speed ratios, final drive chosen to give the published 100 km/h."
+    "ratios_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): Allison MT-653 5-speed automatic spacing (the published Piranha I gearbox); final drive set to give the published 100 km/h."
   },
   "brakes": {
     "abs": false,
@@ -189,6 +189,7 @@
     "handbrake_torque": 8400.0
   },
   "driver": {
+    "eye_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): Wheeled APC: driver front-left under a hatch. The closed-down eye is at the vision-block line; eye_hatch_up is head-out, about 0.45 m higher.",
     "eye": [
       2.15,
       0.6,

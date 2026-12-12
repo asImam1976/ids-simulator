@@ -2,7 +2,7 @@
   "id": "tata_lpt1618_4x2",
   "name": "TATA LPT 1618 4x2 cargo truck (provisional, 5,195 mm WB)",
   "category": "intermediate",
-  "validation_status": "PROVISIONAL per IDS Reference Vehicle Data annex (Dec 2026): engine, gearbox type, brakes, tyres, width, length/wheelbase options and published turning diameter. Kerb mass, axle masses, ratios and body are ESTIMATES: confirm from identification plate, weigh the completed truck (front and rear axle), and confirm the turning-circle convention.",
+  "validation_status": "PUBLISHED where Tata gives it (Tata LPT 1618 LHD specification sheet): engine, GBS-600 gearbox, final drive 5.857, tyres, width, lengths/wheelbases, turning diameter, chassis-cab kerb mass 5,400 kg, axle limits 6,000/10,200 kg, GVW 16,200 kg, top speed 105 km/h. ESTIMATES still: cargo body mass (500 kg added to the chassis-cab kerb), axle mass split, CG and body. Weigh the completed truck (front and rear axle) to confirm.",
   "notes": "Cummins B180 5.9 L turbo diesel, GBS-600 6F+1R, full-air S-cam brakes, 11R22.5 16PR (rear duals). Profile is the 5,195 mm WB / 9,047 mm length variant: the only one with published turning data (20.86 m kerb-to-kerb, 22.55 m wall-to-wall).",
   "dimensions": {
     "length": 9.047,
@@ -23,10 +23,10 @@
     }
   ],
   "mass": {
-    "curb": 6300,
+    "curb": 5900,
     "cg_height": 1.05,
     "cg_x": 0.95,
-    "payload_max": 9900,
+    "payload_max": 10300,
     "payload_region": [
       -4.4,
       2.6
@@ -141,17 +141,17 @@
   "gearbox": {
     "type": "manual",
     "ratios": [
-      6.9,
-      4.2,
-      2.5,
-      1.5,
+      6.58,
+      3.79,
+      2.29,
+      1.49,
       1.0,
-      0.78
+      0.77
     ],
-    "reverse": -6.3,
-    "final_drive": 5.57,
+    "reverse": -5.66,
+    "final_drive": 5.857,
     "clutch_max_torque": 1250,
-    "ratios_status": "PROVISIONAL - verify gearbox ratios, final-drive ratio and tyre rolling circumference for the exact fleet variant before using speed-per-gear or top speed for assessment."
+    "ratios_status": "PUBLISHED - Tata GBS-600 6F+1R ratios (1st 6.58 on the Tata LPT 1618 LHD sheet; full set from Tata Motors' Myanmar GBS-600 listing) and RA-109RR final drive 5.857 (Tata LPT 1618 LHD sheet). Check: 2,500 rpm in 6th on 11R22.5 gives about 105 km/h, matching Tata's published top speed. Confirm on the fleet truck's identification plate."
   },
   "brakes": {
     "abs": false,
@@ -160,6 +160,7 @@
     "handbrake_torque": 9000
   },
   "driver": {
+    "eye_status": "ENGINEERING ESTIMATE (adopted at the user's instruction, 12 Dec 2026; replace with handbook or measured values when available): Cab-over truck: seat H-point about 1.6 m above ground plus a 0.75 m seated eye height (50th-percentile male, SAE J941 eyellipse centroid), left-hand drive, so the driver sits left of centre.",
     "eye": [
       3.65,
       0.55,
@@ -183,6 +184,17 @@
     "wall_to_wall_m": 22.55,
     "gross_mass_kg": 16200,
     "turning_note": "Tata Motors Nigeria figures, confirmed by the project for the 5,195 mm wheelbase only. IDS convention: kerb_to_kerb_m = outer tyre path diameter; wall_to_wall_m = outer body clearance diameter.",
-    "turning_convention_status": "CONFIRMED by the project for the 5,195 mm wheelbase: 20.86 m kerb-to-kerb, 22.55 m wall-to-wall."
+    "turning_convention_status": "CONFIRMED by the project for the 5,195 mm wheelbase: 20.86 m kerb-to-kerb, 22.55 m wall-to-wall.",
+    "kerb_mass_chassis_cab_kg": 5400,
+    "kerb_mass_body_estimate_kg": 500,
+    "top_speed_kph": 105,
+    "front_axle_max_kg": 6000,
+    "rear_axle_max_kg": 10200,
+    "final_drive": 5.857,
+    "sources": [
+      "https://countrysites-tatamotors-com.s3.ap-southeast-1.amazonaws.com/countrysite/wp-content/uploads/sites/13/2016/06/03072525/LPT-1618_LHD.pdf (Tata Motors LPT 1618 LHD sheet: B180 132 kW / 650 Nm, GBS-600 1st 6.58, RA-109RR final drive 5.857, TCD 20,860 mm, WB 5,195/4,800, 9,047/8,665 mm long, 2,440 mm wide; weights row lists 5,400/5,365 kg (the kerb masses per wheelbase; the 16,200 kg in the next row is the GVW), axle limits 6,000/10,200 kg, 105 km/h, 21 % gradeability)",
+      "https://myanmar.countrysites.tatamotors.com/?p=641 (Tata Motors Myanmar: GBS-600 ratios 6.58, 3.79, 2.29, 1.49, 1.00, 0.77, reverse 5.66; seen in search results only, the page did not load)",
+      "https://www.zigwheels.ph/new-trucks/tata/lpt-1618/5195cab-box-body (dealer listing: kerb weight 5,400 kg for the 5,195 mm WB)"
+    ]
   }
 }
