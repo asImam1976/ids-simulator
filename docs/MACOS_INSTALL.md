@@ -18,32 +18,57 @@ headsets should stay on Windows (see §6).
 2. Open it and drag **IDS Simulator** onto the **Applications** folder next to it.
 3. Eject the disk image.
 
-### First launch: the "cannot be verified" warning
+### First launch: "IDS Simulator Not Opened"
 
-The app is not signed with an Apple Developer ID or notarised by Apple, so the first time you open it macOS
-says it cannot verify the app. This is expected. Allow it once:
+The app is not signed with an Apple Developer ID or notarised by Apple (that needs a paid Apple developer
+account), so the first time you open it macOS says *"Apple could not verify "IDS Simulator" is free of
+malware"*. This is expected. Click **Done**, never *Move to Bin*, and allow it once in one of the ways below.
 
-**macOS 15 Sequoia and later**
+Before you start: the app must be **copied into Applications** first. Do not open it from inside the disk
+image window, because macOS then runs a read-only copy that it blocks every time. Drag it to the
+Applications folder, wait for the copy to finish, then eject the disk image.
 
-1. Double-click **IDS Simulator** in Applications. macOS blocks it; click **Done** (not *Move to Bin*).
-2. Open **System Settings > Privacy & Security** and scroll down to **Security**.
-3. Next to *"IDS Simulator" was blocked*, click **Open Anyway**, then **Open Anyway** again and enter your
-   password. The button stays there for about an hour after the blocked launch.
+**Way 1: Terminal (works on every macOS version, recommended)**
 
-**macOS 14 Sonoma and earlier**
+1. Open **Terminal** (Applications > Utilities > Terminal).
+2. Paste this line and press Return:
 
-1. In Applications, Control-click (or right-click) **IDS Simulator** and choose **Open**.
-2. Click **Open** in the warning.
+   ```bash
+   xattr -cr "/Applications/IDS Simulator.app"
+   ```
 
-macOS remembers the choice, so later launches open normally. If you install a newer version, you may have
-to allow it once more.
+   If it says *No such file*, the app is not in Applications yet (see above). If it says *Permission
+   denied*, run it again with `sudo` in front and type your Mac password (nothing shows while you type).
+3. Check that the download flag is gone; this must print nothing:
 
-An administrator setting up several Macs can instead clear the download flag in Terminal, which skips the
-warning (only do this for a disk image downloaded from the project's own release page):
+   ```bash
+   xattr -lr "/Applications/IDS Simulator.app" | grep quarantine
+   ```
+
+4. Double-click **IDS Simulator** in Applications. It opens without the warning from now on.
+
+**Way 2: System Settings (macOS 15 Sequoia and later)**
+
+1. Double-click **IDS Simulator** in Applications. macOS blocks it; click **Done**.
+2. Within the next hour, open **System Settings > Privacy & Security** and scroll all the way **down** to the
+   **Security** section (below the list of Location Services, Contacts, Full Disk Access and so on).
+3. Next to *"IDS Simulator" was blocked to protect your Mac*, click **Open Anyway**. Double-click the app
+   again, click **Open Anyway** in the new warning and enter your password.
+
+**Way 2 on macOS 14 Sonoma and earlier:** in Applications, Control-click (or right-click) **IDS Simulator**,
+choose **Open**, then click **Open** in the warning.
+
+macOS remembers the choice, so later launches open normally. A newer version copied over the old one has to
+be allowed once more.
+
+**Still blocked?** Run these two lines and send the output to whoever supports the simulator:
 
 ```bash
-xattr -dr com.apple.quarantine "/Applications/IDS Simulator.app"
+xattr -lr "/Applications/IDS Simulator.app" | grep -c quarantine
+codesign --verify --deep --strict --verbose=2 "/Applications/IDS Simulator.app"
 ```
+
+The first should print `0` and the second *valid on disk* and *satisfies its Designated Requirement*.
 
 ### Other permission prompts
 
