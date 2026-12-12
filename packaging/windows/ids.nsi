@@ -1,7 +1,7 @@
 ; Indigenous Driving Simulator (IDS) - Windows installer
 ;
 ; Build (after `cmake --install <build> --prefix <stage>`):
-;   makensis /DVERSION=0.1.0 /DSTAGE=<stage> /DOUTFILE=<out.exe> packaging/windows/ids.nsi
+;   makensis /DVERSION=0.1.1 /DSTAGE=<stage> /DOUTFILE=<out.exe> packaging/windows/ids.nsi
 ; or simply run packaging/windows/build_installer.ps1 (Windows) / build_installer.sh (Linux cross).
 ;
 ; Install types: Driver station, Instructor station, Full (both on one PC, for demos/testing).
@@ -46,7 +46,7 @@ VIAddVersionKey "ProductName" "${LONGNAME}"
 VIAddVersionKey "FileDescription" "${LONGNAME} installer"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
-VIAddVersionKey "LegalCopyright" "Nigerian Defence Academy"
+VIAddVersionKey "LegalCopyright" "Nigerian Army"
 
 !define MUI_ABORTWARNING
 !define MUI_COMPONENTSPAGE_SMALLDESC
@@ -106,7 +106,7 @@ Section "Simulator data and guides (required)" SecCore
   WriteUninstaller "$INSTDIR\uninstall.exe"
   WriteRegStr HKLM "${UNINSTKEY}" "DisplayName" "${LONGNAME}"
   WriteRegStr HKLM "${UNINSTKEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKLM "${UNINSTKEY}" "Publisher" "Nigerian Defence Academy"
+  WriteRegStr HKLM "${UNINSTKEY}" "Publisher" "Nigerian Army"
   WriteRegStr HKLM "${UNINSTKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "${UNINSTKEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegStr HKLM "${UNINSTKEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
