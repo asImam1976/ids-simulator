@@ -164,6 +164,7 @@ const ReleaseAsset* pickAsset(const ReleaseInfo& rel, const std::string& platfor
         else if (platform == "deb-station") fit = n.find("station_") != std::string::npos && ends(n, ".deb");
         else if (platform == "deb-instructor") fit = n.find("instructor_") != std::string::npos && ends(n, ".deb");
         else if (platform == "deb-common") fit = n.find("common_") != std::string::npos && ends(n, ".deb");
+        else if (platform == "macos") fit = n.find("macos") != std::string::npos && ends(n, ".dmg");
         else if (platform.rfind("ubuntu", 0) == 0) fit = n.find(platform) != std::string::npos && ends(n, ".tar.gz");
         if (fit && !best) best = &a;
     }
@@ -177,6 +178,8 @@ const ReleaseAsset* pickAsset(const ReleaseInfo& rel, const std::string& platfor
 std::string thisPlatform() {
 #ifdef _WIN32
     return "windows";
+#elif defined(__APPLE__)
+    return "macos";
 #else
     std::ifstream f("/etc/os-release");
     std::string line, id, ver;
@@ -263,6 +266,9 @@ std::string updateStatusPath() {
 #ifdef _WIN32
     const char* base = std::getenv("LOCALAPPDATA");
     std::string dir = std::string(base ? base : ".") + "\\IDS-Simulator";
+#elif defined(__APPLE__)
+    const char* home = std::getenv("HOME");
+    std::string dir = std::string(home ? home : ".") + "/Library/Application Support/IDS-Simulator";
 #else
     const char* xdg = std::getenv("XDG_STATE_HOME");
     const char* home = std::getenv("HOME");

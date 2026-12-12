@@ -23,6 +23,9 @@
 #endif
 #else
 #include <unistd.h>
+#ifdef __APPLE__
+#include <uuid/uuid.h>
+#endif
 #endif
 
 #ifndef IDS_VERSION_STRING
@@ -148,6 +151,15 @@ static std::string machineId() {
     DWORD size = sizeof buf;
     if (RegGetValueA(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Cryptography", "MachineGuid", RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, nullptr, buf, &size) == ERROR_SUCCESS)
         return buf;
+    return hostName();
+#elif defined(__APPLE__)
+    uuid_t u{};
+    timespec wait{1, 0};
+    if (gethostuuid(u, &wait) == 0) {   // the Mac's hardware UUID (IOPlatformUUID)
+        uuid_string_t s;
+        uuid_unparse_upper(u, s);
+        return s;
+    }
     return hostName();
 #else
     for (const char* p : {"/etc/machine-id", "/var/lib/dbus/machine-id"}) {
@@ -324,6 +336,8 @@ std::vector<std::string> licenceDirs(const std::string& dataDir) {
 #ifdef _WIN32
     const char* pd = std::getenv("ProgramData");
     d.push_back(std::string(pd ? pd : "C:\\ProgramData") + "\\IDS-Simulator\\licence");
+#elif defined(__APPLE__)
+    d.push_back("/Library/Application Support/IDS-Simulator/licence");
 #else
     d.push_back("/etc/ids-simulator/licence");
 #endif

@@ -114,6 +114,7 @@ static const char* kRelease = R"({
     {"name": "ids-simulator-0.1.1-ubuntu22.04-amd64.tar.gz", "size": 1, "browser_download_url": "https://x/22.tar.gz"},
     {"name": "ids-simulator-0.1.1-ubuntu24.04-amd64.tar.gz", "size": 1, "browser_download_url": "https://x/24.tar.gz"},
     {"name": "ids-simulator-station_0.1.1_amd64.deb", "size": 1, "browser_download_url": "https://x/st.deb"},
+    {"name": "IDS-Simulator-0.1.1-macos-universal.dmg", "size": 1, "browser_download_url": "https://x/mac.dmg"},
     {"name": "SHA256SUMS-ubuntu24.04.txt", "size": 1, "browser_download_url": "https://x/sums"}
   ]})";
 
@@ -135,9 +136,11 @@ static void testReleaseParsing() {
     std::printf("release parsing\n");
     ReleaseInfo r;
     CHECK(parseGithubRelease(Json::parse(kRelease), r), "parse");
-    CHECK(r.version.str() == "0.1.1" && r.assets.size() == 5, "version %s, %zu assets", r.version.str().c_str(), r.assets.size());
+    CHECK(r.version.str() == "0.1.1" && r.assets.size() == 6, "version %s, %zu assets", r.version.str().c_str(), r.assets.size());
     const ReleaseAsset* w = pickAsset(r, "windows");
     CHECK(w && w->name == "IDS-Simulator-0.1.1-win64-setup.exe", "windows asset");
+    const ReleaseAsset* m = pickAsset(r, "macos");
+    CHECK(m && m->name == "IDS-Simulator-0.1.1-macos-universal.dmg", "macOS disk image");
     CHECK(w && w->sha256.size() == 64 && w->sha256[0] == 'a', "GitHub digest read, lower-cased");
     const ReleaseAsset* u = pickAsset(r, "ubuntu22.04");
     CHECK(u && u->name.find("22.04") != std::string::npos, "ubuntu 22.04 bundle");
@@ -176,6 +179,7 @@ static void testOfflineFolder() {
     put("IDS-Simulator-0.1.3-win64-setup.exe.sha256", toHex(sha256("new installer")) + "  IDS-Simulator-0.1.3-win64-setup.exe\n");
     put("ids-simulator-0.1.2-ubuntu24.04-amd64.tar.gz", "bundle");
     put("SHA256SUMS-ubuntu24.04.txt", toHex(sha256("bundle")) + "  ids-simulator-0.1.2-ubuntu24.04-amd64.tar.gz\n");
+    put("IDS-Simulator-0.1.2-macos-universal.dmg", "disk image");
     put("notes.txt", "x");
     ReleaseInfo w, u;
     CHECK(scanOfflineFolder(dir.string(), "windows", w), "windows installer found");

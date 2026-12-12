@@ -10,6 +10,7 @@ This is an original soft-body driving simulation engine for the NDA/NASST Indige
 * Scenario Editor: instructors place obstacles, mud and water, hazards, faults, traffic, weather and triggers on any map and save the scenario as a lesson, without code: [docs/SCENARIOS.md](docs/SCENARIOS.md)
 * Windows installer, rig PC setup and building the installer: [docs/WINDOWS_INSTALL.md](docs/WINDOWS_INSTALL.md)
 * Ubuntu packages (.deb) and rig PC setup on Linux: [docs/UBUNTU_INSTALL.md](docs/UBUNTU_INSTALL.md)
+* macOS disk image (.dmg, Apple silicon and Intel), first-launch Gatekeeper step and Mac limits: [docs/MACOS_INSTALL.md](docs/MACOS_INSTALL.md)
 * Real roads and the Road Studio (OpenStreetMap / OpenDRIVE / SRTM import, drawing roads, route lessons): [docs/ROADS.md](docs/ROADS.md)
 * Shared driving: several driver stations in one world, AI traffic and pedestrians, interaction scoring: [docs/MULTIDRIVER.md](docs/MULTIDRIVER.md)
 * Convoy driving: trainees and AI vehicles in one convoy behind an AI lead, scored on spacing, speed and position, instructor halt and move controls: [docs/CONVOY.md](docs/CONVOY.md)
@@ -42,6 +43,8 @@ build\Release\ids_tests.exe
 ```
 
 **Ubuntu packages:** `bash packaging/linux/build_debs.sh` builds, runs the tests and writes station/instructor `.deb` packages plus a one-file bundle to `dist/`. See [docs/UBUNTU_INSTALL.md](docs/UBUNTU_INSTALL.md).
+
+**macOS disk image:** `bash packaging/macos/build_dmg.sh` (on a Mac) builds for Apple silicon and Intel, runs the tests and writes the universal `dist/IDS-Simulator-<version>-macos-universal.dmg` with `IDS Simulator.app`. It is not notarised, so the first launch needs one confirmation. See [docs/MACOS_INSTALL.md](docs/MACOS_INSTALL.md).
 
 **Linux:**
 ```bash

@@ -1,0 +1,57 @@
+# Builds the simulator on macOS for Apple silicon (arm64) and Intel (x86_64), runs the test suites,
+# and produces the universal disk image "IDS-Simulator-<version>-macos-universal.dmg". Tag builds
+# attach the disk image to the GitHub release like the Windows installer and the Ubuntu packages.
+name: macos-dmg
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  dmg:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build, test and package (arm64 + x86_64)
+        run: bash packaging/macos/build_dmg.sh
+      - name: Smoke test the app inside the disk image
+        run: |
+          dmg="$(ls dist/*.dmg)"
+          mnt="$(mktemp -d)"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg"
+          app="$mnt/IDS Simulator.app"
+          codesign --verify --deep --strict "$app"
+          lipo -info "$app/Contents/Resources/bin/ids_viewer" | grep -q x86_64
+          lipo -info "$app/Contents/Resources/bin/ids_viewer" | grep -q arm64
+          export IDS_HOME="$(mktemp -d)/IDS-Simulator"
+          "$app/Contents/Resources/ids-launch" ids_headless --lesson data/lessons/basic_moveoff_stop.json --auto | grep '"passed": true'
+          test -f "$IDS_HOME/data/devices/station.json" && test -f "$IDS_HOME/stations.txt"
+          # the Intel half under Rosetta, where the runner has it
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then
+            (cd "$IDS_HOME" && arch -x86_64 "$app/Contents/Resources/bin/ids_headless" --lesson data/lessons/basic_moveoff_stop.json --auto | grep '"passed": true')
+          fi
+          hdiutil detach "$mnt"
+      - name: Checksums (for ids_update, docs/UPDATES.md)
+        run: |
+          cd dist && shasum -a 256 *.dmg > SHA256SUMS-macos.txt && cat SHA256SUMS-macos.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IDS-Simulator-macos-universal
+          path: |
+            dist/*.dmg
+            dist/SHA256SUMS-macos.txt
+          if-no-files-found: error
+      - name: Attach disk image to the GitHub release (tag builds only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.dmg
+            dist/SHA256SUMS-macos.txt
+          body_path: .github/release-notes/${{ github.ref_name }}.md
