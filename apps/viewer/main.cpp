@@ -776,7 +776,9 @@ int main(int argc, char** argv) {
         }
         double frameDt = std::min(0.1, static_cast<double>(GetFrameTime()));
         devices.poll();
-        const DriverInputs kbBeforeKeys = kb;   // the calibration screen keeps the driving keys out
+        const DriverInputs kbBeforeKeys = kb;
+        // Keyboards whose top row sends media keys unless Fn is held: Ctrl+H/P/R/K stand in for F1/F3/F4/Shift+F1.
+        const bool ctrlKey = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);   // the calibration screen keeps the driving keys out
         if (calib) {
             calib->update(devices.states(), frameDt);
             if (IsKeyPressed(KEY_ESCAPE)) closeCalibration();
@@ -801,7 +803,7 @@ int main(int argc, char** argv) {
                 calibMsgUntil = GetTime() + 8;
                 closeCalibration();
             }
-        } else if (IsKeyPressed(KEY_F1) && (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT))) openCalibration();
+        } else if ((IsKeyPressed(KEY_F1) && (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT))) || (ctrlKey && IsKeyPressed(KEY_K))) openCalibration();
 
         // ---- keyboard input (also used alongside devices for buttons)
         // first parade check panel: - opens and closes it; while open the keys work the panel
@@ -837,7 +839,7 @@ int main(int argc, char** argv) {
             kb.throttle = 0; kb.brake = 0; kb.clutch = 0; kb.starter = false; kb.horn = false; kb.shiftUp = kb.shiftDown = false;
             kb.steeringWheelDeg *= std::pow(0.15, frameDt);
             if (IsKeyPressed(KEY_V)) { kb.headlights = !kb.headlights; if (!kb.headlights) kb.highBeam = false; }   // lamps can be tried during the check
-            if (IsKeyPressed(KEY_H)) kb.hazard = !kb.hazard;
+            if (IsKeyPressed(KEY_H) && !ctrlKey) kb.hazard = !kb.hazard;
             if (IsKeyPressed(KEY_G)) kb.horn = true;
             gCheckHighlight = n > 0 ? items[static_cast<std::size_t>(checkSel)].id : std::string();
         } else {
@@ -852,7 +854,7 @@ int main(int argc, char** argv) {
             ramp(kb.brake, IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S), 2.0, 4.0);
             ramp(kb.clutch, IsKeyDown(KEY_Q) || IsKeyDown(KEY_LEFT_SHIFT), 4.0, 1.2);
             for (int g = 1; g <= 6; ++g) if (IsKeyPressed(KEY_ONE + g - 1)) kb.gear = g;
-            if (IsKeyPressed(KEY_R)) kb.gear = -1;
+            if (IsKeyPressed(KEY_R) && !ctrlKey) kb.gear = -1;
             if (IsKeyPressed(KEY_N) || IsKeyPressed(KEY_ZERO)) kb.gear = 0;
             kb.shiftUp = IsKeyDown(KEY_E); kb.shiftDown = IsKeyDown(KEY_Z);
             kb.autoSelector = IsKeyPressed(KEY_F5) ? 'P' : IsKeyPressed(KEY_F6) ? 'R' : IsKeyPressed(KEY_F7) ? 'N' : IsKeyPressed(KEY_F8) ? 'D' : kb.autoSelector;
@@ -863,7 +865,7 @@ int main(int argc, char** argv) {
             if (IsKeyPressed(KEY_B)) kb.seatbelt = !kb.seatbelt;
             if (IsKeyPressed(KEY_COMMA)) { kb.indicatorLeft = !kb.indicatorLeft; kb.indicatorRight = false; }
             if (IsKeyPressed(KEY_PERIOD)) { kb.indicatorRight = !kb.indicatorRight; kb.indicatorLeft = false; }
-            if (IsKeyPressed(KEY_H)) kb.hazard = !kb.hazard;
+            if (IsKeyPressed(KEY_H) && !ctrlKey) kb.hazard = !kb.hazard;
             kb.horn = IsKeyDown(KEY_G);
             // lights and wipers: V headlights, X main beam, F fog lamps, ; wipers (off, intermittent, normal, fast)
             if (IsKeyPressed(KEY_V)) { kb.headlights = !kb.headlights; if (!kb.headlights) kb.highBeam = false; }
@@ -898,7 +900,7 @@ int main(int argc, char** argv) {
 
         // ---- instructor / station keys
         if (IsKeyPressed(KEY_C) && !checkOpen) camMode = (camMode + 1) % 4;
-        if (IsKeyPressed(KEY_F1) && !IsKeyDown(KEY_LEFT_SHIFT) && !IsKeyDown(KEY_RIGHT_SHIFT)) help = !help;
+        if ((IsKeyPressed(KEY_F1) && !IsKeyDown(KEY_LEFT_SHIFT) && !IsKeyDown(KEY_RIGHT_SHIFT)) || (ctrlKey && IsKeyPressed(KEY_H))) help = !help;
         if (IsKeyPressed(KEY_F12)) {   // next language found in data/lang
             auto langs = Lang::available(dataDir);
             if (!langs.empty()) {
@@ -911,8 +913,8 @@ int main(int argc, char** argv) {
             }
         }
         if (IsKeyPressed(KEY_F2)) debug = !debug;
-        if (IsKeyPressed(KEY_F3) && !joined) s.command(s.paused ? "resume" : "pause");   // a joined station leaves that to the instructor
-        if (IsKeyPressed(KEY_F4) && !joined) { s.command("reset"); kb = DriverInputs{}; if (autoDrive) loadLegs(); loadOthers(); }
+        if ((IsKeyPressed(KEY_F3) || (ctrlKey && IsKeyPressed(KEY_P))) && !joined) s.command(s.paused ? "resume" : "pause");   // a joined station leaves that to the instructor
+        if ((IsKeyPressed(KEY_F4) || (ctrlKey && IsKeyPressed(KEY_R))) && !joined) { s.command("reset"); kb = DriverInputs{}; if (autoDrive) loadLegs(); loadOthers(); }
         if (IsKeyPressed(KEY_F9)) mirrorsOn = !mirrorsOn;
         // semi-trailer controls: T landing legs, Y air/electrical lines, P trailer parking brake, O fifth-wheel release
         if (const Vehicle& me = *s.world.vehicles[static_cast<std::size_t>(own)]; me.trailer() && !checkOpen) {
@@ -920,7 +922,7 @@ int main(int argc, char** argv) {
             std::string tc;
             if (IsKeyPressed(KEY_T)) tc = h.legsTarget > 0.5 ? "trailer legs up" : "trailer legs down";
             if (IsKeyPressed(KEY_Y)) tc = h.linesConnected ? "trailer lines disconnect" : "trailer lines connect";
-            if (IsKeyPressed(KEY_P)) tc = h.trailerBrake ? "trailer brake off" : "trailer brake on";
+            if (IsKeyPressed(KEY_P) && !ctrlKey) tc = h.trailerBrake ? "trailer brake off" : "trailer brake on";
             if (IsKeyPressed(KEY_O)) tc = "trailer release";
             if (!tc.empty()) {
                 if (joined) client.request(tc, 0.3);
@@ -1507,10 +1509,10 @@ int main(int argc, char** argv) {
 
         if (help && !checkOpen) {
             int hw = 470;
-            for (int k = 1; k <= 19; ++k) hw = std::max(hw, ids_ui::measureText(L.tr("help." + std::to_string(k)), 17) + 20);
-            DrawRectangle(10, 10, hw, 600, Fade(BLACK, 0.55f));
+            for (int k = 1; k <= 20; ++k) hw = std::max(hw, ids_ui::measureText(L.tr("help." + std::to_string(k)), 17) + 20);
+            DrawRectangle(10, 10, hw, 630, Fade(BLACK, 0.55f));
             int hy = 20;
-            for (int k = 1; k <= 19; ++k) { ids_ui::drawText(L.tr("help." + std::to_string(k)), 20, hy, 17, RAYWHITE); hy += 30; }
+            for (int k = 1; k <= 20; ++k) { ids_ui::drawText(L.tr("help." + std::to_string(k)), 20, hy, 17, RAYWHITE); hy += 30; }
         }
         DrawFPS(W - 90, H - 140);
         if (GetTime() < langToastUntil) {   // after F12: which language is now on screen
@@ -1529,6 +1531,14 @@ int main(int argc, char** argv) {
         if (L.needsReview()) {   // draft translations stay marked on screen until a native speaker signs them off
             std::string m = L.tr("lang.review_note");
             ids_ui::drawText(m, W - ids_ui::measureText(m, 14) - 10, H - 160, 14, Fade(ORANGE, 0.85f));
+        }
+        if (!joined && !calib && (ownFinished || s.paused)) {   // the simulation is not running: say why and how to go on
+            std::string m = s.paused ? L.tr("hud.paused_banner")
+                                     : L.trf("hud.lesson_over", {L.tr(ownPassed ? "panel.passed" : "panel.not_passed")});
+            m = ids_ui::fit(m, 22, W - 60);
+            int mw = ids_ui::measureText(m, 22) + 28;
+            DrawRectangle(W / 2 - mw / 2, H / 2 - 200, mw, 40, Fade(BLACK, 0.8f));
+            ids_ui::drawText(m, W / 2 - mw / 2 + 14, H / 2 - 191, 22, s.paused ? SKYBLUE : (ownPassed ? GREEN : ORANGE));
         }
         if (!restWarn.empty() && !calib) {   // the controls read pressed with nobody touching them
             std::string what;
